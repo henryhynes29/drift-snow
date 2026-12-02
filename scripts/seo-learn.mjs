@@ -389,6 +389,44 @@ ${[[4, 2], [6, 2], [6, 3], [8, 2.5]].map(([h, r]) => `<tr><td>${h}</td><td>${r}<
 <p>Lots of people blow out the small snows themselves and book a plow for the big ones, the heavy wet ones, or when they're out of town. That's exactly what per-storm booking is for.</p>`,
     related: ["learn/per-storm-vs-seasonal-snow-plowing-contract", "snow-plowing-cost-duluth"],
   }),
+  art({
+    slug: "learn/my-plow-guy-didnt-show-up", cat: "For homeowners",
+    short: "Plow guy didn't show up?", cardText: "Snowed in and your usual plow is a no-show? How to get cleared today.",
+    title: "Your Plow Guy Didn't Show Up? How to Get Plowed Today",
+    description: "Snowed in and your regular plow driver is a no-show, out of town or not answering? Here's how to get your Duluth driveway cleared today, no contract.",
+    h1: "Plow guy <em>didn't show?</em>", h1Plain: "Your plow guy didn't show up?",
+    lead: "It happens every storm: your usual plow is sick, out of town, overbooked or just not answering. Here's how to get cleared without waiting on them.",
+    body: `
+<h2 id="why">Why it happens</h2>
+<p>Most driveway plowing in the Northland is one person with one truck. When a big storm hits, they're slammed, and if they're sick, broken down or out of town, everyone on their list waits. A seasonal contract doesn't help if the person holding it can't get to you.</p>
+<h2 id="now">How to get plowed now</h2>
+<p>DRIFT is built for exactly this. You don't need a contract or a relationship with a driver. Map your driveway, name a price, and your request goes out to every local plow operator nearby. Whoever's free and close accepts it, and you watch the truck come to you on the map.</p>
+<h2 id="faster">Getting picked up faster in a storm</h2>
+<p>On a busy storm night, offering a little more gets you accepted first. You can also schedule a 2-hour window ahead of the next storm so you're not scrambling. Either way, you're charged only after the job is done, with before-and-after photos.</p>
+<h2 id="backup">Keep it as your backup</h2>
+<p>Plenty of people keep their regular plow and use DRIFT only when that person can't make it. Set your property up once now, while it's calm, and it's ready the next time you're snowed in and nobody's answering.</p>`,
+    related: ["snow-plowing-duluth-mn", "car-dig-out-duluth"],
+    sources: [SRC.duluthSnow],
+  }),
+  art({
+    slug: "learn/how-much-snow-before-you-plow",
+    short: "How much snow before you plow?", cardText: "When it's worth plowing vs. shoveling, and the depth where it pays off.",
+    title: "How Much Snow Before You Should Plow Your Driveway?",
+    description: "How many inches of snow is worth plowing vs. shoveling? Depth guidance for Duluth driveways, wet vs. dry snow, and when to book a plow.",
+    h1: "How much snow <em>before you plow?</em>", h1Plain: "How much snow before you should plow?",
+    lead: "A dusting you can sweep. A foot you shouldn't be shoveling by hand. Here's where the line is, and why the kind of snow matters as much as the depth.",
+    body: `
+<h2 id="rule">The rough rule</h2>
+<p>For most people, 2 inches or less is easy to shovel or sweep, 2 to 6 inches is the judgment zone, and once you're past about 6 inches — especially wet, heavy snow — a plow or snowblower saves your back and your morning. In a storm forecast to drop a foot or more, booking a plow is usually the easy call.</p>
+<h2 id="wet">Wet snow vs. dry snow</h2>
+<p>Depth isn't the whole story. Four inches of wet, slushy lake-effect snow weighs far more than four inches of light, dry snow and is much harder to move by hand. When the temperature's near freezing and the snow is heavy, plow sooner than the inches alone would suggest.</p>
+<h2 id="pack">Don't let it pack down</h2>
+<p>Snow that gets driven over or sits through a thaw and refreeze turns to ice a plow can't fully scrape. Clearing within about a day keeps the driveway from turning into a rink.</p>
+<h2 id="book">Booking by depth on DRIFT</h2>
+<p>DRIFT's suggested price already scales with depth — up about 15% for 4–8 inches, 30% for 8–12 inches and 50% for a foot or more — so a deep storm costs more because it's more work, and a light one costs less. You decide each storm whether it's worth booking. ${L("snow-plowing-cost-duluth", "See how pricing works")}.</p>`,
+    related: ["learn/when-to-plow-during-a-snowstorm", "snow-plowing-cost-duluth"],
+    sources: [SRC.duluthSnow],
+  }),
 ];
 
 // ============================================================ Duluth neighborhoods
@@ -474,6 +512,43 @@ const HOODS = [
     local: `<p>Woodland and Hunters Park have plenty of driveways that are longer or steeper than in town. Both are built into the price: the area comes from your outline and the slope from what you mark.</p>
 <p><b>Mark what's under the snow.</b> Retaining walls, rocks, landscaping and the edges of the driveway get pinned on your map so drivers know before they start.</p>`,
     faq: HOOD_FAQ("Woodland and Hunters Park"),
+  }),
+  hood({
+    slug: "snow-plowing-duluth-mn/congdon", short: "Congdon",
+    title: "Snow Plowing in Congdon Park, Duluth | DRIFT",
+    description: "On-demand driveway plowing in Congdon Park, Duluth's historic east-end neighborhood. Long and curved driveways, retaining walls and mature landscaping, handled.",
+    h1: "Snow plowing in <em>Congdon Park</em>", h1Plain: "Snow plowing in Congdon Park",
+    lead: "Big lots, long curved driveways and stone walls along the east end's historic streets. Map yours once and book a plow that knows the terrain.",
+    localTitle: "Plowing the <em>historic east end</em>",
+    local: `<p>Congdon is one of Duluth's older, grander neighborhoods, and the driveways show it: long, often curved, bordered by stone retaining walls, mature trees and landscaping that's easy to catch under snow. That's exactly what the map is for.</p>
+<p><b>Mark the walls and edges.</b> Pin the retaining walls, garden borders and the exact edge of the driveway so the blade stays off them. Drivers see every pin before they accept.</p>
+<p><b>Bigger driveway, fair price.</b> The recommended price comes from the area you outline, and the rate per square foot drops on larger driveways so a long Congdon drive doesn't get priced out.</p>
+<p><b>Sidewalks too.</b> Many Congdon homes have sidewalks out front, and Duluth gives you 24 hours after snow stops to clear them. Add it to the same booking.</p>`,
+    faq: HOOD_FAQ("Congdon Park"),
+  }),
+  hood({
+    slug: "snow-plowing-duluth-mn/kenwood", short: "Kenwood",
+    title: "Snow Plowing in Kenwood, Duluth | Near UMD | DRIFT",
+    description: "On-demand driveway and sidewalk plowing in Kenwood near UMD and St. Scholastica in Duluth. Book a local plow any storm, no contract.",
+    h1: "Snow plowing in <em>Kenwood</em>", h1Plain: "Snow plowing in Kenwood",
+    lead: "Up near UMD and St. Scholastica, a mix of family homes and student rentals. Map your driveway once and book a plow any storm.",
+    localTitle: "Plowing <em>near the colleges</em>",
+    local: `<p>Kenwood sits up the hill near UMD and the College of St. Scholastica, a mix of long-time family homes and rentals. Whether you own or rent, you map the driveway once and book whenever it snows — no seasonal contract to sign.</p>
+<p><b>Landlords and renters.</b> If you manage a rental here, set up the property once and book a plow each storm without being on site. Pay per storm, nothing in the off months.</p>
+<p><b>Sidewalks on the clock.</b> Duluth's 24-hour sidewalk rule applies here too. Add walk clearing to the same trip so it's handled before the deadline.</p>`,
+    faq: HOOD_FAQ("Kenwood"),
+  }),
+  hood({
+    slug: "snow-plowing-duluth-mn/lincoln-park", short: "Lincoln Park",
+    title: "Snow Plowing in Lincoln Park, Duluth | West Hillside | DRIFT",
+    description: "On-demand driveway and alley plowing in Lincoln Park (the West Hillside) in Duluth. Steep streets, alley garages and sidewalks, cleared on demand.",
+    h1: "Snow plowing in <em>Lincoln Park</em>", h1Plain: "Snow plowing in Lincoln Park",
+    lead: "The West Hillside's steep streets and alley garages, cleared by a local plow that sees the slope before it accepts.",
+    localTitle: "Plowing the <em>West Hillside</em>",
+    local: `<p>Lincoln Park climbs the hill west of downtown, with steep streets, alley garages and sidewalks out front — a lot going on when it snows. Mark your slope and what you want cleared, and drivers see it all before accepting.</p>
+<p><b>Alley garages.</b> Outline the alley apron and parking pad along with the driveway, and mark where the snow goes. It can't be pushed into the alley or the street.</p>
+<p><b>Steep is in the price.</b> Mark how steep your drive is and the recommended price nudges up so a driver wants the job in the first place.</p>`,
+    faq: HOOD_FAQ("Lincoln Park"),
   }),
 ];
 

@@ -1090,7 +1090,7 @@ export default function Landing({ onStart, onLegal }) {
           </div>
           <nav aria-label="Snow plowing by town" className="lp-fcol">
             <Mono style={{ color: L.dim }}>Areas</Mono>
-            {CITY_PAGES.map(([n, slug]) => <a key={slug} className="lp-link" href={`/${slug}/`}>Snow plowing {n}</a>)}
+            {CITY_PAGES.map(([n, slug]) => <a key={slug} className="lp-link" href={`/${slug}/`}>{slug.startsWith("snow-removal") ? "Snow removal" : "Snow plowing"} {n}</a>)}
           </nav>
           <nav aria-label="Guides" className="lp-fcol">
             <Mono style={{ color: L.dim }}>Guides</Mono>

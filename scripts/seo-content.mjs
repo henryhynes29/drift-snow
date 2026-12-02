@@ -333,4 +333,97 @@ ${ASP_WEEKS.map((w) => `<tr data-s="${w.s}" data-e="${w.e}"><td>${w.label}</td><
     ],
     sources: [SRC.nws],
   },
+  {
+    kind: "guide", slug: "snow-plowing-cost-superior-wi", short: "Snow plowing cost in Superior",
+    crumbs: [["Home", "/"], ["Guides", null], ["Snow plowing cost in Superior", null]],
+    place: "Superior", geoRegion: "US-WI", areaServed: [["Superior", "WI"]],
+    title: "How Much Does Snow Removal Cost in Superior, WI? (2026 Prices)",
+    description: "Real per-storm snow removal and plowing prices in Superior, WI by driveway size, what makes it cost more, and per-storm vs. seasonal contracts.",
+    h1: "What snow removal <em>costs in Superior</em>", h1Plain: "What snow removal costs in Superior, WI",
+    lead: "Per-storm prices for driveway plowing and snow removal in Superior, WI by size, what pushes the price up, and how it beats a seasonal contract.",
+    prices: driveways, pricesKicker: "2026 prices", pricesTitle: "Per storm, by driveway size",
+    localKicker: "What changes the price", localTitle: "Why prices <em>vary</em>",
+    local: `
+<h3>Size</h3>
+<p>The biggest factor is how much area gets plowed. You outline it on a satellite map and the price comes from the real square footage, with the rate per square foot dropping by half once a big driveway's price passes $50.</p>
+<h3>Slope and alley garages</h3>
+<p>Steeper drives take more care, and many Superior garages sit off the alley. Outline the apron along with the driveway and mark the slope, and the price reflects the real job.</p>
+<h3>Snow depth</h3>
+<p>Superior gets the same lake-effect storms as Duluth across the bridge. The suggested price goes up about 15% for 4–8 inches, 30% for 8–12 inches and 50% for a foot or more.</p>
+<h3>Per storm vs. a seasonal contract</h3>
+<p>A seasonal contract charges the same in a light winter as a heavy one. Paying per storm means you only pay for the snow that falls, and you're never locked in.</p>
+<h3>What's included</h3>
+<p>Your offer, a <b>$10 call-out fee</b> to the driver, and a <b>$5 booking fee</b>. You're charged only after the job is done, and the sidewalk can go on the same trip to beat Superior's 24-hour rule.</p>`,
+    facts: [["24 hrs", "To clear your sidewalk (Superior ordinance 106-10)"], ["+15–50%", "For deep snow (4\"+)"], ["$0", "Contract or monthly fee"]],
+    drivewayFrom: DRIVEWAY_FROM,
+    faq: [
+      ["How much does snow removal cost in Superior, WI?", `Most single-car driveways come in around ${driveways[0].text} and two-car driveways around ${driveways[1].text} per storm, including fees. You choose your offer.`],
+      ["Is a seasonal contract worth it in Superior?", "Only in a heavy winter. A contract costs the same either way; paying per storm means a light winter costs you less and you're never locked in."],
+      COMMON_FAQ.price, COMMON_FAQ.who,
+    ],
+    sources: [SRC.superior],
+    related: ["snow-removal-superior-wi", "snow-plowing-cost-duluth"],
+  },
+  {
+    kind: "guide", slug: "snow-plowing-cost-hermantown-mn", short: "Snow plowing cost in Hermantown",
+    crumbs: [["Home", "/"], ["Guides", null], ["Snow plowing cost in Hermantown", null]],
+    place: "Hermantown", geoRegion: "US-MN", areaServed: [["Hermantown", "MN"]],
+    title: "How Much Does Snow Plowing Cost in Hermantown, MN? (2026)",
+    description: "Real per-storm snow plowing prices in Hermantown, MN by driveway size, including long and wide drives, plus per-storm vs. seasonal contracts.",
+    h1: "What snow plowing <em>costs in Hermantown</em>", h1Plain: "What snow plowing costs in Hermantown, MN",
+    lead: "Per-storm prices for driveway plowing in Hermantown by size, why long and wide drives are priced fairly, and how it beats a seasonal contract.",
+    prices: driveways, pricesKicker: "2026 prices", pricesTitle: "Per storm, by driveway size",
+    localKicker: "What changes the price", localTitle: "Why prices <em>vary</em>",
+    local: `
+<h3>Size — and why big drives aren't overpriced</h3>
+<p>A lot of Hermantown driveways are longer and wider than in town. The price comes from the area you outline on a satellite map, and the rate per square foot drops by half once a big driveway's price passes $50, so long drives don't get priced out.</p>
+<h3>Snow depth</h3>
+<p>Hermantown is the snowiest city in Minnesota — about 84 inches a winter, more than Duluth down the hill. The suggested price goes up about 15% for 4–8 inches, 30% for 8–12 inches and 50% for a foot or more.</p>
+<h3>Gravel and hazards</h3>
+<p>Mark gravel, culverts, mailboxes and anything under the snow. Drivers plowing gravel keep the blade up a little, and the price accounts for it.</p>
+<h3>Per storm vs. a seasonal contract</h3>
+<p>With 84 inches in a normal year it's tempting to lock in a contract, but a contract charges the same in a light winter too. Paying per storm means you only pay for the snow that falls.</p>
+<h3>What's included</h3>
+<p>Your offer, a <b>$10 call-out fee</b> to the driver, and a <b>$5 booking fee</b>. You're charged only after the job is done.</p>`,
+    facts: [["84\"", "Snowfall a winter — snowiest city in MN"], ["½ rate", "Per sq ft once a big driveway passes $50"], ["+15–50%", "For deep snow (4\"+)"]],
+    drivewayFrom: DRIVEWAY_FROM,
+    faq: [
+      ["How much does it cost to plow a driveway in Hermantown?", `Most single-car driveways come in around ${driveways[0].text} and two-car around ${driveways[1].text}; long or extra-wide drives run about ${driveways[2].text} per storm, including fees.`],
+      ["Why doesn't a big Hermantown driveway cost a fortune?", "Because the rate per square foot drops by half once a big driveway's price passes $50, so long and wide drives are priced fairly instead of by a flat per-foot rate."],
+      COMMON_FAQ.price, COMMON_FAQ.who,
+    ],
+    sources: [SRC.snowiest],
+    related: ["snow-plowing-hermantown-mn", "snow-plowing-cost-duluth"],
+  },
+  {
+    kind: "guide", slug: "snow-plowing-cost-cloquet-mn", short: "Snow plowing cost in Cloquet",
+    crumbs: [["Home", "/"], ["Guides", null], ["Snow plowing cost in Cloquet", null]],
+    place: "Cloquet", geoRegion: "US-MN", areaServed: [["Cloquet", "MN"], ["Scanlon", "MN"]],
+    title: "How Much Does Snow Plowing Cost in Cloquet, MN? (2026 Prices)",
+    description: "Real per-storm snow plowing prices in Cloquet and Scanlon, MN by driveway size, what changes the price, and per-storm vs. seasonal contracts.",
+    h1: "What snow plowing <em>costs in Cloquet</em>", h1Plain: "What snow plowing costs in Cloquet, MN",
+    lead: "Per-storm prices for driveway plowing in Cloquet and Scanlon by size, what pushes the price up, and how it compares to a seasonal contract.",
+    prices: driveways, pricesKicker: "2026 prices", pricesTitle: "Per storm, by driveway size",
+    localKicker: "What changes the price", localTitle: "Why prices <em>vary</em>",
+    local: `
+<h3>Size</h3>
+<p>The price comes from the area you outline on a satellite map, with the rate per square foot dropping by half once a big driveway's price passes $50.</p>
+<h3>Snow depth</h3>
+<p>Cloquet averages about 66 inches of snow a winter. The suggested price goes up about 15% for 4–8 inches, 30% for 8–12 inches and 50% for a foot or more.</p>
+<h3>Overnight parking matters here</h3>
+<p>From November 1 through March 31, Cloquet bans street and alley parking between midnight and 6 a.m., so a cleared driveway isn't optional. Booking before evening keeps every car off the street.</p>
+<h3>Per storm vs. a seasonal contract</h3>
+<p>A contract charges the same in a light winter as a heavy one. Paying per storm means you only pay for the snow that falls, and there's no commitment.</p>
+<h3>What's included</h3>
+<p>Your offer, a <b>$10 call-out fee</b> to the driver, and a <b>$5 booking fee</b>. You're charged only after the job is done.</p>`,
+    facts: [["66\"", "Cloquet snowfall in a normal winter"], ["Nov 1 – Mar 31", "No overnight street parking"], ["+15–50%", "For deep snow (4\"+)"]],
+    drivewayFrom: DRIVEWAY_FROM,
+    faq: [
+      ["How much does it cost to plow a driveway in Cloquet?", `Most driveways come in between ${driveways[0].text} and ${driveways[1].text} per storm, including fees. You choose your offer.`],
+      ["Does Cloquet's overnight parking ban affect me?", "If you park on the street, yes — from November 1 through March 31 there's no parking midnight to 6 a.m., so a cleared driveway gives every car somewhere to go."],
+      COMMON_FAQ.price, COMMON_FAQ.who,
+    ],
+    sources: [SRC.cloquet, SRC.snowiest],
+    related: ["snow-plowing-cloquet-mn", "snow-plowing-cost-duluth"],
+  },
 ];
