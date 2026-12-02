@@ -59,6 +59,7 @@ h1 em,h2 em{font-style:normal;color:var(--amber)}
 .lead{font-size:clamp(17px,2.1vw,19.5px);color:var(--mist);max-width:640px;margin:0 0 24px}
 .ctas{display:flex;gap:10px;flex-wrap:wrap}
 .ticks{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:22px;color:var(--ice);font-size:14.5px}.ticks span{display:inline-flex;align-items:center;gap:7px}.ticks svg{color:var(--good)}
+.press{padding:20px 0;border-bottom:1px solid var(--line)}.press .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}.press-label{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--mist);font-weight:700}.press-badge{display:inline-flex;align-items:center;gap:8px;padding:9px 15px;border:1px solid var(--lineHard);border-radius:999px;background:var(--panel);text-decoration:none;transition:border-color .2s,transform .15s}.press-badge:hover{border-color:var(--amber);transform:translateY(-1px)}.press-badge .seen{font-size:11px;color:var(--mist);font-weight:600;white-space:nowrap}.press-badge .outlet{font-family:var(--fd,var(--fb));font-weight:900;font-size:15px;letter-spacing:.02em;color:var(--ice);white-space:nowrap}.press-badge svg{color:var(--mist);opacity:.6}@media(max-width:560px){.press-badge .seen{display:none}}
 section{padding:52px 0}
 h2{font-weight:600;font-size:clamp(30px,4.2vw,46px);line-height:1.06;letter-spacing:-.035em;margin:10px 0 14px}
 h3{font-size:18px;margin:0 0 6px}
@@ -220,6 +221,18 @@ function hero(page, crumbs) {
 </div></header>`;
 }
 
+// Local press coverage — social proof + outbound links to local-news domains.
+const PRESS = [
+  ["Fox 21", "https://www.fox21online.com/news/local/new-on-demand-snow-removal-service-available-in-twin-ports/article_92824b57-b220-483b-905f-5f2e606a4cd8.html"],
+  ["Northern News Now", "https://www.northernnewsnow.com/2026/12/02/duluth-man-launches-on-demand-snow-removal-service/"],
+];
+function pressStrip() {
+  return `<section class="press"><div class="wrap">
+  <span class="press-label">Featured in local news</span>
+  ${PRESS.map(([name, href]) => `<a class="press-badge" href="${href}" target="_blank" rel="noopener" aria-label="As seen on ${esc(name)}"><span class="seen">As seen on</span><span class="outlet">${esc(name)}</span>${svg("arrow", 12)}</a>`).join("")}
+</div></section>`;
+}
+
 function pricesSection(page) {
   return page.prices ? `<section id="prices"><div class="wrap">
   <div class="mono">${esc(page.pricesKicker || "Prices")}</div>
@@ -360,7 +373,7 @@ function footer(all) {
 
 function layout(page, all) {
   const crumbs = page.crumbs || [["Home", "/"], [page.short || page.h1Plain, null]];
-  const parts = [head(page, jsonLd(page, crumbs, all)), hero(page, crumbs)];
+  const parts = [head(page, jsonLd(page, crumbs, all)), hero(page, crumbs), pressStrip()];
   if (page.kind === "faq") parts.push(faqHub(page));
   else if (page.kind === "hub") parts.push(hubSection(page, all));
   else if (page.kind === "article" || page.kind === "jobs") parts.push(articleSection(page), faqSection(page), relatedSection(page, all));

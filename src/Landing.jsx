@@ -279,6 +279,49 @@ function MapStart({ onStart, goDrive }) {
 }
 
 // Promise strip: plain facts (never customer or driver counts).
+// Local-news press band — editorial trust section with real pull-quotes from
+// the launch-day coverage. Social proof that answers "is this legit?" instantly.
+const PRESS = [
+  { outlet: "FOX 21", quote: "A new on-demand snow removal service that connects customers with nearby snowplow drivers.",
+    href: "https://www.fox21online.com/news/local/new-on-demand-snow-removal-service-available-in-twin-ports/article_92824b57-b220-483b-905f-5f2e606a4cd8.html" },
+  { outlet: "Northern News Now", quote: "A Duluth man launches an on-demand service connecting Northland property owners with independent plowers.",
+    href: "https://www.northernnewsnow.com/2026/12/02/duluth-man-launches-on-demand-snow-removal-service/" },
+];
+function PressBand() {
+  return (
+    <div style={{ borderTop: `1px solid ${L.line}`, borderBottom: `1px solid ${L.line}`, background: L.bg2, position: "relative", overflow: "hidden" }}>
+      {/* faint amber glow for a touch of warmth */}
+      <div aria-hidden style={{ position: "absolute", inset: 0, background: `radial-gradient(60% 120% at 15% 0%, ${L.amber}0E, transparent 60%)`, pointerEvents: "none" }} />
+      <div className="lp-press" style={{ position: "relative", maxWidth: 1120, margin: "0 auto", padding: "40px 22px",
+        display: "grid", gridTemplateColumns: "auto 1fr", gap: 40, alignItems: "center" }}>
+        {/* left rail: the label */}
+        <div className="lp-press-rail" style={{ display: "flex", flexDirection: "column", gap: 6, borderRight: `1px solid ${L.line}`, paddingRight: 36 }}>
+          <span style={{ font: `700 11px ${MONO}`, letterSpacing: ".18em", textTransform: "uppercase", color: L.amber }}>In the news</span>
+          <span style={{ font: `900 34px/0.95 ${DISPLAY}`, letterSpacing: ".01em", color: L.ice, textTransform: "uppercase" }}>As seen<br className="lp-press-br" /><span className="lp-press-on"> on</span></span>
+          <span style={{ font: `400 12px ${BODY}`, color: L.mist, marginTop: 4 }}>Launched Dec&nbsp;2026 · Twin&nbsp;Ports</span>
+        </div>
+        {/* right: outlet quote cards */}
+        <div className="lp-press-cards" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          {PRESS.map(({ outlet, quote, href }) => (
+            <a key={outlet} href={href} target="_blank" rel="noopener" className="lp-press-card"
+              aria-label={`Read the ${outlet} story about DRIFT`}
+              style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 14, textDecoration: "none",
+                padding: "20px 20px 18px", borderRadius: 16, border: `1px solid ${L.line}`, background: L.panel, transition: "border-color .2s, transform .15s" }}>
+              <p style={{ margin: 0, font: `400 15px/1.5 ${BODY}`, color: L.ice }}>
+                <span style={{ color: L.amber, font: `900 20px ${DISPLAY}`, marginRight: 2 }}>“</span>{quote}”
+              </p>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <span style={{ font: `900 16px ${DISPLAY}`, letterSpacing: ".03em", color: L.ice }}>{outlet}</span>
+                <span style={{ font: `600 12px ${BODY}`, color: L.mist }}>Read story →</span>
+              </span>
+            </a>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ProofBar() {
   const items = [["receipt", "No contracts", "Pay per storm, only when it's done"], ["pin", "6 towns", "Duluth to Superior to Cloquet"],
     ["camera", "Photo proof", "Before and after on every receipt"], ["pickup", "Local operators", "Neighbors with plows, not a call center"]];
@@ -743,6 +786,7 @@ export default function Landing({ onStart, onLegal }) {
         .lp-pc input:focus{border-color:${L.amber}!important;box-shadow:0 0 0 3px ${L.amber}33}
         .lp-pc input::placeholder{color:${L.dim}}
         .lp-svc:hover{transform:translateY(-4px);background:${L.panel2}!important}
+        .lp-press-card:hover{border-color:${L.amber}88!important;transform:translateY(-3px)}
         @media(prefers-reduced-motion:reduce){
           *{animation:none!important;transition:none!important}
           .lp-truck,.lp-snow{display:none!important}
@@ -758,6 +802,11 @@ export default function Landing({ onStart, onLegal }) {
           .lp-proof{grid-template-columns:1fr 1fr!important}
           .lp-proof>div:nth-child(3){border-left:none!important;padding-left:0!important}
           .lp-proof>div:nth-child(n+3){border-top:1px solid ${L.line}}
+          .lp-press{grid-template-columns:1fr!important;gap:24px!important}
+          .lp-press-rail{flex-direction:row!important;align-items:baseline!important;gap:10px!important;border-right:none!important;padding-right:0!important;border-bottom:1px solid ${L.line}!important;padding-bottom:16px!important;flex-wrap:wrap}
+          .lp-press-br{display:none}
+          .lp-press-rail>span:nth-child(2){font-size:22px!important}
+          .lp-press-cards{grid-template-columns:1fr!important}
           .lp-nav-links{display:none!important}
         }
         @media(max-width:640px){
@@ -833,6 +882,9 @@ export default function Landing({ onStart, onLegal }) {
           <div className="lp-rise" style={{ animationDelay: ".3s" }}><PhoneDemo /></div>
         </div>
       </header>
+
+      {/* ============ PRESS / AS SEEN ON ============ */}
+      <PressBand />
 
       {/* ============ PROMISES ============ */}
       <ProofBar />
