@@ -20,6 +20,7 @@ const SRC = {
   superior: ["B105: Superior's sidewalk snow rule (ordinance 106-10)", "https://b105country.com/city-of-superior-explains-sidewalk-snow-removal-service/"],
   mndot: ["MnDOT: don't put snow on roads", "https://www.dot.state.mn.us/news/2025/12/11-d3-snow-on-roads.html"],
   cloquet: ["Pine Knot News: Cloquet winter parking", "https://www.pineknotnews.com/story/2026/01/30/news/no-overnight-parking-in-winter/14317.html"],
+  snowiest: ["HomeSnacks: snowiest cities in Minnesota", "https://www.homesnacks.com/snowiest-cities-in-minnesota/"],
 };
 
 const COMMON_FAQ = {
@@ -98,16 +99,18 @@ export const PAGES = [
     priceFrom: estimateRange(SIZES[0].sqft).lo,
     localTitle: "Long driveways, <em>fair prices</em>",
     local: `
+<p><b>Hermantown is the snowiest city in Minnesota</b> — about <b>84 inches</b> a winter, more than Duluth down the hill. That's a lot of plowing, and a seasonal contract charges the same in a light year as a heavy one. With DRIFT you pay per storm, so a mild winter costs you less.</p>
 <p>A lot of Hermantown driveways are longer and wider than in town. That's exactly what DRIFT's pricing is built for: you outline the area on a satellite map and the suggested price comes from the actual square footage, with a lower rate per square foot on big driveways so they don't get priced out.</p>
 <p><b>Keep snow off the road.</b> Minnesota law prohibits putting snow on public roads, ditches and rights-of-way. When you set up, mark where the pile should go on your property and the driver follows it.</p>
 <p><b>Gravel or paved, mark it.</b> Tell drivers about gravel, culverts, mailboxes and anything hiding under the snow. Pins on the map show them exactly where.</p>`,
-    facts: [["½ rate", "Per sq ft once a big driveway's price passes $50"], ["1 min", "To book once your driveway is mapped"], ["$0", "Contract or monthly fee"]],
+    facts: [["84\"", "Snowfall a winter — snowiest city in MN"], ["½ rate", "Per sq ft once a big driveway's price passes $50"], ["$0", "Contract or monthly fee"]],
     faq: [
       ["How much does it cost to plow a long driveway in Hermantown?", `Long or extra-wide driveways usually come in around ${driveways[2].text} and very large ones around ${driveways[3].text} per storm, including fees. The rate per square foot drops on big driveways.`],
+      ["How much snow does Hermantown get?", "About 84 inches in a normal winter, the most of any city in Minnesota and more than Duluth just down the hill. That's why paying per storm instead of a flat seasonal contract can save you money in a lighter year."],
       ["Where should the snow go?", "Wherever you mark on your property map. State law doesn't allow plowing snow onto the road or into the ditch, so mark a spot in your yard."],
       COMMON_FAQ.contract, COMMON_FAQ.who,
     ],
-    sources: [SRC.mndot],
+    sources: [SRC.snowiest, SRC.mndot],
   }),
   city({
     slug: "snow-plowing-cloquet-mn", short: "Cloquet, MN", place: "Cloquet", geoRegion: "US-MN", areaServed: [["Cloquet", "MN"], ["Scanlon", "MN"]],
@@ -118,16 +121,18 @@ export const PAGES = [
     priceFrom: estimateRange(SIZES[0].sqft).lo,
     localTitle: "Plowing in <em>Cloquet</em>",
     local: `
+<p>Cloquet gets about <b>66 inches of snow</b> in a normal winter — enough that keeping up with it matters, but a seasonal contract still charges the same in a quiet year. With DRIFT you pay for the storms that actually land.</p>
 <p><b>Overnight parking is off-limits all winter.</b> From November 1 through March 31, Cloquet doesn't allow parking on city streets or in alleys between midnight and 6 a.m. That makes a cleared driveway a must. Book a plow before the evening and you've got room for every car.</p>
 <p><b>Mark the hazards once.</b> Curbs, mailboxes, landscaping edges and soft spots get pinned on your map, so every driver knows where they are, storm after storm.</p>
-<p><b>No contract.</b> Pay only for the storms you need plowed.</p>`,
-    facts: [["Nov 1 – Mar 31", "No overnight street parking, midnight to 6 a.m."], ["1 min", "To book once your driveway is mapped"], ["$0", "Contract or monthly fee"]],
+<p><b>Scanlon too.</b> DRIFT drivers cover Scanlon and the rest of the Cloquet area, not just the city limits.</p>`,
+    facts: [["66\"", "Cloquet snowfall in a normal winter"], ["Nov 1 – Mar 31", "No overnight street parking, midnight to 6 a.m."], ["$0", "Contract or monthly fee"]],
     faq: [
       ["Can I park on the street overnight in Cloquet in winter?", "Not from November 1 through March 31 between midnight and 6 a.m., according to local reporting on the city's rule. Check with the city for current details."],
       ["How much does driveway plowing cost in Cloquet?", `Most driveways come in between ${driveways[0].text} and ${driveways[1].text} per storm, including fees. You choose your offer.`],
+      ["How much snow does Cloquet get?", "About 66 inches in a normal winter. Enough to need regular plowing, and a good reason to pay per storm instead of locking into a flat seasonal contract."],
       COMMON_FAQ.contract, COMMON_FAQ.who,
     ],
-    sources: [SRC.cloquet],
+    sources: [SRC.cloquet, SRC.snowiest],
   }),
   city({
     slug: "snow-plowing-proctor-mn", short: "Proctor, MN", place: "Proctor", geoRegion: "US-MN", areaServed: [["Proctor", "MN"]],
@@ -138,35 +143,40 @@ export const PAGES = [
     priceFrom: estimateRange(SIZES[0].sqft).lo,
     localTitle: "Plowing in <em>Proctor</em>",
     local: `
-<p>Proctor sits up the hill from West Duluth, close enough that drivers working Duluth's west end can get to you fast.</p>
-<p><b>Set it up once.</b> Outline your driveway and where the snow goes, mark curbs and hazards, and pick how steep the drive is. After that, every storm is one tap.</p>
+<p>Proctor sits up the hill from West Duluth and catches the same Northland winters — <b>around 70 inches of snow</b> a year. Being right next to Duluth's west end is good news for speed: drivers working Spirit Valley, Denfeld and West Duluth are only minutes away, so a Proctor request often gets picked up fast.</p>
+<p><b>Hills and ridge winds.</b> Proctor's elevation means wind-packed drifts across driveways, not just even snow. When you set up, mark how steep your drive is and where it drifts, and the driver sees it before they accept — steeper, driftier drives get a slightly higher suggested price so they get taken.</p>
+<p><b>Set it up once.</b> Outline your driveway and where the snow goes, mark curbs and hazards, and pick the slope. After that, every storm is one tap.</p>
 <p><b>Keep snow off the street.</b> Minnesota law doesn't allow snow to be pushed onto public roads, so mark a pile spot on your own property.</p>`,
-    facts: [["1 min", "To book once your driveway is mapped"], ["Live", "Watch your plow on the map"], ["$0", "Contract or monthly fee"]],
+    facts: [["~70\"", "Snowfall a winter, same as the Duluth hillside"], ["Minutes", "From West Duluth drivers to Proctor"], ["$0", "Contract or monthly fee"]],
     faq: [
       ["How much does driveway plowing cost in Proctor?", `Most single-car driveways are around ${driveways[0].text} and two-car driveways around ${driveways[1].text} per storm, including fees.`],
+      ["How fast can a plow reach Proctor?", "Usually quick. Proctor is right next to Duluth's west end, so drivers working Spirit Valley, Denfeld and West Duluth are only minutes away. You see when a driver accepts and how far out they are, and offering a little more gets you picked up first on a busy storm night."],
+      ["Where can I find a plow in Proctor, MN?", "Book one on DRIFT. Local operators with plow trucks get your request right away, you see when one accepts and watch the truck on the map, and there's no seasonal contract."],
       COMMON_FAQ.contract, COMMON_FAQ.who, COMMON_FAQ.price,
     ],
-    sources: [SRC.mndot],
+    sources: [SRC.nws, SRC.mndot],
   }),
   city({
     slug: "snow-plowing-esko-mn", short: "Esko, MN", place: "Esko", geoRegion: "US-MN", areaServed: [["Esko", "MN"], ["Thomson Township", "MN"]],
-    title: "Snow Plowing Esko MN | Long & Rural Driveway Plowing | DRIFT",
-    description: "On-demand snow plowing for Esko, MN driveways, including long, rural and gravel drives. Name your price, track your plow, pay only when it's done.",
-    h1: "Snow plowing in <em>Esko, MN</em>", h1Plain: "Snow plowing in Esko, MN",
+    title: "Snow Plowing & Snow Removal Esko MN | Rural Driveways | DRIFT",
+    description: "On-demand snow plowing and snow removal for Esko, MN driveways, including long, rural and gravel drives. Name your price, track your plow, pay only when it's done. No contract.",
+    h1: "Snow plowing &amp; snow removal in <em>Esko, MN</em>", h1Plain: "Snow plowing and snow removal in Esko, MN",
     lead: "Long, rural and gravel driveways plowed by local operators. Outline it once, book every storm in a tap.",
     priceFrom: estimateRange(SIZES[0].sqft).lo,
     localTitle: "Rural driveways, <em>handled</em>",
     local: `
+<p>Esko and Thomson Township sit in the same snowbelt as the rest of the Northland — <b>around 70 inches a winter</b> — but with longer, more rural driveways than in town. DRIFT is built for exactly that.</p>
 <p><b>Gravel driveway?</b> Mark it as gravel when you set up. Drivers plowing gravel keep the blade up a little so they don't tear up the surface, and the suggested price accounts for it.</p>
 <p><b>Big driveway, fair price.</b> The suggested price comes from the area you outline, and the rate per square foot drops once a big driveway passes $50, so long country drives don't get priced out.</p>
 <p><b>Snow stays off the road.</b> Minnesota law doesn't allow snow on public roads or in the ditch. Mark where the pile goes and the driver follows your map.</p>`,
-    facts: [["½ rate", "Per sq ft once a big driveway's price passes $50"], ["Gravel", "Marked on your map so drivers adjust"], ["$0", "Contract or monthly fee"]],
+    facts: [["~70\"", "Snowfall a winter across the Esko area"], ["½ rate", "Per sq ft once a big driveway's price passes $50"], ["$0", "Contract or monthly fee"]],
     faq: [
       ["Do you plow gravel driveways?", "Yes. Mark the surface as gravel when you set up your property so drivers know before they accept."],
       ["How much does it cost to plow a long driveway in Esko?", `Long driveways usually run about ${driveways[2].text} and very large ones about ${driveways[3].text} per storm, including fees.`],
+      ["Do you cover Thomson Township and rural addresses?", "Yes. DRIFT drivers cover Esko and Thomson Township, including longer rural and gravel driveways outside the village center. Outline your drive on the map and you're set."],
       COMMON_FAQ.contract, COMMON_FAQ.who,
     ],
-    sources: [SRC.mndot],
+    sources: [SRC.nws, SRC.mndot],
   }),
 
   // ---------------- services ----------------
