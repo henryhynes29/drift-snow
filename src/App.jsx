@@ -731,6 +731,40 @@ function DriftMark({ s = 34, radius }) {
   );
 }
 
+// "Finding your plow" visual: a calm radar sweep over a pine field, a plow
+// truck glyph pinned at center, soft rings pushing outward. Reassuring, on-brand.
+// Honest by design — it shows *searching*, never a fabricated driver count.
+function FindingPlow({ height = 196 }) {
+  const reduce = typeof window !== "undefined" && window.matchMedia
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return (
+    <div style={{ position: "relative", height, borderRadius: 20, overflow: "hidden",
+      border: `1px solid ${C.line}`, background: `radial-gradient(130% 100% at 50% 40%, ${C.plow} 0%, #15241C 100%)`,
+      display: "grid", placeItems: "center" }}>
+      {/* expanding rings */}
+      {!reduce && [0, 1, 2].map(i => (
+        <span key={i} style={{ position: "absolute", width: 72, height: 72, borderRadius: "50%",
+          border: `2px solid ${C.amber}`, opacity: 0, animation: `findRing 2.6s ${EASE} ${i * 0.86}s infinite` }} />
+      ))}
+      {/* static rings for reduced-motion */}
+      {reduce && [60, 120, 180].map(d => (
+        <span key={d} style={{ position: "absolute", width: d, height: d, borderRadius: "50%",
+          border: `1px solid rgba(255,255,255,.14)` }} />
+      ))}
+      {/* center: the plow truck glyph on a cream disc */}
+      <span style={{ position: "relative", width: 60, height: 60, borderRadius: "50%",
+        background: "#F4F1EA", display: "grid", placeItems: "center", boxShadow: "0 6px 20px rgba(0,0,0,.35)" }}>
+        <Icon e="plowtruck" s={30} color={C.plow} />
+      </span>
+      {/* ambient dots = drivers out there, abstract (not a real count) */}
+      {!reduce && [[22, 30], [80, 24], [26, 74], [82, 78], [50, 16]].map(([x, y], i) => (
+        <span key={i} style={{ position: "absolute", left: `${x}%`, top: `${y}%`, width: 6, height: 6,
+          borderRadius: "50%", background: "#fff", opacity: .5, animation: `pulse 1.8s ease-in-out ${i * 0.3}s infinite` }} />
+      ))}
+    </div>
+  );
+}
+
 function TruckGlyph({ tier = "standard", s = 64 }) {
   const body = tier === "recommended" ? C.amber : tier === "priority" ? C.ice : C.mist;
   const plow = C.plow;
@@ -2118,15 +2152,21 @@ function RiderHome({ go }) {
       {/* ---- THE primary action: your saved place + one button (Uber "Home" / DoorDash reorder) ---- */}
       {prop ? (
         <div style={{ marginTop: 4, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 24, overflow: "hidden", boxShadow: E.mid }}>
-          {/* hero: their actual driveway from above */}
-          <div style={{ position: "relative", height: 178, background: C.mapBg }}>
+          {/* hero: their actual driveway from above — larger, map-first */}
+          <div style={{ position: "relative", height: 224, background: C.mapBg }}>
             {prop.mapImg ? (
               <img src={prop.mapImg} alt={`Satellite view of ${prop.addr || "your property"}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
             ) : MAP_ENABLED && prop.center ? (
-              <LiveMap center={prop.center} height={178} interactive={false} markers={[{ lng: prop.center.lng, lat: prop.center.lat, size: 26 }]} />
+              <LiveMap center={prop.center} height={224} interactive={false} markers={[{ lng: prop.center.lng, lat: prop.center.lat, size: 26 }]} />
             ) : (
               <StormMap pin blips={supabaseEnabled ? [] : [{ id: 1, x: 62, y: 38 }, { id: 2, x: 30, y: 64 }]} height={2.1} />
             )}
+            {/* "your place" chip, floating — Uber Home feel */}
+            <div style={{ position: "absolute", top: 10, left: 10, display: "flex", alignItems: "center", gap: 6,
+              minHeight: 30, padding: "0 11px 0 9px", borderRadius: 999, background: "rgba(8,10,14,.55)",
+              border: "1px solid rgba(255,255,255,.2)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+              color: "#fff", font: `600 12.5px ${FB}` }}>
+              <Icon e="home" s={13} /> {prop.label || "Your place"}</div>
             <div style={{ position: "absolute", inset: 0, pointerEvents: "none",
               background: "linear-gradient(180deg, rgba(5,7,10,.05) 30%, rgba(5,7,10,.82) 100%)" }} />
             <button onClick={() => go("props")} style={{ position: "absolute", top: 10, right: 10, minHeight: 34, padding: "0 12px",
@@ -3059,7 +3099,7 @@ function RiderTracking() {
       {/* your driver, up top */}
       {!finding && (
         <div style={{ marginTop: 16, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 18, padding: "12px 12px 12px 14px",
-          display: "flex", gap: 12, alignItems: "center" }}>
+          display: "flex", gap: 12, alignItems: "center", animation: `slideUp .4s ${EASE}` }}>
           <Avatar name={d.name} size={48} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ font: `600 16px ${FB}`, color: C.ice }}>{d.name}</div>
@@ -3076,7 +3116,19 @@ function RiderTracking() {
         </div>
       )}
 
-      {/* the live map */}
+      {/* while finding: a calm radar sweep instead of a map of just your own pin */}
+      {finding && !needsCard ? (
+        <div style={{ marginTop: 14 }}>
+          <FindingPlow />
+          <div style={{ display: "flex", gap: 9, alignItems: "flex-start", marginTop: 12, padding: "12px 14px",
+            borderRadius: 14, background: C.slate, border: `1px solid ${C.line}` }}>
+            <span style={{ color: C.plow, display: "flex", marginTop: 1 }}><Icon e="shield" s={16} /></span>
+            <span style={{ font: `400 13.5px/1.45 ${FB}`, color: C.mist }}>
+              Hang tight — your offer is in front of local plow operators now. You're only charged once one accepts and the job's done.</span>
+          </div>
+        </div>
+      ) : (
+      /* the live map */
       <div style={{ marginTop: 14, borderRadius: 20, overflow: "hidden", border: `1px solid ${C.line}` }}>
         {MAP_ENABLED && trackCenter ? (
           <LiveMap center={trackCenter} height={300}
@@ -3090,6 +3142,32 @@ function RiderTracking() {
             tracking={!LIVE} driverPos={pos} showRoute={!finding && !LIVE} height={1.3} />
         )}
       </div>
+      )}
+
+      {/* proof lands here while they watch — before/after, in-screen (not just on the receipt) */}
+      {!finding && ((o.photos?.before?.length || 0) > 0 || (o.photos?.after?.length || 0) > 0) && (
+        <div style={{ marginTop: 14, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 18, padding: 14,
+          animation: `slideUp .35s ${EASE}` }}>
+          <div style={{ font: `600 14px ${FB}`, color: C.ice, marginBottom: 10 }}>
+            {(o.photos?.after?.length || 0) > 0 ? "Before & after" : "Your driver started — here's the before"}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            {["before", "after"].map(phase => {
+              const p = (o.photos?.[phase] || [])[0];
+              const col = phase === "before" ? C.plow : C.push;
+              return (
+                <div key={phase} style={{ position: "relative", aspectRatio: "4/3", borderRadius: 12, overflow: "hidden",
+                  border: `1px solid ${p ? col + "66" : C.line}`, background: C.night2 }}>
+                  {p ? <FauxPhoto seed={p.seed} phase={phase} path={p.path} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                     : <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", color: C.mistDim, font: `500 12px ${FB}` }}>
+                         {phase === "after" ? "When it's done" : ""}</div>}
+                  <div style={{ position: "absolute", bottom: 5, left: 5, background: "rgba(0,0,0,.6)", borderRadius: 5,
+                    padding: "2px 7px", font: `700 9px ${FB}`, color: "#fff" }}>{phase.toUpperCase()}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* one thin progress bar */}
       <div style={{ padding: "16px 2px 0" }}>
@@ -7521,6 +7599,8 @@ function Shell({ startEntered = false }) {
           @keyframes ring{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.06);opacity:1}100%{transform:scale(1);opacity:1}}
           @keyframes fall{to{transform:translateY(210px)}}
           @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+          @keyframes findRing{0%{transform:scale(.5);opacity:.8}80%{opacity:.12}100%{transform:scale(3.1);opacity:0}}
+          @keyframes slideUp{from{transform:translateY(14px);opacity:0}to{transform:translateY(0);opacity:1}}
           @media (prefers-reduced-motion: reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
         `}</style>
 
