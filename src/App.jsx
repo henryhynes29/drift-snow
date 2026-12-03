@@ -718,14 +718,20 @@ function TruckGlyph({ tier = "standard", s = 64 }) {
   const win = tier === "recommended" ? C.onAmber : C.slate;
   const wheel = C.line, hub = C.night2;
   return (
-    <svg width={s} height={s * 0.66} viewBox="0 0 90 60" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <path d="M6 44 L6 22 Q6 18 10 19 L21 30 L21 44 Z" fill={plow} />
-      <rect x="22" y="24" width="34" height="20" rx="3" fill={body} />
-      <path d="M56 44 L56 28 L69 28 L79 38 L79 44 Z" fill={body} />
-      <path d="M58 30 L67 30 L73 38 L58 38 Z" fill={win} />
-      {tier !== "standard" && <rect x="35" y="19" width="10" height="5" rx="2" fill={tier === "priority" ? C.amber : C.amberSoft} />}
-      <circle cx="34" cy="46" r="7.5" fill={wheel} /><circle cx="34" cy="46" r="3.2" fill={hub} />
-      <circle cx="69" cy="46" r="7.5" fill={wheel} /><circle cx="69" cy="46" r="3.2" fill={hub} />
+    <svg width={s} height={s * 0.66} viewBox="0 0 96 60" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
+      {/* pickup cab + bed */}
+      <path d="M40 44 L40 30 L54 30 L62 37 L84 37 L84 44 Z" fill={body} />
+      <rect x="40" y="26" width="30" height="18" rx="3" fill={body} />
+      <path d="M44 29 L54 29 L60 36 L44 36 Z" fill={win} />
+      {/* beacon light on upgraded tiers */}
+      {tier !== "standard" && <rect x="50" y="21" width="9" height="5" rx="2" fill={tier === "priority" ? C.amber : C.amberSoft} />}
+      {/* the plow blade — big, angled, unmistakable, out front */}
+      <path d="M10 48 L10 26 Q10 21 15 23 L30 40 L30 48 Z" fill={plow} />
+      <path d="M30 40 L30 48 L36 48 L36 44 Z" fill={C.mistDim} />  {/* push arm */}
+      <rect x="9" y="46" width="23" height="4" rx="2" fill={C.ice} opacity=".85" />  {/* cutting edge */}
+      {/* wheels */}
+      <circle cx="50" cy="48" r="7.5" fill={wheel} /><circle cx="50" cy="48" r="3.2" fill={hub} />
+      <circle cx="76" cy="48" r="7.5" fill={wheel} /><circle cx="76" cy="48" r="3.2" fill={hub} />
     </svg>
   );
 }
