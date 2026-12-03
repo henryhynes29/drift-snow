@@ -12,58 +12,64 @@
 // listeners (the app shell re-renders). No reload, no lost state.
 // ============================================================
 
+// NOTE: the brand accent uses the token names `amber*` throughout the app, but
+// its VALUE is now pine green (natural, Northwoods). Keeping the token names
+// avoids renaming hundreds of call sites; only the colors changed.
+
+// DARK — slate night + pine (night variant of the birch theme)
 const DARK = {
-  night: "#07090D",   // app background — lake-night (matches the landing page)
-  night2: "#0D1118",  // inset panels, inputs
-  slate: "#121822",   // cards
-  slate2: "#18202C",  // raised / selected cards
-  line: "#243042",    // hairlines
-  lineSoft: "#1A2230",
-  ice: "#EEF3F8",     // primary text
-  mist: "#9BA7B7",    // secondary text
-  mistDim: "#738099", // tertiary text
-  amber: "#FFB020",   // brand — plow-beacon amber
-  amberDeep: "#C7830F",
-  amberSoft: "#FFD166",
-  onAmber: "#1A1204", // text on amber fills
-  plow: "#4C9BFF",
-  push: "#3DDC84",
-  onPush: "#062112",
-  good: "#3DDC84",
-  danger: "#FF5A4F",
-  violet: "#A78BFA",
-  glass: "rgba(7,9,13,.8)",          // sticky header / map overlays
-  glassStrong: "rgba(13,17,24,.93)",
-  scrim: "rgba(0,0,0,.62)",
-  mapBg: "#0F141C",                  // demo map canvas
-  mapGrid: "#1C2430",
+  night: "#111820",   // slate-blue night, warmer than pure black
+  night2: "#18212C",  // inset panels, inputs
+  slate: "#1C2733",   // cards
+  slate2: "#243240",  // raised / selected cards
+  line: "#30404F",    // hairlines
+  lineSoft: "#22303C",
+  ice: "#EDF1F2",     // primary text (warm white)
+  mist: "#A2B0B0",    // secondary text
+  mistDim: "#76858A", // tertiary text
+  amber: "#4C9A72",   // brand — pine green
+  amberDeep: "#367254",
+  amberSoft: "#6FBE93",
+  onAmber: "#06140D", // text on pine fills
+  plow: "#5C86A8",    // muted steel-blue (plow blade)
+  push: "#6FBE93",
+  onPush: "#06140D",
+  good: "#6FBE93",
+  danger: "#D9644F",  // muted brick, not neon red
+  violet: "#8FA6B0",  // de-neoned: slate instead of purple
+  glass: "rgba(17,24,32,.8)",
+  glassStrong: "rgba(24,33,44,.93)",
+  scrim: "rgba(0,0,0,.58)",
+  mapBg: "#17202A",
+  mapGrid: "#263340",
 };
 
+// LIGHT — birch / paper + pine green (the default look)
 const LIGHT = {
-  night: "#EEF2F6",   // cool snow-white background
-  night2: "#F7F9FB",
-  slate: "#FFFFFF",
+  night: "#F4F1EA",   // warm birch/paper background
+  night2: "#FBFAF6",  // inset panels, inputs
+  slate: "#FFFFFF",   // cards
   slate2: "#FFFFFF",
-  line: "#DDE3EA",
-  lineSoft: "#E8EDF2",
-  ice: "#0E131A",
-  mist: "#52525C",
-  mistDim: "#71717B",   // still readable in bright sun off snow
-  amber: "#C47A00",   // deeper marigold: readable as text on white, still reads as the brand
-  amberDeep: "#9E6200",
-  amberSoft: "#D98A00",
+  line: "#E2DDD2",    // warm stone hairlines
+  lineSoft: "#EBE7DD",
+  ice: "#1F2A24",     // deep pine-charcoal text
+  mist: "#5A6560",    // secondary text
+  mistDim: "#8A938C", // tertiary text
+  amber: "#2F6E57",   // brand — deep pine green (readable on paper)
+  amberDeep: "#245542",
+  amberSoft: "#3E8A6E",
   onAmber: "#FFFFFF",
-  plow: "#007AFF",
-  push: "#248A3D",
+  plow: "#5C7A92",    // slate-blue (plow blade)
+  push: "#2F6E57",
   onPush: "#FFFFFF",
-  good: "#248A3D",
-  danger: "#D70015",
-  violet: "#6D4AE0",
-  glass: "rgba(242,242,247,.86)",
-  glassStrong: "rgba(255,255,255,.94)",
-  scrim: "rgba(0,0,0,.35)",
-  mapBg: "#E9EAEE",
-  mapGrid: "#D7D9DF",
+  good: "#2F6E57",
+  danger: "#B5402C",  // warm brick
+  violet: "#5C7A92",  // slate instead of purple
+  glass: "rgba(244,241,234,.86)",
+  glassStrong: "rgba(251,250,246,.94)",
+  scrim: "rgba(31,42,36,.32)",
+  mapBg: "#E8E4DA",
+  mapGrid: "#D8D3C6",
 };
 
 const SHADOW_DARK = {
@@ -90,12 +96,15 @@ export const FM = '"IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace';
 const KEY = "drift-theme";
 
 export function getThemeMode() {
-  try { return localStorage.getItem(KEY) || "auto"; } catch (e) { return "auto"; }
+  // Default to the birch-light theme for anyone who hasn't chosen. They can still
+  // pick dark or auto in settings; this just sets the first-run look.
+  try { return localStorage.getItem(KEY) || "light"; } catch (e) { return "light"; }
 }
 function systemLight() {
   try { return window.matchMedia("(prefers-color-scheme: light)").matches; } catch (e) { return false; }
 }
 export function resolveTheme(mode = getThemeMode()) {
+  // Default (and "auto" without a system preference) is the birch-light theme.
   return mode === "auto" ? (systemLight() ? "light" : "dark") : mode;
 }
 

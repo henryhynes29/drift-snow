@@ -1594,7 +1594,8 @@ function Onboarding() {
         <Fade k="w" style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", paddingBottom: 24 }}>
           {/* ambient hero */}
           <div style={{ position: "relative", height: 190, marginBottom: S.lg, borderRadius: 22, overflow: "hidden",
-            background: "radial-gradient(120% 100% at 50% 0%, #202026 0%, #141418 72%)", color: "#F5F5F7", border: `1px solid ${C.line}` }}>
+            background: isLight ? "radial-gradient(120% 100% at 50% 0%, #2B5446 0%, #1C3A30 72%)" : "radial-gradient(120% 100% at 50% 0%, #202026 0%, #141418 72%)",
+            color: "#F5F5F7", border: `1px solid ${C.line}` }}>
             <HeroSnow />
             <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
               <div style={{ textAlign: "center" }}>
@@ -4551,7 +4552,8 @@ function DriverOnboarding() {
       {step === 0 && (
         <Fade k="di" style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", paddingBottom: 24 }}>
           <div style={{ position: "relative", height: 170, marginBottom: S.lg, borderRadius: 22, overflow: "hidden",
-            background: "radial-gradient(120% 100% at 50% 0%, #202026 0%, #141418 74%)", color: "#F5F5F7", border: `1px solid ${C.push}44` }}>
+            background: isLight ? "radial-gradient(120% 100% at 50% 0%, #2B5446 0%, #1C3A30 74%)" : "radial-gradient(120% 100% at 50% 0%, #202026 0%, #141418 74%)",
+            color: "#F5F5F7", border: `1px solid ${C.push}44` }}>
             <HeroSnow />
             <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
               <div style={{ fontSize: 50, color: "#F5F5F7" }}><Icon e="plowtruck" s={50} /></div>
