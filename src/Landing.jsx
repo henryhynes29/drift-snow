@@ -27,23 +27,34 @@ const GUIDE_PAGES = [
 const EX = estimateTotal(650); // the 2-car example used on this page
 const DRV = Math.round(EX.offer * 0.8) + 10; // driver: 80% of the offer + the $10 call-out
 
-// ---------- tokens (fixed dark: lake-night) ----------
+// ---------- tokens (light "birch / paper", Uber-style; pine accents) ----------
+// The page is mostly a warm paper base with a couple of dark pine "rooms"
+// (hero, drivers, service map, final CTA) handled per-section below. Token names
+// are kept so the whole file re-themes from here; `amber` now reads as pine for
+// headline accents, while buttons use `btn`/`gold` for the gold CTA color.
 const L = {
-  bg: "#06080C",
-  bg2: "#0B0F16",
-  panel: "#10151E",
-  panel2: "#151B26",
-  line: "rgba(170,195,230,.13)",
-  lineHard: "rgba(170,195,230,.22)",
-  ice: "#EEF3F8",
-  mist: "#9BA7B7",
-  dim: "#7C899B",
-  amber: "#FFB020",
-  amberHot: "#FFD166",
-  onAmber: "#1A1204",
-  steel: "#7FA7D6",
-  good: "#3DDC84",
-  snow: "#F7FAFD",
+  bg: "#F7F4ED",        // paper
+  bg2: "#F1ECE1",       // birch (slightly deeper band)
+  panel: "#FFFFFF",     // cards
+  panel2: "#FBF9F4",    // card alt
+  line: "rgba(22,32,27,.10)",
+  lineHard: "rgba(22,32,27,.18)",
+  ice: "#16201B",       // ink (primary text)
+  mist: "#5A6560",      // secondary text
+  dim: "#8A938C",       // tertiary text
+  amber: "#2F6E57",     // ACCENT — now pine (headline words, kickers, marks)
+  amberHot: "#2F6E57",
+  onAmber: "#F4F1EA",   // text on pine
+  gold: "#FFB020",      // the gold CTA color
+  goldHot: "#FFD166",
+  onGold: "#1A1204",
+  steel: "#2F6E57",
+  good: "#2F8E5E",
+  snow: "#FFFFFF",      // receipt stays white
+  // dark-room tokens (hero, drivers, map, CTA)
+  night: "#15241C",
+  night2: "#0F1C15",
+  cream: "#F4F1EA",
 };
 const DISPLAY = '"Big Shoulders Display", Impact, "Arial Narrow", sans-serif';
 const BODY = '"Instrument Sans", -apple-system, system-ui, "Segoe UI", sans-serif';
@@ -59,7 +70,7 @@ function Btn({ children, onClick, ghost, big, style }) {
       display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 10, cursor: "pointer",
       font: `600 ${big ? 17 : 15}px ${BODY}`, letterSpacing: "-.005em", borderRadius: 999,
       padding: big ? "17px 28px" : "11px 20px", whiteSpace: "nowrap",
-      background: ghost ? "transparent" : L.amber, color: ghost ? L.ice : L.onAmber,
+      background: ghost ? "transparent" : L.gold, color: ghost ? L.ice : L.onGold,
       border: ghost ? `1.5px solid ${L.lineHard}` : "1.5px solid transparent",
       WebkitTapHighlightColor: "transparent", ...style,
     }}>{children}</button>
@@ -177,8 +188,7 @@ function ForecastStrip() {
   const snowy = f.next24 >= 1;
   return (
     <div className="lp-rise" style={{ animationDelay: "1.5s", display: "inline-flex", alignItems: "center", gap: 12, flexWrap: "wrap",
-      marginTop: 30, padding: "11px 16px", borderRadius: 12, background: "rgba(16,21,30,.8)", border: `1px solid ${L.line}`,
-      backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" }}>
+      marginTop: 30, padding: "11px 16px", borderRadius: 12, background: L.panel, border: `1px solid ${L.line}` }}>
       <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
         <span className="lp-live" style={{ width: 8, height: 8, borderRadius: "50%", background: snowy ? L.amber : L.good }} />
         <Mono style={{ color: L.dim }}>NWS · Duluth</Mono>
@@ -230,8 +240,8 @@ function MapStart({ onStart, goDrive }) {
   const steps = [["pin", "Find your house"], ["edit", "Outline the driveway"], ["cash", "Get your recommended price"]];
   return (
     <div className="lp-rise lp-pc" style={{ animationDelay: "1.3s", maxWidth: 560, borderRadius: 24, padding: "20px 20px 18px",
-      background: "linear-gradient(160deg, rgba(21,27,38,.92), rgba(12,16,23,.92))", border: `1px solid ${L.lineHard}`,
-      boxShadow: "0 30px 70px rgba(0,0,0,.45)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)" }}>
+      background: L.panel, border: `1px solid ${L.line}`,
+      boxShadow: "0 24px 60px rgba(22,32,27,.10)" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
         <Mono style={{ color: L.amber }}>Your price in 2 minutes</Mono>
         <Mono style={{ color: L.dim, fontSize: 10.5 }}>Free to set up</Mono>
@@ -239,9 +249,9 @@ function MapStart({ onStart, goDrive }) {
       <div className="lp-msteps" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, marginTop: 14 }}>
         {steps.map(([ic, t], k) => (
           <div key={t} style={{ display: "flex", alignItems: "center", gap: 9, padding: "10px 11px", borderRadius: 12,
-            background: "rgba(255,255,255,.04)", border: `1px solid ${L.line}` }}>
+            background: L.bg2, border: `1px solid ${L.line}` }}>
             <span style={{ width: 26, height: 26, borderRadius: 8, flexShrink: 0, display: "grid", placeItems: "center",
-              background: k === 2 ? L.amber : `${L.amber}1C`, color: k === 2 ? L.onAmber : L.amber }}><EmojiIcon e={ic} s={14} strokeWidth={2.2} /></span>
+              background: k === 2 ? L.gold : L.amber, color: k === 2 ? L.onGold : L.onAmber }}><EmojiIcon e={ic} s={14} strokeWidth={2.2} /></span>
             <span style={{ font: `600 13px/1.25 ${BODY}`, color: L.ice }}>{t}</span>
           </div>
         ))}
@@ -252,7 +262,7 @@ function MapStart({ onStart, goDrive }) {
         <span aria-hidden style={{ position: "absolute", left: 14, top: 15, color: L.mist, display: "flex" }}><EmojiIcon e="pin" s={18} /></span>
         <input value={q} onChange={(e) => { setQ(e.target.value); if (place) setPlace(null); }} placeholder="Start with your address"
           aria-label="Your address" autoComplete="street-address" style={{ width: "100%", boxSizing: "border-box", minHeight: 52, padding: "0 14px 0 42px",
-            borderRadius: 14, background: "rgba(0,0,0,.35)", border: `1px solid ${L.line}`, color: L.ice, font: `400 16px ${BODY}`, outline: "none" }} />
+            borderRadius: 14, background: L.bg2, border: `1px solid ${L.lineHard}`, color: L.ice, font: `400 16px ${BODY}`, outline: "none" }} />
         {sugs.length > 0 && (
           <div role="listbox" style={{ position: "absolute", zIndex: 5, left: 0, right: 0, top: 56, borderRadius: 14, overflow: "hidden",
             background: L.panel2, border: `1px solid ${L.lineHard}`, boxShadow: "0 20px 50px rgba(0,0,0,.5)" }}>
@@ -691,10 +701,44 @@ function ServiceMap({ bare }) {
   );
 }
 
+// ---------- Services as tabs (one panel at a time; less scroll) ----------
+const SERVICES = [
+  ["plowtruck", "Plowing", "Driveway plowing", "Cleared edge to edge, exactly how you mapped it. The core of what DRIFT does.", "Priced from your map", "snow-plowing-duluth-mn"],
+  ["broom", "Sidewalks", "Sidewalks & steps", "Walks and steps cleared before the city's 24-hour deadline.", "Priced by length", "sidewalk-snow-removal-duluth"],
+  ["car", "Car dig-outs", "Car dig-outs", "Freed from the berm the city plow left behind your car.", "Flat price", "car-dig-out-duluth"],
+  ["battery", "Jump-starts", "Jump-starts", "Dead battery at -20°? A driver nearby can get you going.", "Flat price", "jump-start-duluth"],
+];
+function ServicesTabs() {
+  const [tab, setTab] = useState(0);
+  const [ic, label, title, desc, price, slug] = SERVICES[tab];
+  return (
+    <div className="rv">
+      <div className="lp-tabrow" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4, marginBottom: 16 }}>
+        {SERVICES.map(([, lbl], k) => (
+          <button key={lbl} onClick={() => setTab(k)} aria-pressed={tab === k} className="lp-tab" style={{ flex: "none", whiteSpace: "nowrap",
+            font: `600 14px ${BODY}`, padding: "9px 17px", borderRadius: 999, cursor: "pointer",
+            border: `1px solid ${tab === k ? L.ice : L.lineHard}`, background: tab === k ? L.ice : L.panel, color: tab === k ? L.cream : L.mist }}>{lbl}</button>
+        ))}
+      </div>
+      <a href={`/${slug}/`} key={tab} className="lp-svc" style={{ position: "relative", overflow: "hidden", display: "block", textDecoration: "none", color: "inherit",
+        borderRadius: 22, padding: "26px 24px", minHeight: 170, background: L.panel, border: `1px solid ${L.line}`, animation: "lp-fadeUp .3s ease" }}>
+        <svg aria-hidden viewBox="0 0 200 200" style={{ position: "absolute", right: -30, bottom: -30, width: 180, opacity: .06 }}>
+          <g fill="none" stroke="#2F6E57" strokeWidth="2"><path d="M0 100 Q50 60 100 100 T200 80" /><path d="M0 130 Q50 90 100 130 T200 110" /><path d="M0 70 Q50 30 100 70 T200 50" /></g></svg>
+        <span style={{ width: 48, height: 48, borderRadius: 13, display: "grid", placeItems: "center", background: L.amber, color: L.cream, marginBottom: 14 }}>
+          <EmojiIcon e={ic} s={25} /></span>
+        <h3 style={{ ...H3, fontSize: 23 }}>{title}</h3>
+        <p style={{ font: `400 15px/1.5 ${BODY}`, color: L.mist, margin: "6px 0 0", maxWidth: 360 }}>{desc}</p>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 14, font: `600 13.5px ${BODY}`, color: L.amber }}>{price} <span aria-hidden>→</span></div>
+      </a>
+    </div>
+  );
+}
+
 // ============================================================
 export default function Landing({ onStart, onLegal }) {
   const goDrive = () => { if (typeof window !== "undefined") window.location.href = "/drive.html"; };
   const [faqOpen, setFaqOpen] = useState(0);
+  const [areaOpen, setAreaOpen] = useState(false);
 
   // Fade sections up as they scroll in. Only turns on once this runs, so nothing is
   // ever hidden without JavaScript; anything already on screen is shown right away.
@@ -743,6 +787,11 @@ export default function Landing({ onStart, onLegal }) {
         .lp-btn:focus-visible,.lp-link:focus-visible{outline:2px solid ${L.amberHot};outline-offset:3px}
         .lp-link{background:none;border:none;padding:0;cursor:pointer;color:${L.mist};font:500 14px ${BODY};transition:color .15s}
         .lp-link:hover{color:${L.ice}}
+        .lp-foot .lp-link{color:rgba(244,241,234,.72)}
+        .lp-foot .lp-link:hover{color:${L.cream}}
+        .lp-foot .lp-fcol a{color:rgba(244,241,234,.72)}
+        .lp-tab:hover{border-color:${L.ice}!important}
+        .lp-gcard:hover{transform:translateY(-3px)}
         @keyframes lp-fall{to{transform:translate3d(var(--drift),108vh,0)}}
         @keyframes lp-fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
         @keyframes lp-draw{to{stroke-dashoffset:0}}
@@ -757,9 +806,9 @@ export default function Landing({ onStart, onLegal }) {
         @keyframes lp-live{0%,100%{box-shadow:0 0 0 0 rgba(255,176,32,.6)}50%{box-shadow:0 0 0 6px rgba(255,176,32,0)}}
         .lp-rise{animation:lp-rise .9s cubic-bezier(.16,1,.3,1) both}
         .lp-snowword{color:transparent;-webkit-background-clip:text;background-clip:text;
-          background:radial-gradient(circle at 30% 40%,rgba(255,255,255,.95) .9px,transparent 1.4px) 0 0/7px 7px,
-            radial-gradient(circle at 70% 70%,rgba(255,255,255,.7) .7px,transparent 1.2px) 3px 2px/9px 9px,
-            linear-gradient(180deg,#F4F8FC 0%,#C9D6E3 100%);-webkit-background-clip:text;background-clip:text;opacity:.9}
+          background:radial-gradient(circle at 30% 40%,rgba(255,255,255,.9) .9px,transparent 1.4px) 0 0/7px 7px,
+            radial-gradient(circle at 70% 70%,rgba(255,255,255,.6) .7px,transparent 1.2px) 3px 2px/9px 9px,
+            linear-gradient(180deg,#C7D2CB 0%,#9DAAA2 100%);-webkit-background-clip:text;background-clip:text;opacity:1}
         .lp-clean{clip-path:inset(-10% -2% -10% -2%);animation:lp-reveal 2.3s cubic-bezier(.45,.05,.4,1) .5s both}
         .lp-truck{left:calc(100% + .5em);opacity:0;animation:lp-drive 2.3s cubic-bezier(.45,.05,.4,1) .5s both}
         .lp-strobe{animation:lp-strobe 1.1s ease-in-out infinite}
@@ -831,7 +880,7 @@ export default function Landing({ onStart, onLegal }) {
       ` }} />
 
       {/* ============ NAV ============ */}
-      <nav style={{ position: "sticky", top: 0, zIndex: 40, background: "rgba(6,8,12,.72)", backdropFilter: "saturate(160%) blur(18px)",
+      <nav style={{ position: "sticky", top: 0, zIndex: 40, background: "rgba(247,244,237,.82)", backdropFilter: "saturate(160%) blur(18px)",
         WebkitBackdropFilter: "saturate(160%) blur(18px)", borderBottom: `1px solid ${L.line}` }}>
         <div style={{ maxWidth: 1120, margin: "0 auto", padding: "12px 22px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
           <a href="#top" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none" }}>
@@ -855,24 +904,25 @@ export default function Landing({ onStart, onLegal }) {
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             <a className="lp-link" href="/?signin=1" style={{ textDecoration: "none", fontWeight: 600, whiteSpace: "nowrap" }}>Sign in</a>
-            <Btn onClick={onStart} style={{ padding: "10px 18px", fontSize: 14 }}>Get started</Btn>
+            <Btn onClick={onStart} style={{ padding: "10px 18px", fontSize: 14, background: L.ice, color: L.cream }}>Get started</Btn>
           </div>
         </div>
       </nav>
 
       {/* ============ HERO ============ */}
       <header id="top" style={{ position: "relative", overflow: "hidden",
-        background: `radial-gradient(70% 60% at 85% 20%, ${L.amber}14, transparent 60%), radial-gradient(90% 80% at 0% 100%, #0E1A2B, transparent 70%), ${L.bg}` }}>
-        <Snow count={46} />
-        <Snow count={16} near />
-        {/* ground: fresh snow line */}
-        <div aria-hidden style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 90,
-          background: `linear-gradient(180deg, transparent, ${L.bg} 85%)`, zIndex: 1 }} />
+        background: `radial-gradient(60% 50% at 88% 12%, rgba(47,110,87,.08), transparent 60%), ${L.bg}` }}>
+        {/* subtle topographic contour backdrop instead of dark snow */}
+        <svg aria-hidden viewBox="0 0 500 400" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: .06, pointerEvents: "none" }}>
+          <g fill="none" stroke="#1C3A2E" strokeWidth="2">
+            <path d="M0 150 Q120 95 240 140 T520 110" /><path d="M0 185 Q120 130 240 175 T520 145" />
+            <path d="M0 115 Q120 60 240 105 T520 75" /><path d="M0 220 Q120 165 240 210 T520 180" /><path d="M0 255 Q120 200 240 245 T520 215" /></g>
+        </svg>
         <div className="lp-hero" style={{ position: "relative", zIndex: 2, maxWidth: 1120, margin: "0 auto", padding: "72px 22px 96px",
           display: "grid", gridTemplateColumns: "1.25fr .75fr", gap: 40, alignItems: "center" }}>
           <div>
             <div className="lp-rise" style={{ display: "inline-flex", alignItems: "center", gap: 10, padding: "7px 14px", borderRadius: 999,
-              border: `1px solid ${L.line}`, background: "rgba(16,21,30,.6)" }}>
+              border: `1px solid ${L.line}`, background: L.panel }}>
               <span className="lp-strobe" style={{ width: 7, height: 7, borderRadius: "50%", background: L.amber }} />
               <Mono style={{ color: L.mist }}><span className="lp-pill">Snow plowing · Duluth · Superior · Hermantown</span></Mono>
             </div>
@@ -919,7 +969,7 @@ export default function Landing({ onStart, onLegal }) {
         <div className="lp-money rv" style={{ display: "grid", gridTemplateColumns: "1fr 1.1fr", gap: 22, alignItems: "stretch" }}>
           {/* receipt */}
           <div style={{ background: L.snow, color: "#10141B", borderRadius: 22, padding: "30px 28px 26px", position: "relative",
-            boxShadow: "0 30px 70px rgba(0,0,0,.45)", transform: "rotate(-1deg)" }}>
+            boxShadow: "0 20px 50px rgba(22,32,27,.12)", border: `1px solid ${L.line}`, transform: "rotate(-1deg)" }}>
             <div style={{ font: `500 13px ${BODY}`, color: "#566170" }}>Example · 2-car driveway, suggested price</div>
             <div style={{ font: `600 30px/1.1 ${BODY}`, letterSpacing: "-.03em", margin: "10px 0 16px" }}>Your receipt</div>
             {[["Your offer", `$${EX.offer}`], ["Driver call-out fee", "$10"], ["DRIFT booking fee", "$5"]].map(([l, v]) => (
@@ -942,8 +992,8 @@ export default function Landing({ onStart, onLegal }) {
             <div style={{ display: "flex", height: 64, borderRadius: 14, overflow: "hidden", margin: "18px 0 22px", border: `1px solid ${L.line}` }}>
               <div style={{ flex: DRV, background: `linear-gradient(90deg, ${L.amber}, ${L.amberHot})`, display: "flex", alignItems: "center", padding: "0 16px" }}>
                 <span style={{ font: `900 30px ${DISPLAY}`, color: L.onAmber }}>${DRV}</span></div>
-              <div style={{ flex: EX.total - DRV, background: "#2A3446", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <span style={{ font: `800 20px ${DISPLAY}`, color: L.mist }}>${EX.total - DRV}</span></div>
+              <div style={{ flex: EX.total - DRV, background: L.night, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <span style={{ font: `800 20px ${DISPLAY}`, color: L.cream }}>${EX.total - DRV}</span></div>
             </div>
             <div style={{ display: "grid", gap: 16, flex: 1 }}>
               <div style={{ display: "flex", gap: 14 }}>
@@ -952,7 +1002,7 @@ export default function Landing({ onStart, onLegal }) {
                   <div style={{ font: `400 14px/1.5 ${BODY}`, color: L.mist, marginTop: 2 }}>80% of your offer plus the full $10 call-out fee. And every dollar you tip.</div></div>
               </div>
               <div style={{ display: "flex", gap: 14 }}>
-                <span style={{ width: 12, height: 12, borderRadius: 3, background: "#4A5A74", marginTop: 5, flexShrink: 0 }} />
+                <span style={{ width: 12, height: 12, borderRadius: 3, background: L.night, marginTop: 5, flexShrink: 0 }} />
                 <div><div style={{ font: `600 16px ${BODY}`, color: L.ice }}>DRIFT · ${EX.total - DRV}</div>
                   <div style={{ font: `400 14px/1.5 ${BODY}`, color: L.mist, marginTop: 2 }}>The $5 booking fee plus 20% of the offer. Covers card processing, the app, and support.</div></div>
               </div>
@@ -965,52 +1015,64 @@ export default function Landing({ onStart, onLegal }) {
 
       {/* ============ SERVICES ============ */}
       <Section kicker="Services" title="Built for the whole storm." lead="Plowing comes first, with backup for everything else a Duluth winter throws at you.">
-        <div className="lp-svcs rv" style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr 1fr 1fr", gap: 14 }}>
-          {[
-            ["plowtruck", "Driveway plowing", "Cleared edge to edge, exactly how you mapped it.", "Priced from your map", "snow-plowing-duluth-mn", true],
-            ["broom", "Sidewalks", "Walks and steps, before the city's 24-hour deadline.", "Priced by length", "sidewalk-snow-removal-duluth"],
-            ["car", "Car dig-outs", "Freed from the berm the city plow left behind.", "Flat price", "car-dig-out-duluth"],
-            ["battery", "Jump-starts", "Dead battery at -20°? Someone nearby can help.", "Flat price", "jump-start-duluth"],
-          ].map(([ic, t, d, price, slug, hero]) => (
-            <a key={t} href={`/${slug}/`} className={`lp-svc${hero ? " lp-svc-hero" : ""}`} style={{ position: "relative", overflow: "hidden", borderRadius: 22, padding: hero ? "28px 26px" : "24px 22px",
-              background: hero ? `linear-gradient(150deg, ${L.amber}22, ${L.panel} 55%)` : L.panel, border: `1px solid ${hero ? L.amber + "55" : L.line}`,
-              minHeight: 210, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 26, textDecoration: "none", color: "inherit" }}>
-              <span style={{ width: hero ? 54 : 46, height: hero ? 54 : 46, borderRadius: 14, display: "grid", placeItems: "center",
-                background: hero ? `${L.amber}22` : "rgba(255,255,255,.05)", border: `1px solid ${hero ? L.amber + "55" : L.line}` }}>
-                <EmojiIcon e={ic} s={hero ? 28 : 23} color={hero ? L.amber : L.ice} /></span>
-              <div>
-                <h3 style={{ ...H3, fontSize: hero ? 26 : 20 }}>{t}</h3>
-                <div style={{ font: `400 14px/1.5 ${BODY}`, color: L.mist, marginTop: 8 }}>{d}</div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 14, font: `600 13.5px ${BODY}` }}>
-                  <span style={{ color: hero ? L.amber : L.ice }}>{price}</span><span aria-hidden style={{ color: L.mist }}>→</span></div>
-              </div>
-            </a>
-          ))}
-        </div>
+        <ServicesTabs />
       </Section>
 
       {/* ============ REVIEWS (hidden until real quotes are added) ============ */}
       <Reviews />
 
-      {/* ============ DRIVERS ============ */}
-      <section className="lp-section" style={{ padding: "40px 22px 112px" }}>
-        <div className="lp-driver rv" style={{ maxWidth: 1120, margin: "0 auto", display: "grid", gridTemplateColumns: "1.1fr .9fr", gap: 0,
-          borderRadius: 28, overflow: "hidden", border: `1px solid ${L.line}`, background: L.panel }}>
-          <div style={{ padding: "54px 44px", position: "relative" }}>
-            <Kicker>For drivers</Kicker>
-            <h2 style={{ ...H2, fontSize: "clamp(34px,4.4vw,52px)", margin: "0 0 18px" }}>
-              Got a plow?<br /><span style={{ color: L.amber }}>Get paid for it.</span></h2>
-            <p style={{ font: `400 17px/1.55 ${BODY}`, color: L.mist, maxWidth: 440, margin: "0 0 30px" }}>
-              Already clearing your own drive? Take jobs from your neighbors when it snows. Go online when you want, pick the offers you like, get paid through Stripe.</p>
-            <Btn big onClick={goDrive}>Start driving <span aria-hidden>→</span></Btn>
+      {/* ============ DRIVERS (pine room with depth + earnings tile) ============ */}
+      <section className="lp-section" style={{ padding: "40px 22px 96px" }}>
+        <div className="lp-driver rv" style={{ position: "relative", overflow: "hidden", maxWidth: 1120, margin: "0 auto", borderRadius: 28,
+          border: `1px solid ${L.night}`, color: L.cream,
+          background: `radial-gradient(130% 90% at 12% 0%, #24493A 0%, ${L.night} 58%, ${L.night2} 100%)`,
+          display: "grid", gridTemplateColumns: "1.05fr .95fr", gap: 0 }}>
+          {/* contour backdrop + amber glow */}
+          <svg aria-hidden viewBox="0 0 500 500" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: .14, pointerEvents: "none" }}>
+            <g fill="none" stroke="#4C9A72" strokeWidth="1.5"><path d="M-20 160 Q140 90 260 150 T540 120" /><path d="M-20 210 Q140 140 260 200 T540 170" />
+              <path d="M-20 120 Q140 50 260 110 T540 80" /><path d="M-20 300 Q140 230 260 290 T540 260" /><path d="M-20 360 Q140 290 260 350 T540 320" /></g></svg>
+          <div aria-hidden style={{ position: "absolute", top: -90, right: -70, width: 300, height: 300, borderRadius: "50%",
+            background: `radial-gradient(circle, ${L.gold}22, transparent 70%)`, pointerEvents: "none" }} />
+          {/* left: pitch */}
+          <div style={{ position: "relative", padding: "52px 42px" }}>
+            <div style={{ font: `600 11px ${MONO}`, letterSpacing: ".16em", textTransform: "uppercase", color: L.gold, marginBottom: 14 }}>For drivers · earn with your plow</div>
+            <h2 style={{ font: `900 clamp(36px,5vw,52px)/.92 ${DISPLAY}`, textTransform: "uppercase", color: L.cream, margin: "0 0 18px" }}>
+              Got a plow?<br /><span style={{ color: L.gold }}>Get paid for it.</span></h2>
+            <p style={{ font: `400 16px/1.55 ${BODY}`, color: "rgba(244,241,234,.74)", maxWidth: 420, margin: "0 0 26px" }}>
+              Already clearing your own drive? Take jobs from neighbors when it snows. Go online when you want, pick the offers you like, cash out through Stripe.</p>
+            {/* stat grid with chips */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              {[["%", "80%", "of every offer"], ["+", "$10", "call-out per job"], ["★", "100%", "of your tips"], ["○", "$0", "to sign up"]].map(([si, big, small]) => (
+                <div key={small} style={{ position: "relative", background: "rgba(244,241,234,.05)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 14, padding: "15px 14px" }}>
+                  <span style={{ position: "absolute", top: 12, right: 12, width: 22, height: 22, borderRadius: 7, background: `${L.gold}28`, color: L.gold, display: "grid", placeItems: "center", font: `800 12px ${DISPLAY}` }}>{si}</span>
+                  <span style={{ display: "block", font: `900 28px ${DISPLAY}`, color: L.cream, letterSpacing: ".02em" }}>{big}</span>
+                  <span style={{ font: `500 12px ${BODY}`, color: "rgba(244,241,234,.62)" }}>{small}</span>
+                </div>
+              ))}
+            </div>
+            <Btn big onClick={goDrive} style={{ width: "100%", marginTop: 20 }}>Start driving <span aria-hidden>→</span></Btn>
+            <div style={{ textAlign: "center", font: `500 12.5px ${BODY}`, color: "rgba(244,241,234,.55)", marginTop: 12 }}>You're your own boss · drive when you want · no quotas</div>
           </div>
-          <div style={{ background: L.bg2, borderLeft: `1px solid ${L.line}`, padding: "44px 36px", display: "grid", gap: 14, alignContent: "center" }}>
-            {[["80%", "of every offer you accept"], ["+$10", "call-out fee on every job"], ["100%", "of your tips"], ["$0", "to sign up · you're your own boss"]].map(([big, small]) => (
-              <div key={small} style={{ display: "flex", alignItems: "baseline", gap: 16, paddingBottom: 14, borderBottom: `1px solid ${L.line}` }}>
-                <span style={{ font: `800 46px/1 ${DISPLAY}`, color: L.amber, minWidth: 108 }}>{big}</span>
-                <span style={{ font: `500 16px/1.35 ${BODY}`, color: L.ice }}>{small}</span>
+          {/* right: earnings tile (looks like the driver app) */}
+          <div style={{ position: "relative", padding: "52px 42px", display: "grid", alignContent: "center", borderLeft: "1px solid rgba(255,255,255,.08)" }}>
+            <div style={{ background: "rgba(10,20,15,.55)", border: "1px solid rgba(255,255,255,.1)", borderRadius: 18, padding: 20,
+              backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", boxShadow: "0 16px 40px rgba(0,0,0,.3)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 7, font: `600 12px ${BODY}`, color: L.cream }}>
+                  <span className="lp-live" style={{ width: 8, height: 8, borderRadius: "50%", background: L.good }} />You're online</span>
+                <span style={{ font: `500 11px ${MONO}`, letterSpacing: ".04em", color: "rgba(244,241,234,.55)" }}>After a 6-hour storm</span>
               </div>
-            ))}
+              <div style={{ display: "flex", alignItems: "baseline", gap: 6, font: `900 52px/1 ${DISPLAY}`, color: L.gold }}>$420<small style={{ font: `600 12px ${MONO}`, color: "rgba(244,241,234,.5)" }}>est.</small></div>
+              <div style={{ height: 8, borderRadius: 5, background: "rgba(255,255,255,.1)", margin: "14px 0", overflow: "hidden" }}>
+                <div style={{ height: "100%", width: "78%", borderRadius: 5, background: `linear-gradient(90deg, ${L.gold}, ${L.goldHot})` }} /></div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+                {[["7 jobs", "$343", false], ["Call-out fees", "$70", false], ["Tips", "+ yours", true]].map(([k, v, amb]) => (
+                  <div key={k} style={{ display: "flex", justifyContent: "space-between", font: `500 13.5px ${BODY}`, color: "rgba(244,241,234,.8)" }}>
+                    <span>{k}</span><b style={{ font: `700 14px ${BODY}`, color: amb ? L.gold : L.cream }}>{v}</b></div>
+                ))}
+              </div>
+            </div>
+            <div style={{ textAlign: "center", font: `400 11.5px ${BODY}`, color: "rgba(244,241,234,.45)", marginTop: 14 }}>Example earnings · your pay depends on offers you accept</div>
           </div>
         </div>
       </section>
@@ -1019,23 +1081,32 @@ export default function Landing({ onStart, onLegal }) {
       <Section id="area" kicker="Service area" title="Head of the Lakes." lead="On-demand snow removal across the Twin Ports and the towns around them."
         style={{ paddingTop: 40 }}>
         <div className="rv"><MapboxServiceArea /></div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 16 }}>
-          {CITY_PAGES.map(([n, slug]) => (
-            <a key={slug} href={`/${slug}/`} className="lp-chip">Snow plowing in {n} <span aria-hidden>→</span></a>
-          ))}
-        </div>
+        <button onClick={() => setAreaOpen((v) => !v)} aria-expanded={areaOpen} style={{ width: "100%", marginTop: 14, cursor: "pointer",
+          display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 16px", borderRadius: 13,
+          background: L.panel, border: `1px solid ${L.line}`, color: L.ice, font: `600 14px ${BODY}` }}>
+          {areaOpen ? "Hide service areas" : `See all ${CITY_PAGES.length} service areas`}
+          <span aria-hidden style={{ transform: areaOpen ? "rotate(180deg)" : "none", transition: "transform .25s", display: "flex" }}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 9l6 6 6-6" /></svg></span>
+        </button>
+        {areaOpen && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 10, animation: "lp-fadeUp .3s ease" }}>
+            {CITY_PAGES.map(([n, slug]) => (
+              <a key={slug} href={`/${slug}/`} className="lp-chip" style={{ justifyContent: "space-between" }}>Snow plowing in {n} <span aria-hidden>→</span></a>
+            ))}
+          </div>
+        )}
       </Section>
 
       {/* ============ LOCAL KNOW-HOW (guides) ============ */}
       <Section kicker="Duluth winter, handled" title="Know the rules. Skip the ticket." style={{ paddingTop: 40 }}
         lead="Duluth gives you 24 hours to clear your sidewalk, moves cars for snow emergencies and gets around 86 inches of snow a winter. Here's what to know.">
-        <div className="lp-guides rv" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 14 }}>
-          {GUIDE_PAGES.map(([t, slug, d], k) => (
-            <a key={slug} href={`/${slug}/`} className="lp-svc" style={{ display: "block", textDecoration: "none", color: "inherit", borderRadius: 22, padding: "24px 22px",
+        <div className="lp-guides rv" style={{ display: "flex", gap: 14, overflowX: "auto", paddingBottom: 8, scrollSnapType: "x mandatory" }}>
+          {GUIDE_PAGES.map(([t, slug, d]) => (
+            <a key={slug} href={`/${slug}/`} className="lp-svc lp-gcard" style={{ flex: "none", width: 268, scrollSnapAlign: "start", display: "block", textDecoration: "none", color: "inherit", borderRadius: 18, padding: "22px 20px",
               background: L.panel, border: `1px solid ${L.line}` }}>
-              <div style={{ font: `500 13px ${BODY}`, color: L.dim }}>Local guide</div>
-              <h3 style={{ ...H3, margin: "10px 0 8px" }}>{t}</h3>
-              <p style={{ font: `400 14.5px/1.5 ${BODY}`, color: L.mist, margin: "0 0 16px" }}>{d}</p>
+              <div style={{ font: `600 10px ${MONO}`, letterSpacing: ".1em", textTransform: "uppercase", color: L.amber }}>Local guide</div>
+              <h3 style={{ ...H3, fontSize: 18, margin: "10px 0 8px" }}>{t}</h3>
+              <p style={{ font: `400 14px/1.5 ${BODY}`, color: L.mist, margin: "0 0 14px" }}>{d}</p>
               <span style={{ font: `600 14px ${BODY}`, color: L.amber }}>Read the guide →</span>
             </a>
           ))}
@@ -1069,29 +1140,29 @@ export default function Landing({ onStart, onLegal }) {
       {/* ============ FINAL CTA ============ */}
       <section style={{ padding: "8px 22px 96px" }}>
         <div className="lp-cta rv" style={{ position: "relative", overflow: "hidden", maxWidth: 1120, margin: "0 auto", borderRadius: 28,
-          background: `radial-gradient(80% 120% at 100% 0%, ${L.amber}1A, transparent 60%), linear-gradient(180deg, #0D1522, #090C12)`,
-          border: `1px solid ${L.line}`, padding: "64px 56px", boxSizing: "border-box", display: "grid", gridTemplateColumns: "1.3fr .7fr", gap: 40, alignItems: "end" }}>
+          background: `radial-gradient(80% 120% at 100% 0%, ${L.gold}22, transparent 55%), linear-gradient(165deg, #24493A, ${L.night} 55%, ${L.night2})`,
+          border: `1px solid ${L.night}`, padding: "64px 56px", boxSizing: "border-box", display: "grid", gridTemplateColumns: "1.3fr .7fr", gap: 40, alignItems: "end" }}>
           <div>
-            <Kicker>Before the next storm</Kicker>
-            <h2 style={{ ...H2, fontSize: "clamp(36px,5vw,60px)" }}>Snow's coming.<br /><span style={{ color: L.amber }}>Beat the rush.</span></h2>
-            <p style={{ color: L.mist, font: `400 18px/1.55 ${BODY}`, margin: "18px 0 0", maxWidth: 480 }}>
+            <div style={{ font: `600 11px ${MONO}`, letterSpacing: ".16em", textTransform: "uppercase", color: L.gold, marginBottom: 14 }}>Before the next storm</div>
+            <h2 style={{ font: `900 clamp(38px,6vw,60px)/.92 ${DISPLAY}`, textTransform: "uppercase", color: L.cream }}>Snow's coming.<br /><span style={{ color: L.gold }}>Beat the rush.</span></h2>
+            <p style={{ color: "rgba(244,241,234,.75)", font: `400 18px/1.55 ${BODY}`, margin: "18px 0 0", maxWidth: 480 }}>
               Map your driveway in two minutes. It's free until you book your first plow.</p>
           </div>
           <div className="lp-ctas" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <Btn big onClick={onStart}>Map my driveway <span aria-hidden>→</span></Btn>
-            <Btn big ghost onClick={goDrive}>I have a plow</Btn>
+            <Btn big ghost onClick={goDrive} style={{ color: L.cream, borderColor: "rgba(244,241,234,.3)" }}>I have a plow</Btn>
           </div>
         </div>
       </section>
 
-      {/* ============ FOOTER ============ */}
-      <footer style={{ borderTop: `1px solid ${L.line}`, padding: "40px 22px 48px" }}>
+      {/* ============ FOOTER (dark anchor) ============ */}
+      <footer className="lp-foot" style={{ background: "#0C0F0D", color: "rgba(244,241,234,.7)", padding: "44px 22px 48px" }}>
         <div style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexWrap: "wrap", gap: 28, justifyContent: "space-between", alignItems: "flex-start" }}>
           <div style={{ maxWidth: 360 }}>
-            <div style={{ font: `900 30px/1 ${DISPLAY}`, letterSpacing: ".06em" }}>DRIFT</div>
-            <p style={{ font: `400 13px/1.55 ${BODY}`, color: L.dim, margin: "10px 0 0" }}>
+            <div style={{ font: `900 30px/1 ${DISPLAY}`, letterSpacing: ".06em", color: L.cream }}>DRIFT</div>
+            <p style={{ font: `400 13px/1.55 ${BODY}`, color: "rgba(244,241,234,.5)", margin: "10px 0 0" }}>
               The app that connects you with independent local plow operators. Duluth, MN ·{" "}
-              <a href="mailto:driftplowing@gmail.com" style={{ color: L.mist }}>driftplowing@gmail.com</a></p>
+              <a href="mailto:driftplowing@gmail.com" style={{ color: "rgba(244,241,234,.72)" }}>driftplowing@gmail.com</a></p>
           </div>
           <nav aria-label="Snow plowing by town" className="lp-fcol">
             <Mono style={{ color: L.dim }}>Areas</Mono>
