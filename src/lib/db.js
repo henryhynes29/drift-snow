@@ -237,7 +237,7 @@ export async function claimJob(jobId) {
 
 export async function getProfile(userId) {
   if (!supabaseEnabled || !isUuid(userId)) return { data: null };
-  return supabase.from("profiles").select("id, name, truck, tools, rating, ratings_count, jobs_count, tier").eq("id", userId).maybeSingle();
+  return supabase.from("public_profiles").select("id, name, truck, tools, rating, ratings_count, jobs_count, tier").eq("id", userId).maybeSingle();
 }
 // Profile row -> the driver card the customer sees.
 export function profileToDriver(p) {
@@ -301,7 +301,7 @@ export async function loadAccountStats(userId) {
   const others = [...new Set(rows.map(r => (r.customer_id === userId ? r.driver_id : r.customer_id)).filter(Boolean))];
   let names = {};
   if (others.length) {
-    const { data: ps } = await supabase.from("profiles").select("id, name").in("id", others);
+    const { data: ps } = await supabase.from("public_profiles").select("id, name").in("id", others);
     (ps || []).forEach(p => { names[p.id] = p.name; });
   }
   const when = (r) => new Date(r.completed_at || r.created_at);
@@ -432,7 +432,7 @@ export async function listFavorites(userId) {
   const { data } = await supabase.from("favorite_drivers").select("driver_id, created_at").eq("customer_id", userId);
   const ids = (data || []).map((f) => f.driver_id);
   if (!ids.length) return [];
-  const { data: ps } = await supabase.from("profiles").select("id, name, truck, tools, rating, ratings_count, jobs_count, tier").in("id", ids);
+  const { data: ps } = await supabase.from("public_profiles").select("id, name, truck, tools, rating, ratings_count, jobs_count, tier").in("id", ids);
   return (ps || []).map(profileToDriver);
 }
 export async function addFavorite(userId, driverId) {
@@ -500,7 +500,7 @@ export async function listRegulars(driverId) {
   const ids = (favs || []).map((f) => f.customer_id);
   if (!ids.length) return { data: [] };
   const [{ data: people }, { data: jobs }] = await Promise.all([
-    supabase.from("profiles").select("id, name").in("id", ids),
+    supabase.from("public_profiles").select("id, name").in("id", ids),
     supabase.from("jobs").select("customer_id, address, completed_at, status").eq("driver_id", driverId).in("customer_id", ids).eq("status", "completed"),
   ]);
   return { data: ids.map((id) => {

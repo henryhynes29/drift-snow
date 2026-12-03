@@ -62,8 +62,11 @@ export function AuthProvider({ children }) {
   // account if it's new. Used at checkout so customers don't need a password.
   const sendEmailCode = async ({ email, name, phone }) => {
     if (!supabaseEnabled) return { error: notConfigured() };
+    // Code-only flow: NO emailRedirectTo, so Supabase emails a 6-digit {{ .Token }}
+    // the user types in, instead of a magic link that lands on the homepage with
+    // nothing to enter. (The email template in Supabase must use {{ .Token }}.)
     return supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true,
-      data: { name: name || "", phone: phone || "", role: "customer" }, emailRedirectTo: window.location.origin } });
+      data: { name: name || "", phone: phone || "", role: "customer" } } });
   };
   const verifyEmailCode = async (email, token) => {
     if (!supabaseEnabled) return { error: notConfigured() };

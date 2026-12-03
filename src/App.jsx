@@ -6576,6 +6576,7 @@ const PAYOUT_METHODS = [
   { id: "venmo", label: "Venmo", icon: "cash", hint: "Paid weekly by DRIFT to your Venmo", handle: "@username or phone" },
   { id: "cashapp", label: "Cash App", icon: "cash", hint: "Paid weekly by DRIFT to your $Cashtag", handle: "$Cashtag" },
   { id: "applepay", label: "Apple Pay", icon: "mobile", hint: "Paid weekly by DRIFT to your Apple Pay", handle: "Phone or email" },
+  { id: "paypal", label: "PayPal", icon: "cash", hint: "Paid weekly by DRIFT to your PayPal", handle: "PayPal email or PayPal.Me" },
   { id: "bank", label: "Bank / direct deposit", icon: "bank", hint: "Coming soon — automatic weekly deposits", handle: "Routing + account", comingSoon: true },
 ];
 const payoutMethodDef = (id) => PAYOUT_METHODS.find((m) => m.id === id) || PAYOUT_METHODS[0];
