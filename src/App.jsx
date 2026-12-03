@@ -28,6 +28,7 @@ import { snowDepthNow, nextStorm, refreshConditions, fetchSnowForecast } from ".
 import { deliverExternal } from "./lib/notify.js";
 import { surgePct as marketSurgePct, surgeLabel as marketSurgeLabel, SURGE, refreshMarket } from "./lib/market.js";
 import Landing from "./Landing.jsx";
+import SnowScene from "./SnowScene.jsx";
 import Icon from "./Icon.jsx";
 import { C, E, FD, FB, FM, applyTheme, getThemeMode, onThemeChange, isLight } from "./theme.js";
 import { LegalReader, LegalHub, CustomerConsent, DriverConsent, ConsentGate, hasCurrentAcceptance } from "./LegalDocs.jsx";
@@ -740,6 +741,11 @@ const TIER_COPY = {
   recommended: { note: "Most people pick this · faster pickup", speed: "~ sooner", badge: ["Faster", C.push] },
   priority: { note: "Top of the list · best in a big storm", speed: "~ fastest", badge: ["First in line", C.amber] },
 };
+
+// Onboarding hero: the living snow scene — plow pushing snow through deep drifts.
+function OnboardHero() {
+  return <SnowScene height={190} word="DRIFT" tagline="ON DEMAND" style={{ marginBottom: S.lg, border: `1px solid ${C.line}` }} />;
+}
 
 function Btn({ children, onClick, kind = "primary", disabled, full, sm, style, id }) {
   const [press, setPress] = useState(false);
@@ -1592,24 +1598,7 @@ function Onboarding() {
 
       {step === 0 && (
         <Fade k="w" style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", paddingBottom: 24 }}>
-          {/* ambient hero */}
-          <div style={{ position: "relative", height: 190, marginBottom: S.lg, borderRadius: 22, overflow: "hidden",
-            background: isLight ? "radial-gradient(120% 100% at 50% 0%, #2B5446 0%, #1C3A30 72%)" : "radial-gradient(120% 100% at 50% 0%, #202026 0%, #141418 72%)",
-            color: "#F5F5F7", border: `1px solid ${C.line}` }}>
-            <HeroSnow />
-            <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
-              <div style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 52, color: "#F5F5F7" }}><Icon e="snowflake" s={52} /></div>
-                <div style={{ font: `700 13px ${FB}`, letterSpacing: ".08em", color: "#FFB020", marginTop: 6 }}>DRIFT</div>
-              </div>
-            </div>
-            {/* faux truck ticker */}
-            <div style={{ position: "absolute", bottom: 12, left: 0, right: 0, display: "flex", justifyContent: "center", gap: 6 }}>
-              {["plowtruck", "pickup", "plowtruck"].map((e, i) => (
-                <span key={i} style={{ fontSize: 15, opacity: .5, animation: `bob 2.4s ${i * .35}s ease-in-out infinite` }}><Icon e={e} s={15} /></span>
-              ))}
-            </div>
-          </div>
+          <OnboardHero />
 
           <h1 style={{ ...H(40), margin: "0 0 10px", textAlign: "center" }}>
             Never shovel <span style={{ color: C.amber }}>again</span></h1>
