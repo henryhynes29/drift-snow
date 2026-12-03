@@ -7261,11 +7261,6 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
           {mode === "signup" ? "Already have an account? Sign in" : "New here? Create an account"}
         </button>}
 
-        {onDemo && <button onClick={onDemo} style={{ width: "100%", marginTop: 6, background: "transparent",
-          border: `1px dashed ${C.line}`, borderRadius: 12, cursor: "pointer", color: C.mistDim,
-          font: `600 12px ${FB}`, padding: 11 }}>
-          Skip — just explore the demo
-        </button>}
       </div>
     </div>
   );
@@ -7509,16 +7504,10 @@ function Shell({ startEntered = false }) {
   const inSetup = onboarding || driverSetup;
 
   // DEV ONLY — floating "Skip" that clears the auth gate + both onboarding flows. Remove before production.
-  const devSkip = () => { setBypass(true); dispatch({ type: "DEV_SKIP" }); };
-  const SkipButton = !DEMO_OK ? null : (
-    <button onClick={devSkip} title="Dev: skip setup"
-      style={{ position: "fixed", bottom: "calc(84px + env(safe-area-inset-bottom))", left: 12, zIndex: 9999,
-        font: `600 11px ${FB}`, color: C.mist, background: C.glassStrong, border: `1px solid ${C.line}`,
-        padding: "6px 11px", borderRadius: 20, cursor: "pointer", opacity: .85,
-        WebkitTapHighlightColor: "transparent" }}>
-      Skip <Icon e="skipnext" s={11} />
-    </button>
-  );
+  // Demo bypass removed — no Skip/explore-demo entry points in any build.
+  // `bypass` stays wired (always false) so the guest-flow conditions below read cleanly.
+  const SkipButton = null;
+  void setBypass;
 
   // Opened the "reset your password" email link → set a new one first.
   if (supabaseEnabled && auth.recovering) return <ResetPasswordScreen auth={auth} />;
@@ -7567,7 +7556,7 @@ function Shell({ startEntered = false }) {
     const signingIn = wantAuth || signinIntent;
     const drv = DRIVE_INTENT || state.role === "driver" || (signinIntent && (SIGNIN_PARAM === "driver" || WAS_DRIVER()));
     driveIntentPending = drv;   // driver sign-in → driver side; customer sign-in → the account's usual side
-    return <>{SkipButton}<AuthScreen key={signingIn ? "in" : "up"} auth={auth} onDemo={DEMO_OK ? () => setBypass(true) : undefined}
+    return <>{SkipButton}<AuthScreen key={signingIn ? "in" : "up"} auth={auth}
       initialRole={drv ? "driver" : "customer"} initialMode={signingIn ? "signin" : "signup"}
       title={signingIn && drv ? <>Driver <span style={{ color: C.amber }}>sign in</span></> : undefined}
       subtitle={signingIn && drv ? "Welcome back. Sign in to see open jobs and go online." : undefined}
