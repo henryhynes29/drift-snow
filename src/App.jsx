@@ -713,6 +713,24 @@ function Power({ n }) {
 }
 // Plow-truck glyph for the offer tiers. Same truck in three finishes — the tier
 // changes pickup speed, not the vehicle (so we never imply "bigger truck for more").
+// DRIFT brand mark: a bold "D" whose cleared counter is a plow path,
+// with an amber plow swipe cutting through it. Pine tile + cream D.
+function DriftMark({ s = 34, radius }) {
+  const r = radius != null ? radius : Math.round(s * 0.26);
+  const cream = "#F4F1EA";
+  return (
+    <span style={{ width: s, height: s, borderRadius: r, background: C.plow,
+      display: "grid", placeItems: "center", flexShrink: 0 }}>
+      <svg width={Math.round(s * 0.82)} height={Math.round(s * 0.82)} viewBox="0 0 52 52" fill="none" aria-hidden="true">
+        <path d="M14 10 L28 10 Q42 10 42 26 Q42 42 28 42 L14 42 Z" fill={cream} />
+        <path d="M22 18 L27 18 Q33 18 33 26 Q33 34 27 34 L22 34 Z" fill={C.plow} />
+        <path d="M21 31 L34 23" stroke={C.amber} strokeWidth="3.4" strokeLinecap="round" />
+        <circle cx="34.5" cy="22.6" r="1.9" fill={C.amber} />
+      </svg>
+    </span>
+  );
+}
+
 function TruckGlyph({ tier = "standard", s = 64 }) {
   const body = tier === "recommended" ? C.amber : tier === "priority" ? C.ice : C.mist;
   const plow = C.plow;
@@ -5154,7 +5172,7 @@ const ShotWebAppAdd = () => (
 const ShotIcon = () => (
   <ShotBox>
     <span style={{ display: "grid", justifyItems: "center", gap: 4 }}>
-      <TapRing><span style={{ width: 46, height: 46, borderRadius: 12, background: C.amber, color: C.onAmber, display: "grid", placeItems: "center" }}><Icon e="snowflake" s={24} /></span></TapRing>
+      <TapRing><DriftMark s={46} radius={12} /></TapRing>
       <span style={{ font: `500 11px ${FB}`, color: C.ice }}>DRIFT</span>
     </span>
   </ShotBox>
@@ -7087,8 +7105,7 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
         )}
         <div style={{ marginBottom: 24 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ width: 34, height: 34, borderRadius: 9, background: C.amber, color: C.onAmber, display: "grid", placeItems: "center" }}>
-              <Icon e="snowflake" s={19} /></span>
+            <DriftMark s={34} />
             <span style={{ font: `900 28px/1 ${FD}`, textTransform: "uppercase", letterSpacing: ".06em" }}>DRIFT</span>
           </div>
           <h1 style={{ ...H(36), margin: "28px 0 8px", color: C.ice }}>
@@ -7514,8 +7531,7 @@ function Shell({ startEntered = false }) {
             background: C.glass, backdropFilter: "saturate(180%) blur(20px)", WebkitBackdropFilter: "saturate(180%) blur(20px)",
             borderBottom: `1px solid ${C.line}` }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div style={{ width: 32, height: 32, borderRadius: 9, background: C.amber, color: C.onAmber,
-                display: "grid", placeItems: "center" }}><Icon e="snowflake" s={17} /></div>
+              <DriftMark s={32} />
               <div>
                 <div style={{ font: `900 25px/1 ${FD}`, textTransform: "uppercase", letterSpacing: ".06em", color: C.ice }}>DRIFT</div>
                 <div style={{ font: `500 10px ${FM}`, letterSpacing: ".08em", textTransform: "uppercase", color: C.mistDim, marginTop: 3 }}>

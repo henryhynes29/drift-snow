@@ -835,8 +835,13 @@ export default function Landing({ onStart, onLegal }) {
         WebkitBackdropFilter: "saturate(160%) blur(18px)", borderBottom: `1px solid ${L.line}` }}>
         <div style={{ maxWidth: 1120, margin: "0 auto", padding: "12px 22px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
           <a href="#top" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none" }}>
-            <span style={{ position: "relative", width: 30, height: 30, borderRadius: 8, background: L.amber, color: L.onAmber, display: "grid", placeItems: "center" }}>
-              <EmojiIcon e="snowflake" s={17} strokeWidth={2.2} />
+            <span style={{ position: "relative", width: 32, height: 32, borderRadius: 8, background: "#2F6E57", display: "grid", placeItems: "center" }}>
+              <svg width="26" height="26" viewBox="0 0 52 52" fill="none" aria-hidden="true">
+                <path d="M14 10 L28 10 Q42 10 42 26 Q42 42 28 42 L14 42 Z" fill="#F4F1EA" />
+                <path d="M22 18 L27 18 Q33 18 33 26 Q33 34 27 34 L22 34 Z" fill="#2F6E57" />
+                <path d="M21 31 L34 23" stroke="#FFB020" strokeWidth="3.4" strokeLinecap="round" />
+                <circle cx="34.5" cy="22.6" r="1.9" fill="#FFB020" />
+              </svg>
             </span>
             <span style={{ font: `900 26px/1 ${DISPLAY}`, letterSpacing: ".06em", color: L.ice }}>DRIFT</span>
           </a>
