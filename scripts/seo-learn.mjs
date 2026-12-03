@@ -122,6 +122,51 @@ const art = (o) => ({ kind: "article", place: "Duluth", crumbs: [["Home", "/"], 
 
 const ARTICLES = [
   art({
+    slug: "about", short: "About DRIFT", cat: "Company",
+    crumbs: [["Home", "/"], ["About", null]],
+    title: "About DRIFT | On-Demand Snow Plowing for the Twin Ports",
+    description: "DRIFT is a Duluth-built app that connects Twin Ports homeowners with independent local plow operators. Founded by a Minnesota National Guardsman. Pay per storm, no contract.",
+    h1: "About <em>DRIFT</em>", h1Plain: "About DRIFT",
+    lead: "DRIFT is a Duluth-built app that connects neighbors who need a plow with the local operators who have one. No contracts, no waiting days — pay per storm, only when it's done.",
+    body: `
+<h2 id="why">Why DRIFT exists</h2>
+<p>Every winter in the Twin Ports, the same thing happens: a storm rolls in off the lake, and people spend the morning calling around for a plow. Their usual guy is sick, out of town, or already buried in work, and the big companies are booked. Meanwhile there are plenty of locals with a plow on the front of their truck who'd happily clear a few driveways for cash.</p>
+<p>DRIFT connects those two groups. You map your driveway once, name a price, and your request goes out to nearby plow operators. One accepts, you watch them come to you on the map, and you're charged only after the job's done — with before-and-after photos on the receipt. No seasonal contract, no monthly fee, no commitment.</p>
+<h2 id="founder">Built by a local</h2>
+<p>DRIFT was founded in Duluth by a Minnesota Army National Guardsman who also runs a local exterior-cleaning business. It's built by someone who lives here, plows here, and got tired of watching neighbors get stuck every storm. This is a local operation, not a national app parachuting into the Northland.</p>
+<h2 id="how">How it works</h2>
+<p>For homeowners: open the app, outline your driveway on a satellite map, set where the snow goes, and book. For drivers: it's a flexible way to earn with a truck you already own — you keep 80% of every offer, the full call-out fee, and 100% of tips, and you work your own schedule.</p>
+<h2 id="where">Where we serve</h2>
+<p>DRIFT covers Duluth, Superior, Hermantown, Cloquet, Proctor and Esko — the greater Twin Ports and Northland. ${L("snow-plowing-duluth-mn", "See snow plowing in Duluth")} or ${L("plow-jobs-duluth-mn", "sign up to drive")}.</p>`,
+    faq: [
+      ["Is DRIFT a plowing company?", "No. DRIFT is the app that connects you with independent local plow operators. The drivers aren't DRIFT employees — DRIFT handles booking, payment, live tracking and photos, and the local operator does the plowing."],
+      ["Who started DRIFT?", "DRIFT was founded in Duluth by a Minnesota Army National Guardsman who also runs a local exterior-cleaning business in the Twin Ports."],
+    ],
+    related: ["snow-plowing-duluth-mn", "plow-jobs-duluth-mn"],
+  }),
+  art({
+    slug: "contact", short: "Contact DRIFT", cat: "Company",
+    crumbs: [["Home", "/"], ["Contact", null]],
+    title: "Contact DRIFT | Twin Ports Snow Plowing",
+    description: "Get in touch with DRIFT, the on-demand snow plowing app for Duluth, Superior and the Twin Ports. Phone, email and service area.",
+    h1: "Contact <em>DRIFT</em>", h1Plain: "Contact DRIFT",
+    lead: "Questions about a plow, a payout, or driving with DRIFT? Here's how to reach us.",
+    body: `
+<h2 id="reach">Get in touch</h2>
+<p><b>Phone:</b> <a href="tel:+12188009932">(218) 800-9932</a><br>
+<b>Email:</b> <a href="mailto:driftplowing@gmail.com">driftplowing@gmail.com</a></p>
+<p>We're based in Duluth, MN and serve the greater Twin Ports. For the fastest help booking a plow or getting cleared during a storm, use the app — your request goes straight to nearby drivers.</p>
+<h2 id="drivers">For drivers</h2>
+<p>Own a plow and want to pick up jobs? ${L("plow-jobs-duluth-mn", "Learn about driving with DRIFT")} — you keep 80% of every offer plus the call-out fee and all tips, and you set your own schedule.</p>
+<h2 id="area">Service area</h2>
+<p>Duluth, Superior (WI), Hermantown, Cloquet, Proctor and Esko. ${L("snow-plowing-duluth-mn", "See where we plow")}.</p>`,
+    faq: [
+      ["How do I contact DRIFT?", "Call (218) 800-9932 or email driftplowing@gmail.com. For booking a plow, the fastest route is the app, which sends your request straight to nearby drivers."],
+      ["What areas does DRIFT serve?", "Duluth, Superior WI, Hermantown, Cloquet, Proctor and Esko — the greater Twin Ports and Northland."],
+    ],
+    related: ["about", "snow-plowing-duluth-mn"],
+  }),
+  art({
     slug: "learn/how-to-start-a-snow-plow-business-duluth-mn", cat: "For plow operators", audience: "driver",
     short: "Start a plow business in Duluth", cardText: "Truck, plow, LLC, insurance, taxes and finding customers, step by step.",
     title: "How to Start a Snow Plow Business in Duluth, MN (2026 Guide)",

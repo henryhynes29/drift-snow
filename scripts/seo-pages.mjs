@@ -354,12 +354,12 @@ function finalSection(page) {
 }
 
 function footer(all) {
-  const cities = by(all, "city"), services = by(all, "service"), learn = all.filter((p) => ["guide", "article"].includes(p.kind));
+  const cities = by(all, "city"), services = by(all, "service"), learn = all.filter((p) => ["guide", "article"].includes(p.kind) && !["about", "contact"].includes(p.slug));
   return `<footer><div class="wrap">
   <div class="fgrid">
     <div><div style="font-family:var(--fd);font-weight:900;font-size:28px;letter-spacing:.05em;color:var(--ice)">DRIFT</div>
       <p style="margin:8px 0 0;max-width:300px">The app that connects you with independent local plow operators in the Twin Ports. <a href="mailto:driftplowing@gmail.com" style="display:inline;text-decoration:underline">driftplowing@gmail.com</a></p>
-      <p style="margin:14px 0 0"><a href="/faq/" style="display:inline;margin-right:14px">FAQ</a><a href="/learn/" style="display:inline">Learning center</a></p>
+      <p style="margin:14px 0 0"><a href="/about/" style="display:inline;margin-right:14px">About</a><a href="/contact/" style="display:inline;margin-right:14px">Contact</a><a href="/faq/" style="display:inline;margin-right:14px">FAQ</a><a href="/learn/" style="display:inline">Learning center</a></p>
       <p style="margin:10px 0 0;font-size:13px"><a href="/terms/" style="display:inline;margin-right:14px">Terms</a><a href="/privacy/" style="display:inline">Privacy</a></p></div>
     <div><p class="fh">Areas</p>${cities.map((c) => `<a href="/${c.slug}/">${esc(c.short)}</a>`).join("")}</div>
     <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/drive.html">Drive with DRIFT</a></div>

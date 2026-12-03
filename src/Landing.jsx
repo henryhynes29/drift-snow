@@ -1099,6 +1099,8 @@ export default function Landing({ onStart, onLegal }) {
             <a className="lp-link" href="/faq/">FAQ</a>
             <a className="lp-link" href="/learn/">Learning center</a>
             <a className="lp-link" href="/plow-jobs-duluth-mn/">Snow plow jobs</a>
+            <a className="lp-link" href="/about/">About</a>
+            <a className="lp-link" href="/contact/">Contact</a>
           </nav>
           <div style={{ display: "flex", gap: "12px 26px", flexWrap: "wrap" }}>
             <button className="lp-link" onClick={onStart}>Get a plow</button>
