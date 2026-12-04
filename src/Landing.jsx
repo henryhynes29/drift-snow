@@ -12,7 +12,8 @@
 // strip is real (National Weather Service via /api/weather).
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import EmojiIcon from "./Icon.jsx";
-import { MAP_ENABLED, MAPBOX_TOKEN } from "./mapConfig.js"; // no map library here — it loads on scroll
+import { MAP_ENABLED, MAPBOX_TOKEN } from "./mapConfig.js"; // map LIBRARY loads on scroll
+import "mapbox-gl/dist/mapbox-gl.css"; // ...but the CSS must be static, or the map canvas collapses (blank box)
 import { fetchSnowForecast } from "./lib/weather.js";
 import { SIZES, estimateRange, estimateTotal } from "./lib/estimate.js";
 import { REVIEWS } from "./lib/reviews.js";
@@ -600,7 +601,7 @@ function MapboxServiceArea() {
     let map, gone = false;
     const fail = setTimeout(() => setState((s) => (s === "loading" ? "failed" : s)), 15000);
     (async () => { try {
-      const [{ default: mapboxgl }] = await Promise.all([import("mapbox-gl"), import("mapbox-gl/dist/mapbox-gl.css")]);
+      const { default: mapboxgl } = await import("mapbox-gl");
       if (gone || !el.current) return;
       mapboxgl.accessToken = MAPBOX_TOKEN;
       map = new mapboxgl.Map({
