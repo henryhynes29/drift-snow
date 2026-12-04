@@ -643,6 +643,24 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
         </div>
       </div>
 
+      {/* reassurance: the number is only a suggestion. A gentler, fuller note
+          appears for the big ones, where sticker shock is most likely. */}
+      {hasPlow && price != null && (
+        price > 100 ? (
+          <div style={{ marginTop: 10, display: "flex", gap: 10, padding: "12px 14px", borderRadius: 13,
+            background: C.push + "12", border: `1px solid ${C.push}44` }}>
+            <span style={{ color: C.push, display: "flex", flexShrink: 0, marginTop: 1 }}><Icon e="shield" s={17} /></span>
+            <div style={{ font: `400 13px/1.5 ${FB}`, color: C.mist }}>
+              <span style={{ color: C.ice, fontWeight: 600 }}>This is just a suggestion.</span> Bigger or steeper driveways take more time and fuel, so the suggested number runs higher — but you set the final price. Offer what feels fair; a driver nearby decides whether to take it.
+            </div>
+          </div>
+        ) : (
+          <div style={{ marginTop: 8, font: `400 12.5px/1.4 ${FB}`, color: C.mistDim, textAlign: "center" }}>
+            This is only a suggestion — you set your final price when you book.
+          </div>
+        )
+      )}
+
       <button onClick={done} disabled={!hasPlow || !!pending || !checked || mode !== "idle"}
         style={(hasPlow && !pending && checked && mode === "idle" ? primary : disabledBtn)({ width: "100%", marginTop: 12, minHeight: 54, font: `600 16px ${FB}` })}>
         {pending ? "Confirm the area above first" : !hasPlow ? "Outline a plow area first" : !checked ? "Check the hazard box above" : saveLabel}
