@@ -453,16 +453,43 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
     : "Tap a button below to start.";
   const active = mode !== "idle" || !!pending;
 
+  // ---- guided progress: keeps every step, but always shows what's next ----
+  // 4 steps: driveway → where snow goes → hazards marked/none → confirm.
+  const steps = [
+    { key: "drive", label: "Your driveway", done: hasPlow },
+    { key: "push", label: "Where snow goes", done: pushCount > 0 },
+    { key: "haz", label: "Hazards", done: hazards.length > 0 || checked },
+    { key: "done", label: "Done", done: hasPlow && checked && !pending },
+  ];
+  const curStep = steps.findIndex((s) => !s.done);
+  const nextHint =
+    !located ? "Search your address in the box on the map to begin."
+    : !hasPlow ? "Tap “Draw driveway”, then tap each corner of your driveway."
+    : pushCount === 0 ? "Next: tap “Snow goes here” and mark where the plow should pile snow."
+    : !(hazards.length || checked) ? "Last step: mark anything a plow could hit — or check the box if there's nothing."
+    : "All set — tap Save below.";
+
   return (
     <div>
-      {/* plain-language how-to — always visible */}
+      {/* guided stepper — always shows progress + the single next thing to do */}
       <div style={{ background: C.night2, border: `1px solid ${C.line}`, borderRadius: 14, padding: "13px 15px", marginBottom: 12 }}>
-        <div style={{ font: `600 14px ${FB}`, color: C.ice, marginBottom: 6 }}>How to map your driveway</div>
-        <div style={{ font: `400 13px/1.6 ${FB}`, color: C.mist }}>
-          1. Search your address above the map.<br />
-          2. Check the outline we place — confirm it, or redraw it to fit.<br />
-          3. Mark where the snow should go.<br />
-          4. Mark anything a plow could hit — curbs, raised concrete, well caps, septic. You only do this once.
+        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+          {steps.map((s, i) => {
+            const state = s.done ? "done" : i === curStep ? "now" : "todo";
+            return (
+              <div key={s.key} style={{ flex: 1, textAlign: "center" }}>
+                <div style={{ height: 5, borderRadius: 3, marginBottom: 7,
+                  background: state === "done" ? C.push : state === "now" ? C.amber : C.line }} />
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 4, font: `600 10.5px ${FB}`,
+                  color: state === "todo" ? C.mistDim : state === "now" ? C.ice : C.push }}>
+                  {state === "done" && <Icon e="check" s={11} strokeWidth={3} />}{s.label}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ font: `600 13.5px/1.45 ${FB}`, color: C.ice, display: "flex", gap: 7, alignItems: "flex-start" }}>
+          <span style={{ color: C.amber, flexShrink: 0 }}>→</span>{nextHint}
         </div>
       </div>
 
@@ -541,18 +568,27 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
           </div>
         </div>
       ) : (
-        // idle — the three main actions
+        // idle — the main actions, with the current step highlighted as primary
         <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={() => start("plow")} disabled={!located} style={located ? secondary() : disabledBtn()}>
-              <Icon e="plowtruck" s={18} color={located ? C.plow : undefined} /> Draw driveway
+          {/* highlight whichever action is the next step the user should take */}
+          {located && !hasPlow ? (
+            <button onClick={() => start("plow")} style={primary()}>
+              <Icon e="plowtruck" s={18} /> Draw driveway
             </button>
-            <button onClick={() => start("push")} disabled={!located} style={located ? secondary() : disabledBtn()}>
-              <Icon e="pin" s={18} color={located ? C.push : undefined} /> Snow goes here
-            </button>
-          </div>
-          <button onClick={() => setMode("hazpick")} disabled={!located} style={located ? secondary() : disabledBtn()}>
-            <Icon e="cone" s={16} color={located ? C.danger : undefined} /> Mark a hazard
+          ) : (
+            <div style={{ display: "flex", gap: 8 }}>
+              <button onClick={() => start("plow")} disabled={!located} style={located ? secondary() : disabledBtn()}>
+                <Icon e="plowtruck" s={18} color={located ? C.plow : undefined} /> {hasPlow ? "Add driveway" : "Draw driveway"}
+              </button>
+              <button onClick={() => start("push")} disabled={!located}
+                style={located && hasPlow && pushCount === 0 ? primary() : located ? secondary() : disabledBtn()}>
+                <Icon e="pin" s={18} color={located && !(hasPlow && pushCount === 0) ? C.push : undefined} /> Snow goes here
+              </button>
+            </div>
+          )}
+          <button onClick={() => setMode("hazpick")} disabled={!located}
+            style={located && hasPlow && pushCount > 0 && !(hazards.length || checked) ? primary() : located ? secondary() : disabledBtn()}>
+            <Icon e="cone" s={16} color={located && !(hasPlow && pushCount > 0 && !(hazards.length || checked)) ? C.danger : undefined} /> Mark a hazard
           </button>
           {zones.length > 0 && (
             <button onClick={removeLastZone} style={secondary({ ...small, color: C.mist })}><Icon e="undo" s={16} /> Remove last outline</button>
