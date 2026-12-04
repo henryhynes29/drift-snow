@@ -615,8 +615,14 @@ function Drivers() {
   if (!rows) return <p style={{ color: C.mist }}>Loading…</p>;
   if (rows.error) return <p style={{ color: C.danger }}>{rows.error}</p>;
   const shown = rows.filter((r) => `${r.name} ${r.email} ${r.phone} ${r.truck}`.toLowerCase().includes(q.toLowerCase()));
+  const reachable = rows.filter((r) => r.notificationsOn).length;
+  const installed = rows.filter((r) => r.appInstalled).length;
   return (
     <>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+        <Tile label="Can get job alerts" value={`${reachable} / ${rows.length}`} tone={reachable > 0 ? "good" : "amber"} sub="Notifications turned on" />
+        <Tile label="App installed" value={`${installed} / ${rows.length}`} sub="Added to home screen" />
+      </div>
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search drivers" style={search()} />
       <Table rows={shown} onRow={(r) => setOpen(r.id)} cols={[
         ["Driver", (r) => <><div style={{ font: `600 14px ${FB}` }}>{r.name || "—"}</div><div style={{ font: `400 12px ${FB}`, color: C.mist }}>{r.email}</div></>],
@@ -625,6 +631,10 @@ function Drivers() {
         ["License", (r) => <Chip tone={docTone(r.license)}>{r.license}</Chip>],
         ["Registration", (r) => <Chip tone={docTone(r.registration)}>{r.registration}</Chip>],
         ["Payouts", (r) => <Chip tone={r.payouts_ready ? "good" : "warn"}>{r.payouts_ready ? "set up" : "not set up"}</Chip>],
+        ["Alerts", (r) => r.notificationsOn
+          ? <Chip tone="good">on{r.deviceCount > 1 ? ` · ${r.deviceCount}` : ""}</Chip>
+          : <Chip tone="warn">off</Chip>],
+        ["App", (r) => r.appInstalled ? <Chip tone="good">installed</Chip> : <Chip tone="warn">no</Chip>],
         ["Jobs", (r) => r.jobsDone],
         ["Level", (r) => <Chip tone={r.level === "elite" ? "warn" : r.level === "pro" ? "info" : undefined}>{r.level || "rookie"}</Chip>],
         ["Zone", (r) => r.home_radius_mi ? `${r.home_radius_mi} mi` : "any"],

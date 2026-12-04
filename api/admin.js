@@ -239,15 +239,22 @@ const ACTIONS = {
 
   // ---------- drivers ----------
   async drivers() {
-    const [drivers, jobs, docs] = await Promise.all([
+    const [drivers, jobs, docs, subs] = await Promise.all([
       all("profiles", "id, name, email, phone, truck, tools, rating, ratings_count, jobs_count, late_cancels, is_online, suspended, payouts_ready, stripe_account_id, ref_source, home_radius_mi, created_at", (q) => q.eq("is_driver", true).order("created_at", { ascending: false })),
       all("jobs", "driver_id, status, driver_pay, tip, payment_status", (q) => q.not("driver_id", "is", null)),
       all("driver_documents", "user_id, kind, status, uploaded_at", (q) => q.order("uploaded_at", { ascending: false })),
+      // A push_subscriptions row = this user turned on job alerts on a device.
+      // On iPhone push only works from the installed Home-Screen app, so a
+      // subscription is also a strong signal the app is installed.
+      all("push_subscriptions", "user_id, user_agent").catch(() => []),
     ]);
+    const subsFor = (id) => subs.filter((s) => s.user_id === id);
+    const looksInstalled = (ua = "") => /iPhone|iPad|Android/i.test(ua); // mobile device subscribed
     return {
       drivers: drivers.map((d) => {
         const mine = jobs.filter((j) => j.driver_id === d.id);
         const latest = (kind) => docs.find((x) => x.user_id === d.id && x.kind === kind);
+        const mySubs = subsFor(d.id);
         return {
           ...d,
           level: driverLevel(d),
@@ -255,6 +262,9 @@ const ACTIONS = {
           earned: round2(mine.filter((j) => j.payment_status === "captured").reduce((s, j) => s + num(j.driver_pay) + num(j.tip), 0)),
           license: latest("license")?.status || "missing",
           registration: latest("registration")?.status || "missing",
+          notificationsOn: mySubs.length > 0,
+          deviceCount: mySubs.length,
+          appInstalled: mySubs.some((s) => looksInstalled(s.user_agent)),
         };
       }),
     };
