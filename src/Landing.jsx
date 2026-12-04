@@ -612,6 +612,19 @@ function MapboxServiceArea() {
       map.on("error", (e) => { if (!map.loaded()) { clearTimeout(fail); setState("failed"); } else console.warn("[map]", e?.error?.message); });
       map.on("load", () => {
         clearTimeout(fail);
+        // Mapbox can init at the wrong size when the container was still laying
+        // out (offscreen / just-revealed). Force a resize now and shortly after.
+        try { map.resize(); } catch { /* ignore */ }
+        setTimeout(() => { try { map.resize(); } catch { /* ignore */ } }, 200);
+        setTimeout(() => { try { map.resize(); } catch { /* ignore */ } }, 600);
+        // keep it correctly sized if the container changes (orientation, reveal)
+        try {
+          if ("ResizeObserver" in window) {
+            const ro = new ResizeObserver(() => { try { map.resize(); } catch { /* ignore */ } });
+            ro.observe(el.current);
+            map.__ro = ro;
+          }
+        } catch { /* ignore */ }
         // tint the basemap toward the landing palette (warm birch land, soft lake)
         try {
           map.setPaintProperty("water", "fill-color", "#C9D9D2");
@@ -627,10 +640,19 @@ function MapboxServiceArea() {
           m.innerHTML = `<span class="lp-mk-dot"></span><span class="lp-mk-lbl">${name}<em>${st}</em></span>`;
           new mapboxgl.Marker({ element: m, anchor: "left", offset: [-9, 0] }).setLngLat([lng, lat]).addTo(map);
         });
-        setState("ready");
+        // Safety net: if the canvas never got real dimensions (offscreen init on
+        // some mobile browsers), one more resize — and if it's still collapsed,
+        // show the drawn map instead of an empty box.
+        setTimeout(() => {
+          if (gone) return;
+          try { map.resize(); } catch { /* ignore */ }
+          const c = map.getCanvas();
+          if (!c || c.clientHeight < 40) { setState("failed"); return; }
+          setState("ready");
+        }, 120);
       });
     } catch { clearTimeout(fail); setState("failed"); } })();
-    return () => { gone = true; clearTimeout(fail); try { map && map.remove(); } catch { /* already gone */ } };
+    return () => { gone = true; clearTimeout(fail); try { map && map.__ro && map.__ro.disconnect(); } catch { /* ignore */ } try { map && map.remove(); } catch { /* already gone */ } };
   }, [state]);
 
   if (state === "failed") return <ServiceMap />;
