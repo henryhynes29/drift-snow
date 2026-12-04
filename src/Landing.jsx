@@ -604,7 +604,7 @@ function MapboxServiceArea() {
       if (gone || !el.current) return;
       mapboxgl.accessToken = MAPBOX_TOKEN;
       map = new mapboxgl.Map({
-        container: el.current, style: "mapbox://styles/mapbox/dark-v11",
+        container: el.current, style: "mapbox://styles/mapbox/light-v11",
         bounds: [[-92.52, 46.66], [-91.98, 46.86]], fitBoundsOptions: { padding: 40 },
         interactive: false, attributionControl: false, cooperativeGestures: true,
       });
@@ -612,15 +612,15 @@ function MapboxServiceArea() {
       map.on("error", (e) => { if (!map.loaded()) { clearTimeout(fail); setState("failed"); } else console.warn("[map]", e?.error?.message); });
       map.on("load", () => {
         clearTimeout(fail);
-        // tint the basemap toward the landing palette
+        // tint the basemap toward the landing palette (warm birch land, soft lake)
         try {
-          map.setPaintProperty("water", "fill-color", "#0E1E33");
-          map.setPaintProperty("land", "background-color", "#0A0E15");
+          map.setPaintProperty("water", "fill-color", "#C9D9D2");
+          map.setPaintProperty("land", "background-color", "#EFEADF");
         } catch { /* layer names can differ between style versions */ }
         map.addSource("drift-cover", { type: "geojson", data: coverageRing() });
-        map.addLayer({ id: "drift-cover-fill", type: "fill", source: "drift-cover", paint: { "fill-color": L.amber, "fill-opacity": 0.07 } });
+        map.addLayer({ id: "drift-cover-fill", type: "fill", source: "drift-cover", paint: { "fill-color": L.amber, "fill-opacity": 0.10 } });
         map.addLayer({ id: "drift-cover-line", type: "line", source: "drift-cover",
-          paint: { "line-color": L.amber, "line-opacity": 0.55, "line-width": 1.5, "line-dasharray": [2, 3] } });
+          paint: { "line-color": L.amber, "line-opacity": 0.7, "line-width": 1.6, "line-dasharray": [2, 3] } });
         TOWNS.forEach(([name, lat, lng, st, hq]) => {
           const m = document.createElement("div");
           m.className = "lp-mk" + (hq ? " lp-mk-hq" : "");
@@ -644,7 +644,7 @@ function MapboxServiceArea() {
       {state !== "ready" && (
         <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}><ServiceMap bare /></div>
       )}
-      <div style={{ position: "absolute", left: 18, top: 16, padding: "8px 12px", borderRadius: 10, background: "rgba(10,14,21,.8)",
+      <div style={{ position: "absolute", left: 18, top: 16, padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,.85)",
         border: `1px solid ${L.line}`, backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" }}>
         <Mono style={{ color: L.amber }}>Service area</Mono>
         <div style={{ font: `400 13px ${BODY}`, color: L.mist, marginTop: 4 }}>6 towns · MN &amp; WI</div>
@@ -673,15 +673,15 @@ function ServiceMap({ bare }) {
         aria-label="Service area: Duluth, Superior, Hermantown, Proctor, Esko and Cloquet">
         <defs>
           <pattern id="lpGrid" width="32" height="32" patternUnits="userSpaceOnUse">
-            <path d="M32 0H0V32" fill="none" stroke="rgba(170,195,230,.06)" strokeWidth="1" />
+            <path d="M32 0H0V32" fill="none" stroke="rgba(22,32,27,.05)" strokeWidth="1" />
           </pattern>
           <linearGradient id="lpLake" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="#12243A" /><stop offset="1" stopColor="#0B1728" />
+            <stop offset="0" stopColor="#C9D9D2" /><stop offset="1" stopColor="#B7CCC4" />
           </linearGradient>
         </defs>
         <rect width={W} height={H} fill="url(#lpGrid)" />
-        <path d={lake} fill="url(#lpLake)" stroke={L.steel} strokeOpacity=".5" strokeWidth="1.5" />
-        <text className="lp-lake" x={W - 20} y={34} textAnchor="end" fill={L.steel} opacity=".75" style={{ font: `500 11px ${MONO}`, letterSpacing: ".18em" }}>LAKE SUPERIOR</text>
+        <path d={lake} fill="url(#lpLake)" stroke={L.steel} strokeOpacity=".4" strokeWidth="1.5" />
+        <text className="lp-lake" x={W - 20} y={34} textAnchor="end" fill={L.steel} opacity=".7" style={{ font: `500 11px ${MONO}`, letterSpacing: ".18em" }}>LAKE SUPERIOR</text>
         {/* coverage halo */}
         <ellipse cx={x(-92.25)} cy={y(46.755)} rx={W * 0.36} ry={H * 0.33} fill={L.amber} opacity=".06" />
         <ellipse cx={x(-92.25)} cy={y(46.755)} rx={W * 0.36} ry={H * 0.33} fill="none" stroke={L.amber} strokeOpacity=".35" strokeDasharray="3 7" />
@@ -778,11 +778,18 @@ export default function Landing({ onStart, onLegal }) {
       <style dangerouslySetInnerHTML={{ __html: `
         html{scroll-behavior:smooth}
         @view-transition{navigation:auto}
-        html.rv-on .rv:not(.in){opacity:0;transform:translateY(18px)}
-        .rv{transition:opacity .8s cubic-bezier(.16,1,.3,1),transform .8s cubic-bezier(.16,1,.3,1)}
+        html.rv-on .rv:not(.in){opacity:0;transform:translateY(14px)}
+        .rv{transition:opacity .62s cubic-bezier(.16,1,.3,1),transform .62s cubic-bezier(.16,1,.3,1)}
+        /* subtle stagger: direct children of a revealed grid/flex cascade in */
+        html.rv-on .rv.in>*{animation:lp-stagger .55s cubic-bezier(.16,1,.3,1) both}
+        html.rv-on .rv.in>*:nth-child(2){animation-delay:.06s}
+        html.rv-on .rv.in>*:nth-child(3){animation-delay:.12s}
+        html.rv-on .rv.in>*:nth-child(4){animation-delay:.18s}
+        html.rv-on .rv.in>*:nth-child(n+5){animation-delay:.24s}
+        @keyframes lp-stagger{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
         .lp-btn{transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .25s ease,background .2s ease}
-        .lp-btn:not(.lp-btn-ghost):hover{transform:translateY(-2px);box-shadow:0 12px 34px ${L.amber}55}
-        .lp-btn-ghost:hover{background:rgba(255,255,255,.06)!important;transform:translateY(-2px)}
+        .lp-btn:not(.lp-btn-ghost):hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(255,176,32,.45)}
+        .lp-btn-ghost:hover{background:rgba(22,32,27,.05)!important;transform:translateY(-2px)}
         .lp-btn:active{transform:scale(.97)!important}
         .lp-btn:focus-visible,.lp-link:focus-visible{outline:2px solid ${L.amberHot};outline-offset:3px}
         .lp-link{background:none;border:none;padding:0;cursor:pointer;color:${L.mist};font:500 14px ${BODY};transition:color .15s}
@@ -819,7 +826,7 @@ export default function Landing({ onStart, onLegal }) {
         .lp-mk-dot{position:relative;width:12px;height:12px;border-radius:50%;background:${L.amber};box-shadow:0 0 0 4px ${L.amber}33,0 0 18px ${L.amber}88}
         .lp-mk-hq .lp-mk-dot{width:16px;height:16px}
         .lp-mk-hq .lp-mk-dot::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid ${L.amber};animation:lp-ping 2.4s ease-out infinite}
-        .lp-mk-lbl{font:800 19px/1 ${DISPLAY};text-transform:uppercase;color:${L.ice};text-shadow:0 1px 8px rgba(0,0,0,.9),0 0 2px #000;white-space:nowrap}
+        .lp-mk-lbl{font:800 19px/1 ${DISPLAY};text-transform:uppercase;color:${L.ice};text-shadow:0 1px 3px rgba(255,255,255,.95),0 0 10px rgba(255,255,255,.9);white-space:nowrap}
         .lp-mk-hq .lp-mk-lbl{font-size:26px}
         .lp-mk-lbl em{font:500 10px ${MONO};font-style:normal;color:${L.mist};margin-left:6px;letter-spacing:.08em}
         .lp-map .mapboxgl-ctrl-attrib{background:rgba(10,14,21,.7)!important}
@@ -876,6 +883,10 @@ export default function Landing({ onStart, onLegal }) {
           .lp-proof{grid-template-columns:1fr!important}
           .lp-proof>div{border-left:none!important;padding-left:0!important}
           .lp-proof>div:nth-child(n+2){border-top:1px solid ${L.line}}
+          .lp-driver{grid-template-columns:1fr!important}
+          .lp-dcol{padding:38px 24px!important;border-left:none!important}
+          .lp-dcol-r{border-top:1px solid rgba(255,255,255,.08)}
+          .lp-cta{grid-template-columns:1fr!important;padding:48px 28px!important;gap:24px!important}
         }
       ` }} />
 
@@ -1022,7 +1033,7 @@ export default function Landing({ onStart, onLegal }) {
       <Reviews />
 
       {/* ============ DRIVERS (pine room with depth + earnings tile) ============ */}
-      <section className="lp-section" style={{ padding: "40px 22px 96px" }}>
+      <section className="lp-section" style={{ padding: "72px 22px 84px" }}>
         <div className="lp-driver rv" style={{ position: "relative", overflow: "hidden", maxWidth: 1120, margin: "0 auto", borderRadius: 28,
           border: `1px solid ${L.night}`, color: L.cream,
           background: `radial-gradient(130% 90% at 12% 0%, #24493A 0%, ${L.night} 58%, ${L.night2} 100%)`,
@@ -1034,7 +1045,7 @@ export default function Landing({ onStart, onLegal }) {
           <div aria-hidden style={{ position: "absolute", top: -90, right: -70, width: 300, height: 300, borderRadius: "50%",
             background: `radial-gradient(circle, ${L.gold}22, transparent 70%)`, pointerEvents: "none" }} />
           {/* left: pitch */}
-          <div style={{ position: "relative", padding: "52px 42px" }}>
+          <div className="lp-dcol" style={{ position: "relative", padding: "52px 42px" }}>
             <div style={{ font: `600 11px ${MONO}`, letterSpacing: ".16em", textTransform: "uppercase", color: L.gold, marginBottom: 14 }}>For drivers · earn with your plow</div>
             <h2 style={{ font: `900 clamp(36px,5vw,52px)/.92 ${DISPLAY}`, textTransform: "uppercase", color: L.cream, margin: "0 0 18px" }}>
               Got a plow?<br /><span style={{ color: L.gold }}>Get paid for it.</span></h2>
@@ -1054,7 +1065,7 @@ export default function Landing({ onStart, onLegal }) {
             <div style={{ textAlign: "center", font: `500 12.5px ${BODY}`, color: "rgba(244,241,234,.55)", marginTop: 12 }}>You're your own boss · drive when you want · no quotas</div>
           </div>
           {/* right: earnings tile (looks like the driver app) */}
-          <div style={{ position: "relative", padding: "52px 42px", display: "grid", alignContent: "center", borderLeft: "1px solid rgba(255,255,255,.08)" }}>
+          <div className="lp-dcol lp-dcol-r" style={{ position: "relative", padding: "52px 42px", display: "grid", alignContent: "center", borderLeft: "1px solid rgba(255,255,255,.08)" }}>
             <div style={{ background: "rgba(10,20,15,.55)", border: "1px solid rgba(255,255,255,.1)", borderRadius: 18, padding: 20,
               backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)", boxShadow: "0 16px 40px rgba(0,0,0,.3)" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
