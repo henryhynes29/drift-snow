@@ -1740,7 +1740,7 @@ function Onboarding() {
         <Fade k="map">
           <Eyebrow>Step 1 of 3 · Your driveway</Eyebrow>
           <h2 style={h2}>Where should we plow?</h2>
-          <p style={sub}>Type in your address. We'll draw the outline on the map for you — if it looks right, just tap <strong style={{ color: C.ice }}>Continue</strong>. You don't have to draw anything yourself.</p>
+          <p style={sub}>Type in your address and we'll zoom to your house. We'll show you how, then you just tap the corners of your driveway — no measuring, no phone calls.</p>
           <div style={{ height: 14 }} />
           <MapPropertyDesigner existing={prop} saveLabel="Continue" autoStart
             onQuote={(sqft) => quoteJob({ jobType: "driveway", sqft }).suggested}
@@ -2271,7 +2271,7 @@ function RiderHome({ go }) {
               <div style={{ padding: "18px 2px 2px" }}>
                 <div style={{ font: `600 16px ${FB}`, color: C.ice }}>Outline this area to get a price</div>
                 <div style={{ font: `400 14px/1.45 ${FB}`, color: C.mist, marginTop: 4, marginBottom: 14 }}>
-                  We'll place a starting outline for you. Your square footage sets a suggested price — you choose the final number.</div>
+                  We'll show you how, then you tap the corners of your driveway. The square footage sets a suggested price — you choose the final number.</div>
                 <Btn full onClick={() => go("props")}>Map it</Btn>
               </div>
             ) : (
@@ -2460,7 +2460,7 @@ function RiderHome({ go }) {
             display: "grid", placeItems: "center", marginBottom: 14 }}><Icon e="home" s={22} /></div>
           <div style={{ ...H(22), color: C.ice }}>Add your driveway</div>
           <div style={{ font: `400 14px/1.5 ${FB}`, color: C.mist, margin: "6px 0 18px" }}>
-            Search your address and we'll place a starting outline. Takes about a minute — then it's one tap every storm.</div>
+            Search your address, then tap the corners of your driveway — we'll show you how. Takes about a minute, then it's one tap every storm.</div>
           <Btn full onClick={() => go("props")}>Add my driveway</Btn>
         </div>
       )}

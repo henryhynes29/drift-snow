@@ -260,6 +260,40 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const [address, setAddress] = useState(existing?.address || "");
   const [located, setLocated] = useState(!!existing?.center);
   const controlsRef = useRef(null);
+  const demoTimers = useRef([]);
+
+  // Teach the gesture: trace an example driveway outline near the house, hold,
+  // then clear it — so the user outlines their own (the auto-rectangle was
+  // usually wrong). Uses the "demo"/"demo-pts" overlay sources.
+  const playDrawDemo = (lng, lat) => {
+    const m = mapRef.current; if (!m || !m.getSource("demo")) return;
+    demoTimers.current.forEach((t) => clearTimeout(t)); demoTimers.current = [];
+    // an example driveway rectangle offset a touch from the pin
+    const ring = rectAround(lng, lat, 14, 42); // [[lng,lat]x4]
+    const demoSrc = m.getSource("demo"), ptsSrc = m.getSource("demo-pts");
+    const clearDemo = () => {
+      try { demoSrc.setData({ type: "FeatureCollection", features: [] });
+        ptsSrc.setData({ type: "FeatureCollection", features: [] }); } catch { /* ignore */ }
+    };
+    const setPts = (pts, o = 1) => ptsSrc.setData({ type: "FeatureCollection",
+      features: pts.map((c) => ({ type: "Feature", properties: { o }, geometry: { type: "Point", coordinates: c } })) });
+    const setPoly = (pts, o, lo) => demoSrc.setData({ type: "FeatureCollection",
+      features: pts.length >= 3 ? [{ type: "Feature", properties: { o, lo }, geometry: { type: "Polygon", coordinates: [[...pts, pts[0]]] } }]
+        : pts.length >= 2 ? [{ type: "Feature", properties: { o: 0, lo }, geometry: { type: "LineString", coordinates: pts } }] : [] });
+    clearDemo();
+    // drop the four corners one at a time (like tapping), then show the fill
+    const shown = [];
+    ring.forEach((c, i) => {
+      demoTimers.current.push(setTimeout(() => {
+        shown.push(c); setPts(shown); setPoly(shown, 0.16, 0.95);
+      }, 400 + i * 420));
+    });
+    // hold the finished shape, then fade and clear so they start fresh
+    const holdAt = 400 + ring.length * 420 + 500;
+    demoTimers.current.push(setTimeout(() => setPts([], 0.3), holdAt));           // fade dots
+    demoTimers.current.push(setTimeout(() => setPoly(ring, 0.05, 0.3), holdAt + 180));
+    demoTimers.current.push(setTimeout(clearDemo, holdAt + 700));
+  };
 
   // When a starting outline (or a just-closed shape) appears, bring the
   // instruction + Confirm/Redraw buttons into view — otherwise they sit below
@@ -328,21 +362,23 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       setAddress(e.result.place_name); setLocated(true);
       map.flyTo({ center: g, zoom: 19.4, speed: 1.5 });
 
-      // Place a starting outline, unless the property already has plow areas
-      // or the customer has a hand-drawn shape waiting to be confirmed.
+      // Don't auto-draw a (usually-wrong) rectangle. Instead, drop the user
+      // straight into draw mode and play a quick "trace your driveway" demo so
+      // they learn the gesture and outline their own, accurately.
       const hasPlowZone = zonesRef.current.some((z) => z.mode === "plow");
       const userPending = pendingRef.current && !autoPlacedRef.current;
       if (!hasPlowZone && !userPending) {
-        setDraft([]); setMode("idle");
-        setPending({ mode: "plow", coords: rectAround(g[0], g[1], START_W_FT, START_L_FT) });
-        setAutoPlaced(true);
+        setDraft([]); setPending(null); setAutoPlaced(false);
+        setMode("plow");
+        playDrawDemo(g[0], g[1]);
       }
     });
 
-    // Arrived from the homepage price check with an address: start with an outline on their house.
+    // Arrived from the homepage price check with an address: show the demo + draw mode.
     if (autoStart && existing?.center && !(existing.features || []).length) {
-      setPending({ mode: "plow", coords: rectAround(existing.center.lng, existing.center.lat, START_W_FT, START_L_FT) });
-      setAutoPlaced(true);
+      setMode("plow");
+      // wait until the map (and demo sources) are ready before playing
+      map.once("idle", () => playDrawDemo(existing.center.lng, existing.center.lat));
       // show their address in the search box (without running a new search)
       try { if (existing.address) geocoder._inputEl.value = existing.address.replace(/, United States$/, ""); } catch { /* geocoder internals changed */ }
     }
@@ -350,7 +386,15 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
     map.on("click", (e) => {
       const m = modeRef.current;
       const pt = [e.lngLat.lng, e.lngLat.lat];
-      if (m === "plow" || m === "push") setDraft((d) => [...d, pt]);
+      if (m === "plow" || m === "push") {
+        // user started drawing — stop the demo so dots don't clash
+        if (demoTimers.current.length) {
+          demoTimers.current.forEach((t) => clearTimeout(t)); demoTimers.current = [];
+          try { map.getSource("demo")?.setData({ type: "FeatureCollection", features: [] });
+            map.getSource("demo-pts")?.setData({ type: "FeatureCollection", features: [] }); } catch { /* ignore */ }
+        }
+        setDraft((d) => [...d, pt]);
+      }
       else if (m === "hazard") {
         const t = hazardType(hazKindRef.current);
         if (t.shape === "point") {
@@ -362,6 +406,16 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
 
     map.on("load", () => {
       map.addSource("work", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      // demo overlay: a ghost outline that traces an example driveway, then clears
+      map.addSource("demo", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addSource("demo-pts", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "demo-fill", type: "fill", source: "demo",
+        paint: { "fill-color": C.amber, "fill-opacity": ["coalesce", ["get", "o"], 0.18] } });
+      map.addLayer({ id: "demo-line", type: "line", source: "demo",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": C.amber, "line-width": 3, "line-opacity": ["coalesce", ["get", "lo"], 0.9], "line-dasharray": [1.5, 1] } });
+      map.addLayer({ id: "demo-vert", type: "circle", source: "demo-pts",
+        paint: { "circle-radius": 5, "circle-color": C.amber, "circle-stroke-color": "#fff", "circle-stroke-width": 2, "circle-opacity": ["coalesce", ["get", "o"], 1], "circle-stroke-opacity": ["coalesce", ["get", "o"], 1] } });
       map.addLayer({ id: "zone-fill", type: "fill", source: "work", filter: ["==", ["get", "kind"], "zone"],
         paint: { "fill-color": ["case", ["==", ["get", "mode"], "push"], C.push, C.plow], "fill-opacity": 0.32 } });
       map.addLayer({ id: "pending-fill", type: "fill", source: "work", filter: ["==", ["get", "kind"], "pending"],
@@ -384,7 +438,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       setReady(true);
     });
 
-    return () => { map.remove(); mapRef.current = null; };
+    return () => { demoTimers.current.forEach((t) => clearTimeout(t)); map.remove(); mapRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
