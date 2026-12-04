@@ -397,6 +397,9 @@ const DEMO = [
   { key: "price", tag: "Step 2 · Book it", title: "One tap per storm" },
   { key: "track", tag: "Step 3 · Track it", title: "Watch your plow arrive" },
 ];
+// The phone demo is a DARK device, so it needs its own light-on-dark colors
+// (the page's L tokens are now dark ink for the light theme).
+const P = { ice: "#EEF3F8", mist: "#9BA7B7", dim: "#7C899B", amber: "#FFB020", onAmber: "#1A1204", good: "#3DDC84", steel: "#7FA7D6" };
 function PhoneDemo() {
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -412,24 +415,24 @@ function PhoneDemo() {
       onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
       {/* beacon glow behind the phone */}
       <div aria-hidden className="lp-beacon" style={{ position: "absolute", inset: "-18% -30%", borderRadius: "50%",
-        background: `radial-gradient(closest-side, ${L.amber}38, transparent 70%)`, zIndex: 0 }} />
+        background: `radial-gradient(closest-side, ${P.amber}38, transparent 70%)`, zIndex: 0 }} />
       <div style={{ position: "relative", zIndex: 1, borderRadius: 46, padding: 10, background: "linear-gradient(160deg,#2A313D,#12161E 40%,#0B0E14)",
         border: `1px solid ${L.lineHard}`, boxShadow: "0 40px 80px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.08)", transform: "rotate(-2.5deg)" }}>
         <div style={{ borderRadius: 37, overflow: "hidden", background: "#0A0A0B", aspectRatio: "9/17.4", position: "relative" }}>
           <div style={{ position: "absolute", top: 9, left: "50%", transform: "translateX(-50%)", width: 86, height: 22, background: "#000", borderRadius: 12, zIndex: 5 }} />
-          <div style={{ display: "flex", justifyContent: "space-between", padding: "12px 22px 0", font: `600 10px ${BODY}`, color: L.ice }}>
-            <span>9:41</span><span style={{ color: L.mist }}>DRIFT</span>
+          <div style={{ display: "flex", justifyContent: "space-between", padding: "12px 22px 0", font: `600 10px ${BODY}`, color: P.ice }}>
+            <span>9:41</span><span style={{ color: P.mist }}>DRIFT</span>
           </div>
           <div key={i} style={{ padding: "18px 15px 34px", animation: "lp-fadeUp .5s ease" }}>
-            <div style={{ font: `600 11px ${BODY}`, color: L.amber }}>{DEMO[i].tag}</div>
-            <div style={{ font: `600 20px/1.15 ${BODY}`, letterSpacing: "-.02em", color: L.ice, margin: "8px 0 14px" }}>{DEMO[i].title}</div>
+            <div style={{ font: `600 11px ${BODY}`, color: P.amber }}>{DEMO[i].tag}</div>
+            <div style={{ font: `600 20px/1.15 ${BODY}`, letterSpacing: "-.02em", color: P.ice, margin: "8px 0 14px" }}>{DEMO[i].title}</div>
             {key === "map" ? <DemoMap /> : key === "price" ? <DemoPrice /> : <DemoTrack />}
           </div>
           <div style={{ position: "absolute", bottom: 4, left: 0, right: 0, display: "flex", gap: 0, justifyContent: "center" }}>
             {DEMO.map((d, k) => (
               <button key={d.key} onClick={() => setI(k)} aria-label={d.title} style={{ minWidth: 26, height: 26, border: "none", cursor: "pointer",
                 padding: 0, background: "none", display: "grid", placeItems: "center" }}>
-                <span style={{ width: k === i ? 22 : 7, height: 7, borderRadius: 6, background: k === i ? L.amber : "#2A2F38", transition: "all .3s" }} /></button>
+                <span style={{ width: k === i ? 22 : 7, height: 7, borderRadius: 6, background: k === i ? P.amber : "#2A2F38", transition: "all .3s" }} /></button>
             ))}
           </div>
         </div>
@@ -437,73 +440,98 @@ function PhoneDemo() {
     </div>
   );
 }
+function AerialLot({ drawn = false }) {
+  // A believable top-down satellite-style lot: lawn with mowing stripes, a
+  // neighbor's roof, a paved street, and a driveway strip running to the house.
+  return (
+    <svg viewBox="0 0 130 100" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+      <defs>
+        <linearGradient id="lpLawn" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#4a6b3f" /><stop offset="1" stopColor="#38562f" /></linearGradient>
+      </defs>
+      {/* lawn */}
+      <rect x="0" y="0" width="130" height="100" fill="url(#lpLawn)" />
+      {/* mowing stripes */}
+      {[8, 24, 40, 56, 72, 88, 104, 120].map((x) => <rect key={x} x={x} y="0" width="8" height="100" fill="#000" opacity=".05" />)}
+      {/* a few trees (dark canopies) */}
+      <circle cx="16" cy="18" r="9" fill="#24401f" /><circle cx="112" cy="80" r="11" fill="#24401f" /><circle cx="22" cy="86" r="7" fill="#24401f" />
+      {/* street along the bottom */}
+      <rect x="0" y="88" width="130" height="12" fill="#3b3f45" />
+      <rect x="0" y="93" width="130" height="1.4" fill="#c9b24a" opacity=".55" />
+      {/* the house roof (asphalt-shingle grey, with a ridge line) */}
+      <g>
+        <rect x="46" y="18" width="42" height="30" rx="1.5" fill="#6d6f74" />
+        <rect x="46" y="18" width="42" height="30" rx="1.5" fill="none" stroke="#4c4e52" strokeWidth="1" />
+        <path d="M67 18 V48" stroke="#565a60" strokeWidth="1.4" />
+      </g>
+      {/* driveway: paved strip from street up to the house */}
+      <path d="M52 48 H74 L72 88 H54 Z" fill="#9a9ea6" />
+      <path d="M52 48 H74 L72 88 H54 Z" fill="#000" opacity=".06" />
+      {/* the outlined driveway — traces the real paved strip */}
+      <polygon points="52,49 74,49 72,87 54,87" fill={`${P.amber}2A`} stroke={P.amber} strokeWidth="2"
+        strokeDasharray="220" strokeDashoffset={drawn ? "220" : "0"}
+        style={drawn ? { animation: "lp-draw 2.2s ease forwards" } : undefined} />
+      {drawn && [[52, 49], [74, 49], [72, 87], [54, 87]].map(([x, y]) => <circle key={`${x}${y}`} cx={x} cy={y} r="3" fill={P.amber} stroke="#fff" strokeWidth="1" />)}
+    </svg>
+  );
+}
 function DemoMap() {
   return (
     <div>
       <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", aspectRatio: "1.3", border: `1px solid ${L.line}` }}>
-        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(135deg,#2b3a2c,#38472f 45%,#28331f)" }} />
-        <svg viewBox="0 0 130 100" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
-          <rect x="52" y="24" width="34" height="20" rx="1" fill="#5a4634" />
-          <rect x="30" y="46" width="70" height="40" fill="#3a3f34" opacity=".6" />
-          <polygon points="40,52 62,52 62,84 40,84" fill={`${L.amber}26`} stroke={L.amber} strokeWidth="2"
-            strokeDasharray="200" strokeDashoffset="200" style={{ animation: "lp-draw 2.2s ease forwards" }} />
-          {[[40, 52], [62, 52], [62, 84], [40, 84]].map(([x, y]) => <circle key={`${x}${y}`} cx={x} cy={y} r="3" fill={L.amber} />)}
-        </svg>
+        <AerialLot drawn />
         <div style={{ position: "absolute", bottom: 8, left: 8, background: "rgba(10,12,16,.85)", borderRadius: 8, padding: "5px 9px" }}>
-          <Mono style={{ color: L.ice, fontSize: 9 }}>620 sq ft</Mono></div>
+          <Mono style={{ color: P.ice, fontSize: 9 }}>620 sq ft</Mono></div>
       </div>
-      <div style={{ font: `400 11px/1.45 ${BODY}`, color: L.mist, marginTop: 10 }}>Tap the corners of your drive. No measuring, no phone calls.</div>
+      <div style={{ font: `400 11px/1.45 ${BODY}`, color: P.mist, marginTop: 10 }}>Tap the corners of your drive. No measuring, no phone calls.</div>
       <div style={{ display: "grid", gap: 6, marginTop: 12 }}>
-        {[["Driveway", "620 sq ft", L.amber], ["Snow goes", "Left side of the yard", L.steel], ["Hazards", "Curb at the street", L.mist]].map(([k, v, c]) => (
+        {[["Driveway", "620 sq ft", P.amber], ["Snow goes", "Left side of the yard", P.steel], ["Hazards", "Curb at the street", P.mist]].map(([k, v, c]) => (
           <div key={k} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 9, background: "#14181F", border: "1px solid #20252E" }}>
             <span style={{ width: 7, height: 7, borderRadius: 2, background: c }} />
-            <span style={{ font: `500 10px ${BODY}`, color: L.mist, flex: 1 }}>{k}</span>
-            <span style={{ font: `600 10px ${BODY}`, color: L.ice }}>{v}</span>
+            <span style={{ font: `500 10px ${BODY}`, color: P.mist, flex: 1 }}>{k}</span>
+            <span style={{ font: `600 10px ${BODY}`, color: P.ice }}>{v}</span>
           </div>
         ))}
       </div>
-      <div style={{ marginTop: 12, background: L.amber, color: L.onAmber, borderRadius: 999, padding: "10px 0", textAlign: "center", font: `700 12px ${BODY}` }}>Save my driveway</div>
+      <div style={{ marginTop: 12, background: P.amber, color: P.onAmber, borderRadius: 999, padding: "10px 0", textAlign: "center", font: `700 12px ${BODY}` }}>Save my driveway</div>
     </div>
   );
 }
 function Row({ l, v, strong }) {
   return <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "3px 0" }}>
-    <span style={{ font: `${strong ? 600 : 400} ${strong ? 13 : 12}px ${BODY}`, color: strong ? L.ice : L.mist }}>{l}</span>
-    <span style={{ font: `${strong ? 800 : 500} ${strong ? 20 : 12}px ${strong ? DISPLAY : MONO}`, color: L.ice }}>{v}</span>
+    <span style={{ font: `${strong ? 600 : 400} ${strong ? 13 : 12}px ${BODY}`, color: strong ? P.ice : P.mist }}>{l}</span>
+    <span style={{ font: `${strong ? 800 : 500} ${strong ? 20 : 12}px ${strong ? DISPLAY : MONO}`, color: P.ice }}>{v}</span>
   </div>;
 }
 function DemoPrice() {
   return (
     <div>
-      <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", height: 92, border: `1px solid ${L.line}` }}>
-        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(135deg,#2b3a2c,#38472f 45%,#28331f)" }} />
-        <svg viewBox="0 0 130 70" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
-          <rect x="70" y="10" width="34" height="22" rx="1" fill="#5a4634" />
-          <polygon points="74,33 92,33 96,70 70,70" fill={`${L.amber}2E`} stroke={L.amber} strokeWidth="1.6" />
-        </svg>
-        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,transparent 30%,rgba(0,0,0,.75))" }} />
-        <div style={{ position: "absolute", left: 8, bottom: 7, font: `600 10px ${BODY}`, color: "#fff" }}>1420 Woodland Ave</div>
-        <div style={{ position: "absolute", right: 7, top: 7, font: `600 8px ${BODY}`, color: "#fff", padding: "3px 7px", borderRadius: 99, background: "rgba(8,10,14,.6)" }}>Edit</div>
+      <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", height: 100, border: `1px solid ${L.line}` }}>
+        <AerialLot />
+        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,transparent 45%,rgba(0,0,0,.72))" }} />
+        <div style={{ position: "absolute", left: 9, bottom: 8, display: "flex", alignItems: "center", gap: 5, font: `600 11px ${BODY}`, color: "#fff", textShadow: "0 1px 3px rgba(0,0,0,.7)" }}>
+          <span style={{ width: 6, height: 6, borderRadius: "50%", background: P.amber, boxShadow: `0 0 0 3px ${P.amber}44` }} />1420 Woodland Ave</div>
+        <div style={{ position: "absolute", right: 8, top: 8, font: `600 9px ${BODY}`, color: "#fff", padding: "4px 9px", borderRadius: 99, background: "rgba(8,10,14,.72)", border: "1px solid rgba(255,255,255,.14)" }}>Edit</div>
       </div>
       <div style={{ display: "flex", gap: 4, padding: 3, borderRadius: 9, background: "#15181E", marginTop: 8 }}>
         {["Driveway", "Sidewalk"].map((t, k) => <div key={t} style={{ flex: 1, textAlign: "center", padding: "5px 0", borderRadius: 7, font: `600 9.5px ${BODY}`,
-          color: k ? L.mist : L.ice, background: k ? "transparent" : "#262A33" }}>{t}</div>)}
+          color: k ? P.mist : P.ice, background: k ? "transparent" : "#262A33" }}>{t}</div>)}
       </div>
       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", marginTop: 10 }}>
-        <div><div style={{ font: `400 9.5px ${BODY}`, color: L.mist }}>Recommended price</div>
-          <div style={{ font: `800 40px/.9 ${DISPLAY}`, color: L.ice, marginTop: 3 }}>${EX.total}</div></div>
-        <div style={{ font: `600 9px ${BODY}`, color: L.ice, padding: "5px 8px", borderRadius: 99, background: "#15181E", border: "1px solid #262A33" }}>Up to 4" snow ▾</div>
+        <div><div style={{ font: `400 9.5px ${BODY}`, color: P.mist }}>Recommended price</div>
+          <div style={{ font: `800 40px/.9 ${DISPLAY}`, color: P.ice, marginTop: 3 }}>${EX.total}</div></div>
+        <div style={{ font: `600 9px ${BODY}`, color: P.ice, padding: "5px 8px", borderRadius: 99, background: "#15181E", border: "1px solid #262A33" }}>Up to 4" snow ▾</div>
       </div>
-      <div style={{ font: `400 9px ${BODY}`, color: L.mist, marginTop: 6 }}>~20 min on site · charged when it's done · <span style={{ color: L.good }}>no contract</span></div>
-      <div style={{ marginTop: 10, background: L.amber, color: L.onAmber, borderRadius: 999, padding: "11px 0", textAlign: "center", font: `700 12.5px ${BODY}` }}>Plow my driveway · ${EX.total}</div>
-      <div style={{ textAlign: "center", font: `500 9.5px ${BODY}`, color: L.mist, marginTop: 8 }}>Change price or schedule for later ▾</div>
+      <div style={{ font: `400 9px ${BODY}`, color: P.mist, marginTop: 6 }}>~20 min on site · charged when it's done · <span style={{ color: P.good }}>no contract</span></div>
+      <div style={{ marginTop: 10, background: P.amber, color: P.onAmber, borderRadius: 999, padding: "11px 0", textAlign: "center", font: `700 12.5px ${BODY}` }}>Plow my driveway · ${EX.total}</div>
+      <div style={{ textAlign: "center", font: `500 9.5px ${BODY}`, color: P.mist, marginTop: 8 }}>Change price or schedule for later ▾</div>
       <div style={{ marginTop: 14, borderRadius: 12, background: "#14181F", border: "1px solid #20252E", padding: "4px 11px" }}>
         {[["Your offer", `$${EX.offer}`], ["Driver call-out", "$10"], ["Booking fee", "$5"]].map(([k, v], i) => (
           <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "7px 0", borderTop: i ? "1px solid #20252E" : "none",
-            font: `500 10px ${BODY}`, color: L.mist }}><span>{k}</span><span style={{ color: L.ice }}>{v}</span></div>
+            font: `500 10px ${BODY}`, color: P.mist }}><span>{k}</span><span style={{ color: P.ice }}>{v}</span></div>
         ))}
       </div>
-      <div style={{ font: `400 9px ${BODY}`, color: L.dim, marginTop: 8, textAlign: "center" }}>Card held now, charged only when it's done</div>
+      <div style={{ font: `400 9px ${BODY}`, color: P.dim, marginTop: 8, textAlign: "center" }}>Card held now, charged only when it's done</div>
     </div>
   );
 }
@@ -514,32 +542,32 @@ function DemoTrack() {
         <svg viewBox="0 0 130 90" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
           {[18, 40, 62, 84, 106].map((x) => <path key={`v${x}`} d={`M${x} 0 V90`} stroke="#1D232D" strokeWidth="1" />)}
           {[15, 38, 61, 84].map((y) => <path key={`h${y}`} d={`M0 ${y} H130`} stroke="#1D232D" strokeWidth="1" />)}
-          <path d="M12 74 Q 50 60 66 40 T 112 20" fill="none" stroke={L.steel} strokeWidth="2.4" strokeDasharray="4 4" opacity=".85" />
-          <circle cx="112" cy="20" r="5" fill={L.amber} />
-          <g style={{ animation: "lp-truck 4s ease-in-out infinite" }}><g transform="translate(4,64)"><EmojiIcon e="pickup" s={18} color={L.ice} /></g></g>
+          <path d="M12 74 Q 50 60 66 40 T 112 20" fill="none" stroke={P.steel} strokeWidth="2.4" strokeDasharray="4 4" opacity=".85" />
+          <circle cx="112" cy="20" r="5" fill={P.amber} />
+          <g style={{ animation: "lp-truck 4s ease-in-out infinite" }}><g transform="translate(4,64)"><EmojiIcon e="pickup" s={18} color={P.ice} /></g></g>
         </svg>
         <div style={{ position: "absolute", top: 8, right: 8, display: "flex", alignItems: "center", gap: 5, background: "rgba(10,12,16,.85)", borderRadius: 8, padding: "5px 9px" }}>
-          <span style={{ width: 6, height: 6, borderRadius: "50%", background: L.good }} /><Mono style={{ color: L.ice, fontSize: 9 }}>On the way</Mono>
+          <span style={{ width: 6, height: 6, borderRadius: "50%", background: P.good }} /><Mono style={{ color: P.ice, fontSize: 9 }}>On the way</Mono>
         </div>
       </div>
       <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14, position: "relative" }}>
         <div style={{ position: "absolute", top: 9, left: 10, right: 10, height: 2, background: "#262A33" }} />
-        <div style={{ position: "absolute", top: 9, left: 10, width: "55%", height: 2, background: L.amber }} />
+        <div style={{ position: "absolute", top: 9, left: 10, width: "55%", height: 2, background: P.amber }} />
         {["Sent", "Accepted", "En route", "Done"].map((s, k) => (
           <div key={s} style={{ position: "relative", zIndex: 1, textAlign: "center", width: 48 }}>
-            <div style={{ width: 18, height: 18, borderRadius: "50%", margin: "0 auto", background: k <= 2 ? L.amber : "#15181E",
-              border: `2px solid ${k <= 2 ? L.amber : "#262A33"}`, color: L.onAmber, display: "grid", placeItems: "center" }}>
+            <div style={{ width: 18, height: 18, borderRadius: "50%", margin: "0 auto", background: k <= 2 ? P.amber : "#15181E",
+              border: `2px solid ${k <= 2 ? P.amber : "#262A33"}`, color: P.onAmber, display: "grid", placeItems: "center" }}>
               {k <= 2 ? <EmojiIcon e="check" s={9} strokeWidth={2.4} /> : null}</div>
-            <div style={{ font: `500 8px ${BODY}`, color: k <= 2 ? L.ice : L.dim, marginTop: 4 }}>{s}</div>
+            <div style={{ font: `500 8px ${BODY}`, color: k <= 2 ? P.ice : P.dim, marginTop: 4 }}>{s}</div>
           </div>
         ))}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 16, padding: "10px 11px", borderRadius: 12, background: "#14181F", border: "1px solid #20252E" }}>
-        <span style={{ width: 30, height: 30, borderRadius: "50%", background: L.panel2, border: `1px solid ${L.amber}55`, display: "grid", placeItems: "center", color: L.amber }}>
+        <span style={{ width: 30, height: 30, borderRadius: "50%", background: L.panel2, border: `1px solid ${P.amber}55`, display: "grid", placeItems: "center", color: P.amber }}>
           <EmojiIcon e="pickup" s={15} /></span>
-        <div style={{ flex: 1 }}><div style={{ font: `600 11px ${BODY}`, color: L.ice }}>Your driver is on the way</div>
-          <div style={{ font: `400 9.5px ${BODY}`, color: L.mist, marginTop: 2 }}>Pickup with a plow · local operator</div></div>
-        <span style={{ font: `600 9.5px ${BODY}`, color: L.ice, padding: "6px 9px", borderRadius: 99, border: "1px solid #2A303A" }}>Message</span>
+        <div style={{ flex: 1 }}><div style={{ font: `600 11px ${BODY}`, color: P.ice }}>Your driver is on the way</div>
+          <div style={{ font: `400 9.5px ${BODY}`, color: P.mist, marginTop: 2 }}>Pickup with a plow · local operator</div></div>
+        <span style={{ font: `600 9.5px ${BODY}`, color: P.ice, padding: "6px 9px", borderRadius: 99, border: "1px solid #2A303A" }}>Message</span>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 8 }}>
         {[["Before", "#3A4250"], ["After", "#26303C"]].map(([t, c]) => (
