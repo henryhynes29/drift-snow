@@ -259,6 +259,19 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const [labelIdx, setLabelIdx] = useState(null); // hazard index awaiting a label
   const [address, setAddress] = useState(existing?.address || "");
   const [located, setLocated] = useState(!!existing?.center);
+  const controlsRef = useRef(null);
+
+  // When a starting outline (or a just-closed shape) appears, bring the
+  // instruction + Confirm/Redraw buttons into view — otherwise they sit below
+  // the map and scrolling down to them fights the map's own drag gesture.
+  useEffect(() => {
+    if (pending && controlsRef.current) {
+      const t = setTimeout(() => {
+        try { controlsRef.current.scrollIntoView({ behavior: "smooth", block: "center" }); } catch { /* ignore */ }
+      }, 450); // let the map flyTo settle first
+      return () => clearTimeout(t);
+    }
+  }, [pending]);
 
   useEffect(() => { modeRef.current = mode; }, [mode]);
   useEffect(() => { hazKindRef.current = hazKind; }, [hazKind]);
@@ -493,11 +506,26 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
         </div>
       </div>
 
-      {/* the map */}
-      <div ref={el} style={{ width: "100%", height: 380, borderRadius: 14, overflow: "hidden", border: `1.5px solid ${mode !== "idle" ? C.amber : C.line}` }} />
+      {/* the map — capped so the instruction + action buttons stay on screen
+          (a full-height map pushes the controls below the fold, and scrolling
+          down to find them fights the map's own drag gesture) */}
+      <div style={{ position: "relative" }}>
+        <div ref={el} style={{ width: "100%", height: "min(46vh, 340px)", minHeight: 240, borderRadius: 14, overflow: "hidden",
+          border: `1.5px solid ${mode !== "idle" ? C.amber : C.line}` }} />
+        {/* when there's something to confirm, point to the buttons below so the
+            user doesn't get stuck trying to scroll past the map */}
+        {pending && (
+          <button onClick={() => controlsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })}
+            style={{ position: "absolute", left: "50%", bottom: 12, transform: "translateX(-50%)", zIndex: 5, cursor: "pointer",
+              display: "flex", alignItems: "center", gap: 7, padding: "9px 15px", borderRadius: 999, border: "none",
+              background: C.amber, color: C.onAmber, font: `700 13px ${FB}`, boxShadow: "0 4px 16px rgba(0,0,0,.3)" }}>
+            Confirm your driveway <Icon e="chevrondown" s={15} strokeWidth={2.6} />
+          </button>
+        )}
+      </div>
 
       {/* big live instruction */}
-      <div style={{ marginTop: 12, font: `600 15px/1.45 ${FB}`, color: active ? C.ice : C.mist, minHeight: 20 }}>{instruction}</div>
+      <div ref={controlsRef} style={{ marginTop: 12, scrollMarginTop: 80, font: `600 15px/1.45 ${FB}`, color: active ? C.ice : C.mist, minHeight: 20 }}>{instruction}</div>
 
       {/* ---- controls: state machine ---- */}
       {labelIdx !== null ? (
