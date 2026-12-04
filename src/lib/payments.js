@@ -8,6 +8,12 @@ import { supabase, supabaseEnabled } from "./supabase.js";
 export const STRIPE_PK = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || "";
 export const STRIPE_ENABLED = !!STRIPE_PK;
 
+// Stripe Connect (automatic bank payouts) is DORMANT for now: drivers are paid
+// manually (Venmo/Cash App/PayPal/Apple Pay) and tracked in the owner Payouts
+// tab. The Connect code stays in place; flip this to "1" in Vercel
+// (VITE_CONNECT_PAYOUTS) when you're ready to turn automatic payouts back on.
+export const CONNECT_ENABLED = import.meta.env.VITE_CONNECT_PAYOUTS === "1";
+
 let _stripe = null;
 export function getStripe() {
   if (!STRIPE_ENABLED) return null;

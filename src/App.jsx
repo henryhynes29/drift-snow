@@ -14,7 +14,7 @@ import { useAuth } from "./lib/auth.jsx";
 import { supabaseEnabled } from "./lib/supabase.js";
 import { recordLegalAcceptance, loadProperties, replaceProperties, rateJob, pushDriverLocation, driverHeartbeat, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
-import { STRIPE_ENABLED, STRIPE_PK, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
+import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
   schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, deleteMyAccount } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate } from "./lib/levels.js";
 import { uploadJobPhoto, uploadDriverDoc, myDriverDocs, signedUrl, uploadIssuePhoto } from "./lib/photos.js";
@@ -6643,7 +6643,9 @@ function PayoutsCard() {
     .then((r) => { setSt(r); setErr(null);
       if (r.paidNow > 0) dispatch({ type: "TOAST", msg: `$${r.paidNow} in earnings sent to your Stripe balance` }); })
     .catch((e) => setErr(e.message));
-  useEffect(() => { refresh(); }, []);
+  // Stripe Connect is dormant: don't hit the Connect endpoints at all.
+  useEffect(() => { if (CONNECT_ENABLED) refresh(); }, []);
+  if (!CONNECT_ENABLED) return null;
   const openDashboard = async () => {
     try { const { url } = await connectDashboard(); window.open(url, "_blank", "noopener"); }
     catch (e) { dispatch({ type: "TOAST", msg: e.message }); }
