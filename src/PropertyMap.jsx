@@ -267,11 +267,27 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   useEffect(() => {
     if (pending && controlsRef.current) {
       const t = setTimeout(() => {
-        try { controlsRef.current.scrollIntoView({ behavior: "smooth", block: "center" }); } catch { /* ignore */ }
+        // scroll just enough to reveal the buttons — not past them
+        try { controlsRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch { /* ignore */ }
       }, 450); // let the map flyTo settle first
       return () => clearTimeout(t);
     }
   }, [pending]);
+
+  // Whenever a starting/closed outline exists, keep it framed in the map so it
+  // never slides out of view (which left people thinking they lost their drive).
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m || !ready || !pending?.coords?.length) return;
+    const t = setTimeout(() => {
+      try {
+        const b = new mapboxgl.LngLatBounds();
+        pending.coords.forEach((c) => b.extend(c));
+        m.fitBounds(b, { padding: 70, maxZoom: 20, duration: 500 });
+      } catch { /* ignore */ }
+    }, 520); // after the geocoder's flyTo
+    return () => clearTimeout(t);
+  }, [pending, ready]);
 
   useEffect(() => { modeRef.current = mode; }, [mode]);
   useEffect(() => { hazKindRef.current = hazKind; }, [hazKind]);
@@ -349,7 +365,11 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       map.addLayer({ id: "zone-fill", type: "fill", source: "work", filter: ["==", ["get", "kind"], "zone"],
         paint: { "fill-color": ["case", ["==", ["get", "mode"], "push"], C.push, C.plow], "fill-opacity": 0.32 } });
       map.addLayer({ id: "pending-fill", type: "fill", source: "work", filter: ["==", ["get", "kind"], "pending"],
-        paint: { "fill-color": C.amber, "fill-opacity": 0.38 } });
+        paint: { "fill-color": C.amber, "fill-opacity": 0.42 } });
+      // soft glow halo under the outline so the property area is unmistakable
+      map.addLayer({ id: "pending-glow", type: "line", source: "work", filter: ["==", ["get", "kind"], "pending"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": C.amber, "line-width": 11, "line-opacity": 0.35, "line-blur": 6 } });
       map.addLayer({ id: "zone-line", type: "line", source: "work", filter: ["in", ["get", "kind"], ["literal", ["zone", "pending"]]],
         layout: { "line-cap": "round", "line-join": "round" },
         paint: { "line-color": ["case", ["==", ["get", "kind"], "pending"], C.amber, ["case", ["==", ["get", "mode"], "push"], C.push, C.plow]], "line-width": 3 } });
