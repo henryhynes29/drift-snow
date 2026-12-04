@@ -60,7 +60,7 @@ begin
   new.status       := 'requested';
   new.driver_id    := null;
   new.accepted_at  := null;
-  new.expires_at   := now() + interval '5 minutes';
+  new.expires_at   := now() + interval '45 minutes';
   return new;
 end $$;
 

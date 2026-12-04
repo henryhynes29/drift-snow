@@ -6053,8 +6053,6 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
   const onSite = q.mins || order.size?.mins;  // measured from their outline when we have it
   const jobAt = prop?.center?.lat != null ? prop.center : (prop?.lat != null ? { lat: prop.lat, lng: prop.lng } : null);
   const drive = driveEstimate(here, jobAt);
-  // hourly counts the real drive there when we know it (otherwise a typical 12 min)
-  const dHourly = drive ? Math.round((dPay / ((onSite || 25) + drive.mins)) * 60) : driverHourlyFor(dPay, onSite);
   const jt = JOB_TYPES[order.jobType || "driveway"];
   const toolMatch = !state.driver.tools?.length || state.driver.tools.includes(order.tool || jt.tool);
   const hazards = (prop?.hazards || []).map(h => MODIFIERS.hazards[h]?.label).filter(Boolean);
@@ -6072,8 +6070,10 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
     return () => stopRing();
   }, []);
 
-  // 15s auto-pass countdown (jobs are time-sensitive in a storm)
-  const [secs, setSecs] = useState(15);
+  // 25s auto-pass countdown (jobs are time-sensitive in a storm); after it
+  // lapses for everyone the job drops into Open Jobs for any driver to claim.
+  const OFFER_SECS = 25;
+  const [secs, setSecs] = useState(OFFER_SECS);
   useEffect(() => {
     if (browse) return;
     if (secs <= 0) { decline(true); return; }
@@ -6105,16 +6105,17 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
             <svg width="44" height="44" style={{ transform: "rotate(-90deg)" }}>
               <circle cx="22" cy="22" r="18" fill="none" stroke={C.line} strokeWidth="3.5" />
               <circle cx="22" cy="22" r="18" fill="none" stroke={secs <= 5 ? C.danger : C.amber} strokeWidth="3.5"
-                strokeDasharray={113} strokeDashoffset={113 * (1 - secs / 15)} strokeLinecap="round" style={{ transition: "stroke-dashoffset 1s linear" }} />
+                strokeDasharray={113} strokeDashoffset={113 * (1 - secs / OFFER_SECS)} strokeLinecap="round" style={{ transition: "stroke-dashoffset 1s linear" }} />
             </svg>
             <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", font: `600 15px ${FB}`, color: secs <= 5 ? C.danger : C.ice }}>{secs}</div>
           </div>}
         </div>
 
-        {/* pay — the number that matters */}
+        {/* pay — the only number that matters: their take-home */}
         <div style={{ font: `800 71px/1 ${FD}`, textTransform: "uppercase", letterSpacing: ".005em", color: C.ice, marginTop: 14 }}>${dPay}</div>
-        <div style={{ font: `400 15px ${FB}`, color: C.mist, marginTop: 8 }}>
-          Your pay · {jt.label}{q.depthLabel && !NO_DEPTH.includes(order.jobType) ? ` · ${q.depthLabel} snow` : ""} · ~${dHourly}/hr{drive ? " incl. drive" : ""}</div>
+        <div style={{ font: `600 16px ${FB}`, color: C.ice, marginTop: 8 }}>You take home</div>
+        <div style={{ font: `400 14px ${FB}`, color: C.mist, marginTop: 3 }}>
+          {jt.label}{q.depthLabel && !NO_DEPTH.includes(order.jobType) ? ` · ${q.depthLabel} snow` : ""}</div>
 
         {/* distance · area · time — everything needed to decide, before accepting */}
         {(() => {
@@ -6145,11 +6146,7 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
             </div>
           );
         })()}
-        {q.offer != null && (
-          <div style={{ font: `400 14px ${FB}`, color: C.mist, marginTop: 10 }}>
-            Customer offered ${q.offer} · you get 80% + the ${q.calloutFee || CALLOUT_FEE} call-out</div>
-        )}
-        <div style={{ display: "flex", alignItems: "center", gap: 6, font: `500 15px ${FB}`, color: C.ice, marginTop: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, font: `500 15px ${FB}`, color: C.ice, marginTop: 16 }}>
           <span style={{ color: C.mist, display: "flex" }}><Icon e="pin" s={16} /></span>{prop?.addr || "Nearby"}</div>
 
         {/* where + what */}
@@ -6162,8 +6159,14 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
             <StormMap pin="Job" height={2.2} />
           )}
         </div>
-        <div style={{ font: `400 13px ${FB}`, color: C.mist, marginTop: 8 }}>
-          Follow the customer's outline — {plowN || 1} plow area{(plowN || 1) !== 1 ? "s" : ""}{pushN ? `, ${pushN} snow pile spot${pushN !== 1 ? "s" : ""}` : ""}.</div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
+          <div style={{ font: `400 13px ${FB}`, color: C.mist, flex: 1 }}>
+            Follow the customer's outline — {plowN || 1} plow area{(plowN || 1) !== 1 ? "s" : ""}{pushN ? `, ${pushN} snow pile spot${pushN !== 1 ? "s" : ""}` : ""}.</div>
+          <button onClick={() => { const ok = openDirections(jobAt ? { ...jobAt, addr: prop?.addr } : { addr: prop?.addr }); if (!ok) dispatch({ type: "TOAST", msg: "No address on this job yet" }); }}
+            style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 13px", borderRadius: 12,
+              background: C.slate, border: `1px solid ${C.line}`, color: C.ice, font: `600 13px ${FB}`, cursor: "pointer" }}>
+            <Icon e="send" s={15} color={C.plow} /> Open in Maps</button>
+        </div>
 
         {/* heads up — hazards before you accept */}
         {headsUp.length > 0 && (

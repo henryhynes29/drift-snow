@@ -71,7 +71,7 @@ begin
   new.status       := 'requested';
   new.driver_id    := null;
   new.accepted_at  := null;
-  new.expires_at   := now() + interval '5 minutes';
+  new.expires_at   := now() + interval '45 minutes';
   new.payment_status        := case when public.payments_required() then 'pending' else 'not_required' end;
   new.payment_intent_id     := null;
   new.payment_method_id     := null;
