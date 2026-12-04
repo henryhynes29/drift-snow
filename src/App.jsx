@@ -713,6 +713,62 @@ function Power({ n }) {
 }
 // Plow-truck glyph for the offer tiers. Same truck in three finishes — the tier
 // changes pickup speed, not the vehicle (so we never imply "bigger truck for more").
+// Friendly, reopenable "How DRIFT works" helper for the home screen.
+// Open by default for new customers; once dismissed it collapses to a quiet
+// "How does this work?" link anyone can tap to bring it back. Plain language,
+// big touch targets — aimed at first-timers and older homeowners.
+function HowItWorksHelper() {
+  const [open, setOpen] = React.useState(() => {
+    try { return localStorage.getItem("drift.howto.dismissed") !== "1"; } catch { return true; }
+  });
+  const dismiss = () => {
+    setOpen(false);
+    try { localStorage.setItem("drift.howto.dismissed", "1"); } catch { /* ignore */ }
+  };
+  const STEPS = [
+    ["pin", "Set up your driveway", "We draw the outline on a map for you. You just check it and tap Continue."],
+    ["snowflake", "Tap one button when it snows", "Pick your price (we suggest a fair one) and send it. A local plow operator nearby accepts."],
+    ["camera", "They clear it — you pay after", "Watch them come on the map. You're only charged once it's done, with before & after photos."],
+  ];
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} style={{ display: "flex", alignItems: "center", gap: 7, margin: "0 0 14px",
+        background: "none", border: "none", cursor: "pointer", color: C.amber, font: `600 14px ${FB}`, padding: "2px 0" }}>
+        <Icon e="lifebuoy" s={16} /> How does this work?
+      </button>
+    );
+  }
+  return (
+    <div style={{ marginBottom: 16, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 18, padding: "16px 16px 14px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+        <div style={{ font: `800 17px ${FB}`, color: C.ice }}>How DRIFT works</div>
+        <button onClick={dismiss} aria-label="Hide" style={{ background: "none", border: "none", cursor: "pointer", color: C.mist, font: `600 13px ${FB}`, padding: 4 }}>Got it ✕</button>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {STEPS.map(([ic, title, body], i) => (
+          <div key={title} style={{ display: "flex", gap: 13, alignItems: "flex-start" }}>
+            <span style={{ position: "relative", width: 40, height: 40, borderRadius: 12, flexShrink: 0, background: i === 1 ? C.amber : C.plow,
+              color: "#F4F1EA", display: "grid", placeItems: "center" }}>
+              <Icon e={ic} s={19} />
+              <span style={{ position: "absolute", top: -5, right: -5, width: 18, height: 18, borderRadius: "50%", background: C.ice, color: C.night,
+                font: `800 10px ${FD}`, display: "grid", placeItems: "center" }}>{i + 1}</span>
+            </span>
+            <div style={{ flex: 1 }}>
+              <div style={{ font: `700 15.5px ${FB}`, color: C.ice }}>{title}</div>
+              <div style={{ font: `400 14px/1.45 ${FB}`, color: C.mist, marginTop: 2 }}>{body}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <a href="tel:+12188009932" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 14,
+        textDecoration: "none", background: C.night2, border: `1px solid ${C.line}`, borderRadius: 12,
+        padding: "12px 14px", color: C.ice, font: `600 14px ${FB}` }}>
+        <Icon e="phone" s={16} color={C.amber} /> Prefer to talk? Call (218) 800-9932
+      </a>
+    </div>
+  );
+}
+
 // DRIFT brand mark: a bold "D" whose cleared counter is a plow path,
 // with an amber plow swipe cutting through it. Pine tile + cream D.
 function DriftMark({ s = 34, radius }) {
@@ -1654,8 +1710,8 @@ function Onboarding() {
 
           <h1 style={{ ...H(40), margin: "0 0 10px", textAlign: "center" }}>
             Never shovel <span style={{ color: C.amber }}>again</span></h1>
-          <p style={{ ...sub, maxWidth: 300, margin: "0 auto 18px", textAlign: "center", fontSize: 15 }}>
-            Map your property once. Tap once each storm. A local plow operator clears it exactly how you drew it.
+          <p style={{ ...sub, maxWidth: 320, margin: "0 auto 18px", textAlign: "center", fontSize: 16 }}>
+            Set up your driveway once. Then, whenever it snows, tap one button and a local plow operator comes and clears it. You only pay when it's done.
           </p>
 
           {/* what you get (no made-up reviews or customer counts) */}
@@ -1678,9 +1734,9 @@ function Onboarding() {
 
       {step === 1 && (
         <Fade k="map">
-          <Eyebrow>Step 1 · Map your property</Eyebrow>
+          <Eyebrow>Step 1 of 3 · Your driveway</Eyebrow>
           <h2 style={h2}>Where should we plow?</h2>
-          <p style={sub}>Search your address and we'll place a starting outline on the satellite view. Confirm it or redraw it — we measure it and price it for you.</p>
+          <p style={sub}>Type in your address. We'll draw the outline on the map for you — if it looks right, just tap <strong style={{ color: C.ice }}>Continue</strong>. You don't have to draw anything yourself.</p>
           <div style={{ height: 14 }} />
           <MapPropertyDesigner existing={prop} saveLabel="Continue" autoStart
             onQuote={(sqft) => quoteJob({ jobType: "driveway", sqft }).suggested}
@@ -1690,9 +1746,9 @@ function Onboarding() {
 
       {step === 2 && (
         <Fade k="c">
-          <Eyebrow>Step 2 · Contact</Eyebrow>
-          <h2 style={h2}>Who's it for?</h2>
-          <p style={sub}>So your driver can reach you and you get updates.</p>
+          <Eyebrow>Step 2 of 3 · Your details</Eyebrow>
+          <h2 style={h2}>How can we reach you?</h2>
+          <p style={sub}>Your driver uses this to reach you, and we'll text you updates when someone's on the way.</p>
           <div style={{ display: "grid", gap: 12, margin: "16px 0" }}>
             <Field label="Full name" icon="user" value={profile.name} autoFocus
               onChange={(v) => setProfile(p => ({ ...p, name: v }))} validate={validators.name}
@@ -1712,9 +1768,9 @@ function Onboarding() {
 
       {step === 3 && (
         <Fade k="p">
-          <Eyebrow>Step 3 · How DRIFT works</Eyebrow>
+          <Eyebrow>Step 3 of 3 · Almost done</Eyebrow>
           <h2 style={h2}>One last thing</h2>
-          <p style={sub}>Please read before you finish. You'll add a card the first time you book — Stripe keeps it safe, and you're only charged after the job is done.</p>
+          <p style={sub}>Please read this before you finish. <strong style={{ color: C.ice }}>You are not charged anything today.</strong> You'll add a card the first time you book a plow — it's kept safe by Stripe, and you're only charged after the job is finished.</p>
           {/* clickwrap: required before the account is created */}
           <div style={{ marginTop: 16 }}>
             <CustomerConsent agreeLabel="Agree and finish setup"
@@ -2148,6 +2204,9 @@ function RiderHome({ go }) {
         </div>
       )}
       {!supabaseEnabled && !hazardNotice && !setupShown && SNOW_DEPTH_IN >= 2 && prop && <OrdinanceCountdown price={quickQuote("sidewalk").riderTotal} onBook={guard(bookSidewalk, "sidewalk")} />}
+
+      {/* plain-language explainer for first-timers / older homeowners (reopenable) */}
+      <HowItWorksHelper />
 
       {/* ---- THE primary action: your saved place + one button (Uber "Home" / DoorDash reorder) ---- */}
       {prop ? (
