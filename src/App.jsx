@@ -163,6 +163,10 @@ function withOffer(q, offer) {
 // carries promo + source so the server can honor it once the column exists.
 const PROMOS = {
   FOX21: { pct: 0.15, label: "FOX21 · 15% off your first plow", source: "fox21", firstOnly: true },
+  // Earned by turning notifications on (which requires installing to the Home
+  // Screen on iPhone). The server verifies a real push subscription before
+  // honoring it, so it can't be faked. One promo per customer.
+  NOTIFY: { pct: 0.10, label: "10% off your first plow", source: "notify", firstOnly: true, needsPush: true },
 };
 const normPromo = (c) => (c || "").trim().toUpperCase();
 const promoDef = (c) => PROMOS[normPromo(c)] || null;
@@ -2208,6 +2212,10 @@ function RiderHome({ go }) {
       {/* plain-language explainer for first-timers / older homeowners (reopenable) */}
       <HowItWorksHelper />
 
+      {/* 10%-off-first-plow offer for turning on notifications (+ Home Screen install).
+          Shown pre-booking so the discount can apply to their first plow. */}
+      <JobAlertsPrompt jobKey="home-offer" ready={false} />
+
       {/* ---- THE primary action: your saved place + one button (Uber "Home" / DoorDash reorder) ---- */}
       {prop ? (
         <div style={{ marginTop: 4, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 24, overflow: "hidden", boxShadow: E.mid }}>
@@ -3332,6 +3340,9 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
   useEffect(() => onInstallChange(() => bump((x) => x + 1)), []);
   useEffect(() => { pushEnabled().then(setPushOn).catch(() => setPushOn(false)); }, []);
   const installed = isStandalone(), ios = isIOS();
+  // Only dangle the 10% if it's actually available to this customer (no promo
+  // already used or waiting) and they're a customer, not a driver.
+  const offerDiscount = state.role !== "driver" && !promoUsed() && !storedPromo();
   const needsInstallFirst = ios && !installed;             // iPhone: notifications only work from the Home Screen app
   const canPush = pushSupported() && !needsInstallFirst;
   const unavailable = !pushSupported() && !needsInstallFirst;
@@ -3350,7 +3361,13 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
     setBusy(true); setErr("");
     try {
       await enablePush(state.userId); setPushOn(true);
-      dispatch({ type: "TOAST", msg: "Notifications on — we'll tell you when your plow is coming" });
+      // Reward turning alerts on: unlock the 10%-off-first-plow promo (unless
+      // they've already got/used one). The server re-verifies the subscription.
+      const earned = !promoUsed() && !storedPromo();
+      if (earned) rememberPromo("NOTIFY");
+      dispatch({ type: "TOAST", msg: earned
+        ? "Notifications on — and you've unlocked 10% off your first plow 🎉"
+        : "Notifications on — we'll tell you when your plow is coming" });
       if (installed || !canPromptInstall()) setOpen(false);   // Android with install offer: show step 2
     } catch (e) { setErr(e.message); }
     setBusy(false);
@@ -3369,12 +3386,13 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
           background: C.amber + "12", border: `1px solid ${C.amber}55` }}>
           <span style={{ color: C.amber, display: "flex", flexShrink: 0 }}><Icon e="bell" s={18} /></span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ font: `600 14px ${FB}`, color: C.ice }}>{needsInstallFirst ? "Get alerts for this plow" : "Notifications are off"}</div>
+            <div style={{ font: `600 14px ${FB}`, color: C.ice }}>{offerDiscount ? "Get 10% off your first plow" : needsInstallFirst ? "Get alerts for this plow" : "Notifications are off"}</div>
             <div style={{ font: `400 12.5px/1.35 ${FB}`, color: C.mist, marginTop: 1 }}>
-              {needsInstallFirst ? "Add DRIFT to your Home Screen to hear when it's on the way." : "You won't hear when your driver is on the way or done."}</div>
+              {offerDiscount ? "Turn on notifications to unlock it — plus hear when your plow's on the way."
+                : needsInstallFirst ? "Add DRIFT to your Home Screen to hear when it's on the way." : "You won't hear when your driver is on the way or done."}</div>
           </div>
           <button onClick={() => setOpen(true)} style={{ ...miniBtn, minHeight: 38, padding: "0 13px", fontSize: 13, flexShrink: 0,
-            background: C.amber, color: C.onAmber, border: "none" }}>Turn on</button>
+            background: C.amber, color: C.onAmber, border: "none" }}>{offerDiscount ? "Get 10%" : "Turn on"}</button>
           <button onClick={() => setHidden(true)} aria-label="Dismiss" style={{ background: "none", border: "none", color: C.mistDim, cursor: "pointer",
             padding: 4, display: "grid", placeItems: "center" }}><Icon e="close" s={15} /></button>
         </div>
@@ -3390,6 +3408,13 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
             </div>
           </> : <>
             <h3 style={{ ...H(24), margin: "0 0 4px" }}>{scheduled ? "Get a heads-up on plow day" : "Know when your plow shows up"}</h3>
+            {offerDiscount && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 0 10px", padding: "10px 12px", borderRadius: 12,
+                background: C.push + "14", border: `1px solid ${C.push}55` }}>
+                <span style={{ color: C.push, display: "flex", flexShrink: 0 }}><Icon e="gift" s={17} /></span>
+                <span style={{ font: `600 14px/1.35 ${FB}`, color: C.ice }}>Turn them on and get <strong>10% off your first plow</strong>.</span>
+              </div>
+            )}
             <p style={{ ...sub, margin: "0 0 6px" }}>Turn on notifications and we'll let you know when:</p>
             {row("check", scheduled ? "A driver claims your plow" : "A driver takes your job")}
             {row("truck", "They're on the way, and when they get there")}
