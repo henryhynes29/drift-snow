@@ -535,22 +535,61 @@ function DemoPrice() {
     </div>
   );
 }
+// A top-down driveway, snow-covered or freshly plowed — used in the before/after
+// proof cards so they read like real aerial photos.
+function DrivewayShot({ cleared }) {
+  return (
+    <svg viewBox="0 0 90 60" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+      {/* snowy lawn */}
+      <rect width="90" height="60" fill={cleared ? "#dce4ea" : "#eef3f7"} />
+      {[10, 26, 42, 58, 74].map((x) => <rect key={x} x={x} y="0" width="8" height="60" fill="#000" opacity=".03" />)}
+      {/* roof */}
+      <rect x="30" y="8" width="30" height="18" rx="1" fill="#6d6f74" /><path d="M45 8 V26" stroke="#565a60" strokeWidth="1" />
+      {/* snow on roof */}
+      {!cleared && <rect x="30" y="8" width="30" height="7" fill="#f4f8fb" opacity=".8" />}
+      {/* driveway strip */}
+      <path d="M34 26 H54 L52 58 H36 Z" fill={cleared ? "#8b9099" : "#e9eef3"} />
+      {cleared && <path d="M34 26 H54 L52 58 H36 Z" fill="#000" opacity=".05" />}
+      {/* snow piled to the side after plowing */}
+      {cleared && <path d="M52 30 Q60 36 56 56 L52 56 Z" fill="#f4f8fb" />}
+      <circle cx="12" cy="12" r="7" fill={cleared ? "#9fb098" : "#cdd8d0"} />
+    </svg>
+  );
+}
 function DemoTrack() {
   return (
     <div>
-      <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", aspectRatio: "1.4", border: "1px solid #262A33", background: "#11151C" }}>
+      {/* live: a plow truck clears the snowy driveway, cleared pavement revealed behind it */}
+      <div style={{ position: "relative", borderRadius: 12, overflow: "hidden", aspectRatio: "1.7", border: "1px solid #262A33" }}>
         <svg viewBox="0 0 130 90" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
-          {[18, 40, 62, 84, 106].map((x) => <path key={`v${x}`} d={`M${x} 0 V90`} stroke="#1D232D" strokeWidth="1" />)}
-          {[15, 38, 61, 84].map((y) => <path key={`h${y}`} d={`M0 ${y} H130`} stroke="#1D232D" strokeWidth="1" />)}
-          <path d="M12 74 Q 50 60 66 40 T 112 20" fill="none" stroke={P.steel} strokeWidth="2.4" strokeDasharray="4 4" opacity=".85" />
-          <circle cx="112" cy="20" r="5" fill={P.amber} />
-          <g style={{ animation: "lp-truck 4s ease-in-out infinite" }}><g transform="translate(4,64)"><EmojiIcon e="pickup" s={18} color={P.ice} /></g></g>
+          {/* snowy property from above */}
+          <rect width="130" height="90" fill="#e7eef4" />
+          {[12, 30, 48, 66, 84, 102, 120].map((x) => <rect key={x} x={x} y="0" width="9" height="90" fill="#000" opacity=".03" />)}
+          <circle cx="18" cy="16" r="10" fill="#cdd8d0" /><circle cx="112" cy="74" r="12" fill="#cdd8d0" />
+          <rect x="0" y="80" width="130" height="10" fill="#9aa0a8" />
+          {/* roof */}
+          <rect x="44" y="14" width="42" height="26" rx="1.5" fill="#6d6f74" /><path d="M65 14 V40" stroke="#565a60" strokeWidth="1.2" />
+          <rect x="44" y="14" width="42" height="9" fill="#f4f8fb" opacity=".75" />
+          {/* driveway: snow on top, cleared pavement revealed behind the plow */}
+          <path d="M50 40 H74 L72 80 H52 Z" fill="#e9eef3" />
+          {/* cleared pavement grows downward as the plow passes */}
+          <g style={{ animation: "lp-clear 4s ease-in-out infinite" }}>
+            <path d="M50 40 H74 L72 80 H52 Z" fill="#8b9099" />
+            <path d="M50 40 H74 L72 80 H52 Z" fill="#000" opacity=".05" />
+          </g>
+          {/* snow spray + plow truck driving down the driveway */}
+          <g style={{ animation: "lp-plowdown 4s ease-in-out infinite" }}>
+            <ellipse cx="62" cy="48" rx="13" ry="5" fill="#fff" opacity=".85" />
+            <rect x="55" y="44" width="16" height="10" rx="2" fill="#2f3a4a" />
+            <rect x="53" y="52" width="20" height="3.5" rx="1.5" fill={P.amber} />
+            <circle cx="59" cy="54" r="2" fill="#0A0D13" /><circle cx="68" cy="54" r="2" fill="#0A0D13" />
+          </g>
         </svg>
         <div style={{ position: "absolute", top: 8, right: 8, display: "flex", alignItems: "center", gap: 5, background: "rgba(10,12,16,.85)", borderRadius: 8, padding: "5px 9px" }}>
-          <span style={{ width: 6, height: 6, borderRadius: "50%", background: P.good }} /><Mono style={{ color: P.ice, fontSize: 9 }}>On the way</Mono>
+          <span style={{ width: 6, height: 6, borderRadius: "50%", background: P.good }} /><Mono style={{ color: "#EEF3F8", fontSize: 9 }}>Plowing now</Mono>
         </div>
       </div>
-      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 14, position: "relative" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 11, position: "relative" }}>
         <div style={{ position: "absolute", top: 9, left: 10, right: 10, height: 2, background: "#262A33" }} />
         <div style={{ position: "absolute", top: 9, left: 10, width: "55%", height: 2, background: P.amber }} />
         {["Sent", "Accepted", "En route", "Done"].map((s, k) => (
@@ -562,19 +601,21 @@ function DemoTrack() {
           </div>
         ))}
       </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 16, padding: "10px 11px", borderRadius: 12, background: "#14181F", border: "1px solid #20252E" }}>
-        <span style={{ width: 30, height: 30, borderRadius: "50%", background: L.panel2, border: `1px solid ${P.amber}55`, display: "grid", placeItems: "center", color: P.amber }}>
-          <EmojiIcon e="pickup" s={15} /></span>
-        <div style={{ flex: 1 }}><div style={{ font: `600 11px ${BODY}`, color: P.ice }}>Your driver is on the way</div>
-          <div style={{ font: `400 9.5px ${BODY}`, color: P.mist, marginTop: 2 }}>Pickup with a plow · local operator</div></div>
-        <span style={{ font: `600 9.5px ${BODY}`, color: P.ice, padding: "6px 9px", borderRadius: 99, border: "1px solid #2A303A" }}>Message</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 11, padding: "8px 10px", borderRadius: 12, background: "#14181F", border: "1px solid #20252E" }}>
+        <span style={{ width: 26, height: 26, borderRadius: "50%", background: "#1C222B", border: `1px solid ${P.amber}55`, display: "grid", placeItems: "center", color: P.amber }}>
+          <EmojiIcon e="pickup" s={14} /></span>
+        <div style={{ flex: 1, minWidth: 0 }}><div style={{ font: `600 10.5px ${BODY}`, color: "#EEF3F8" }}>Marcus is on the way</div>
+          <div style={{ font: `400 9px ${BODY}`, color: P.mist, marginTop: 1 }}>★ 4.9 · plow truck · 8 min</div></div>
+        <span style={{ font: `600 9px ${BODY}`, color: "#EEF3F8", padding: "5px 9px", borderRadius: 99, border: "1px solid #2A303A" }}>Message</span>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 8 }}>
-        {[["Before", "#3A4250"], ["After", "#26303C"]].map(([t, c]) => (
-          <div key={t} style={{ position: "relative", aspectRatio: "1.5", borderRadius: 9, overflow: "hidden", border: "1px solid #20252E",
-            background: t === "Before" ? "linear-gradient(160deg,#E9EEF4,#C3CDD8)" : "linear-gradient(160deg,#4B5563,#2E3742)" }}>
-            {t === "After" && <div style={{ position: "absolute", left: "30%", right: "30%", top: 0, bottom: 0, background: "#1C222B" }} />}
-            <span style={{ position: "absolute", left: 6, bottom: 5, font: `600 8.5px ${BODY}`, color: t === "Before" ? "#1A1F27" : "#fff" }}>{t}</span>
+      {/* proof photos — real-looking aerials, snowy vs cleared */}
+      <div style={{ font: `600 9.5px ${BODY}`, color: P.mist, margin: "10px 0 5px" }}>Before &amp; after · on your receipt</div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+        {[["Before", false], ["After", true]].map(([t, cleared]) => (
+          <div key={t} style={{ position: "relative", aspectRatio: "1.7", borderRadius: 9, overflow: "hidden", border: "1px solid #20252E" }}>
+            <DrivewayShot cleared={cleared} />
+            <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 22, background: "linear-gradient(transparent, rgba(0,0,0,.55))" }} />
+            <span style={{ position: "absolute", left: 6, bottom: 4, font: `700 8.5px ${BODY}`, color: "#fff", zIndex: 1 }}>{t}</span>
           </div>
         ))}
       </div>
@@ -854,6 +895,10 @@ export default function Landing({ onStart, onLegal }) {
         @keyframes lp-fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
         @keyframes lp-draw{to{stroke-dashoffset:0}}
         @keyframes lp-truck{0%{transform:translate(0,0)}100%{transform:translate(92px,-52px)}}
+        /* plow drives down the driveway (y 44 → 80), pauses, resets */
+        @keyframes lp-plowdown{0%{transform:translateY(-4px)}70%{transform:translateY(34px)}100%{transform:translateY(34px)}}
+        /* cleared pavement reveals top-to-bottom as the plow passes, then holds */
+        @keyframes lp-clear{0%{clip-path:inset(0 0 100% 0)}70%{clip-path:inset(0 0 0 0)}100%{clip-path:inset(0 0 0 0)}}
         @keyframes lp-rise{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
         @keyframes lp-reveal{0%{clip-path:inset(-10% 100% -10% -2%)}78%{clip-path:inset(-10% -2% -10% -2%)}100%{clip-path:inset(-10% -2% -10% -2%)}}
         @keyframes lp-drive{0%{left:-.95em;opacity:1}78%{left:calc(100% - .83em);opacity:1}100%{left:calc(100% + .5em);opacity:0}}
