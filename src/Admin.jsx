@@ -660,6 +660,13 @@ function DriverPanel({ id, onClose }) {
     setBusy(true); try { await api("review-document", { id: docId, status, note }); await load(); } finally { setBusy(false); }
   };
   const suspend = async (v) => { setBusy(true); try { await api("suspend", { id, suspended: v }); await load(); } finally { setBusy(false); } };
+  const del = async () => {
+    const name = d?.profile?.name || d?.profile?.email || "this driver";
+    if (!window.confirm(`Delete ${name}? This removes their driver login and access for good. Their past jobs stay on the books. This can't be undone.`)) return;
+    setBusy(true);
+    try { await api("deleteDriver", { id }); onClose(); }
+    catch (e) { alert(`Couldn't delete: ${e.message}`); setBusy(false); }
+  };
   const p = d?.profile;
   return (
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: C.scrim, zIndex: 50, display: "flex", justifyContent: "flex-end" }}>
@@ -675,11 +682,16 @@ function DriverPanel({ id, onClose }) {
             <div><b>Joined:</b> {day(p.created_at)} · <b>Rating:</b> {p.rating ? `${Number(p.rating).toFixed(1)} (${p.ratings_count || 0})` : "no ratings yet"} · <b>Jobs done:</b> {p.jobs_count || 0}</div>
             <div><b>Late cancels:</b> {p.late_cancels || 0}{(p.late_cancels || 0) >= 3 ? " — consider suspending" : ""} <span style={{ color: C.mistDim }}>(scheduled jobs dropped within 3 hrs, or missed check-in)</span></div>
             <div><b>Payouts (Stripe):</b> {!p.stripe_account_id ? "not started" : d.stripeStatus?.ready ? "ready" : `in progress${d.stripeStatus?.due?.length ? ` — needs ${d.stripeStatus.due.join(", ")}` : ""}`}</div>
-            <div style={{ marginTop: 8 }}>
+            <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               {p.suspended
                 ? <button disabled={busy} onClick={() => suspend(false)} style={btn("good")}>Restore driver</button>
                 : <button disabled={busy} onClick={() => suspend(true)} style={btn("danger")}>Suspend driver</button>}
-              <span style={{ font: `400 12px ${FB}`, color: C.mistDim, marginLeft: 10 }}>Suspended drivers can't see or accept jobs.</span>
+              <span style={{ font: `400 12px ${FB}`, color: C.mistDim }}>Suspended drivers can't see or accept jobs.</span>
+            </div>
+            <div style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${C.line}`, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <button disabled={busy} onClick={del} style={{ ...btn("danger"), background: "transparent", border: `1px solid ${C.danger}`, color: C.danger }}>
+                {busy ? "Deleting…" : "Delete driver"}</button>
+              <span style={{ font: `400 12px ${FB}`, color: C.mistDim }}>Removes their login for good. Past jobs stay on the books. Can't be undone.</span>
             </div>
           </div>
 

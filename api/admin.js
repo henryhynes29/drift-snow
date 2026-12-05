@@ -306,6 +306,28 @@ const ACTIONS = {
     return { ok: true };
   },
 
+  // Remove a driver's access entirely: delete their login (auth user), which
+  // cascades their profile and driver-specific rows. Their jobs are kept for the
+  // books — jobs.driver_id is ON DELETE SET NULL, so history just unlinks.
+  async deleteDriver({ id }) {
+    if (!id) throw new HttpError(400, "Missing driver id");
+    // never let an owner delete themselves by accident
+    if (OWNERS.length) {
+      const { data: prof } = await admin.from("profiles").select("email").eq("id", id).maybeSingle();
+      if (prof && OWNERS.includes((prof.email || "").toLowerCase())) throw new HttpError(400, "Can't delete an owner account");
+    }
+    // take them offline first so no job gets routed mid-delete
+    await admin.from("profiles").update({ is_online: false, suspended: true }).eq("id", id);
+    // delete the auth user → cascades the profile row (profiles.id references auth.users on delete cascade)
+    const { error: authErr } = await admin.auth.admin.deleteUser(id);
+    if (authErr) {
+      // fall back to deleting just the profile row if the auth user is already gone
+      const { error: profErr } = await admin.from("profiles").delete().eq("id", id);
+      if (profErr) throw new HttpError(500, authErr.message);
+    }
+    return { ok: true };
+  },
+
   // ---------- manual payouts (Venmo / Cash App / Apple Pay) ----------
   // Drivers who chose an app instead of bank. Stripe collected their earnings;
   // the owner sends them out by hand each week and marks them paid here.
