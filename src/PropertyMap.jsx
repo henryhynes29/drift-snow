@@ -259,8 +259,33 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const [labelIdx, setLabelIdx] = useState(null); // hazard index awaiting a label
   const [address, setAddress] = useState(existing?.address || "");
   const [located, setLocated] = useState(!!existing?.center);
+  const [locating, setLocating] = useState(false);   // GPS lookup in progress
+  const [locErr, setLocErr] = useState("");
   const controlsRef = useRef(null);
   const demoTimers = useRef([]);
+  const applyLocRef = useRef(null);   // shared "center the map here + start drawing" fn
+
+  // Use my location: get GPS, reverse-geocode to an address, then drop the user
+  // into the same flow a search result does.
+  const useMyLocation = () => {
+    if (!navigator.geolocation) { setLocErr("Your device won't share location — type your address instead."); return; }
+    setLocating(true); setLocErr("");
+    navigator.geolocation.getCurrentPosition(async (p) => {
+      const lng = p.coords.longitude, lat = p.coords.latitude;
+      let placeName = "";
+      try {
+        const r = await fetch(`https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?types=address&limit=1&access_token=${TOKEN}`);
+        const j = await r.json();
+        placeName = j?.features?.[0]?.place_name || "";
+      } catch { /* no address text — the map still centers correctly */ }
+      applyLocRef.current?.(lng, lat, placeName);
+      setLocating(false);
+    }, (err) => {
+      setLocating(false);
+      setLocErr(err.code === 1 ? "Location is blocked. Allow it in your browser, or type your address."
+        : "Couldn't get your location — type your address instead.");
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+  };
 
   // Teach the gesture: trace an example driveway outline near the house, hold,
   // then clear it — so the user outlines their own (the auto-rectangle was
@@ -355,23 +380,32 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
     mapRef.current = map;
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-right");
 
-    const geocoder = new MapboxGeocoder({ accessToken: TOKEN, mapboxgl, marker: false, countries: "us", types: "address", placeholder: "Type your home address…" });
-    map.addControl(geocoder, "top-left");
-    geocoder.on("result", (e) => {
-      const g = e.result.center; centerRef.current = { lng: g[0], lat: g[1] };
-      setAddress(e.result.place_name); setLocated(true);
-      map.flyTo({ center: g, zoom: 19.4, speed: 1.5 });
-
-      // Don't auto-draw a (usually-wrong) rectangle. Instead, drop the user
-      // straight into draw mode and play a quick "trace your driveway" demo so
-      // they learn the gesture and outline their own, accurately.
+    // Center the map on a found location and drop the user into drawing. Shared
+    // by the address search and the "Use my location" button.
+    const applyLocation = (lng, lat, placeName) => {
+      centerRef.current = { lng, lat };
+      if (placeName) setAddress(placeName);
+      setLocated(true);
+      try { if (placeName) geocoder._inputEl.value = placeName.replace(/, United States$/, ""); } catch { /* geocoder internals changed */ }
+      map.flyTo({ center: [lng, lat], zoom: 19.4, speed: 1.5 });
       const hasPlowZone = zonesRef.current.some((z) => z.mode === "plow");
       const userPending = pendingRef.current && !autoPlacedRef.current;
       if (!hasPlowZone && !userPending) {
         setDraft([]); setPending(null); setAutoPlaced(false);
         setMode("plow");
-        playDrawDemo(g[0], g[1]);
+        playDrawDemo(lng, lat);
       }
+    };
+    applyLocRef.current = applyLocation;
+
+    const geocoder = new MapboxGeocoder({ accessToken: TOKEN, mapboxgl, marker: false, countries: "us", types: "address", placeholder: "Type your home address…" });
+    map.addControl(geocoder, "top-left");
+    geocoder.on("result", (e) => {
+      const g = e.result.center;
+      // Don't auto-draw a (usually-wrong) rectangle. Instead, drop the user
+      // straight into draw mode and play a quick "trace your driveway" demo so
+      // they learn the gesture and outline their own, accurately.
+      applyLocation(g[0], g[1], e.result.place_name);
     });
 
     // Arrived from the homepage price check with an address: show the demo + draw mode.
@@ -550,7 +584,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   ];
   const curStep = steps.findIndex((s) => !s.done);
   const nextHint =
-    !located ? "Search your address in the box on the map to begin."
+    !located ? "Search your address in the box on the map, or tap “Use my location” to begin."
     : !hasPlow ? "Tap “Draw driveway”, then tap each corner of your driveway."
     : pushCount === 0 ? "Next: tap “Snow goes here” and mark where the plow should pile snow."
     : !(hazards.length || checked) ? "Last step: mark anything a plow could hit — or check the box if there's nothing."
@@ -586,6 +620,15 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       <div style={{ position: "relative" }}>
         <div ref={el} style={{ width: "100%", height: "min(46vh, 340px)", minHeight: 240, borderRadius: 14, overflow: "hidden",
           border: `1.5px solid ${mode !== "idle" ? C.amber : C.line}` }} />
+        {/* Use my location — until they've picked a spot, offer GPS instead of typing */}
+        {!located && (
+          <button onClick={useMyLocation} disabled={locating}
+            style={{ position: "absolute", left: "50%", bottom: 12, transform: "translateX(-50%)", zIndex: 5, cursor: locating ? "default" : "pointer",
+              display: "flex", alignItems: "center", gap: 8, padding: "11px 16px", borderRadius: 999, border: "none",
+              background: C.amber, color: C.onAmber, font: `700 13.5px ${FB}`, boxShadow: "0 4px 16px rgba(0,0,0,.3)", WebkitTapHighlightColor: "transparent" }}>
+            <Icon e="target" s={16} /> {locating ? "Finding you…" : "Use my location"}
+          </button>
+        )}
         {/* when there's something to confirm, point to the buttons below so the
             user doesn't get stuck trying to scroll past the map */}
         {pending && (
@@ -600,6 +643,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
 
       {/* big live instruction */}
       <div ref={controlsRef} style={{ marginTop: 12, scrollMarginTop: 80, font: `600 15px/1.45 ${FB}`, color: active ? C.ice : C.mist, minHeight: 20 }}>{instruction}</div>
+      {locErr && <div role="alert" style={{ marginTop: 8, font: `500 13.5px/1.45 ${FB}`, color: C.danger }}>{locErr}</div>}
 
       {/* ---- controls: state machine ---- */}
       {labelIdx !== null ? (
