@@ -265,9 +265,10 @@ const ACTIONS = {
   },
 
   // Customer: something was wrong with a finished job (within 48 hours, with a photo).
-  async "report-job"(user, { jobId, kind, note, photos }) {
-    const KINDS = { missed: "Spots were missed", piles: "Snow piled in the wrong spot", damage: "Something got damaged", not_done: "It wasn't plowed", other: "Something else" };
+  async "report-job"(user, { jobId, kind, note, photos, redo, urgent }) {
+    const KINDS = { missed: "Spots were missed", piles: "Snow piled in the wrong spot", damage: "Something got damaged", not_done: "It wasn't plowed", other: "Something else", unsafe: "Safety issue" };
     if (!KINDS[kind]) throw new HttpError(400, "Pick what went wrong");
+    const isSafety = kind === "unsafe" || !!urgent;
     const job = await getJob(jobId);
     if (job.customer_id !== user.id) throw new HttpError(403, "Not your job");
     const charged = ["captured", "refunded"].includes(job.payment_status);
@@ -279,15 +280,26 @@ const ACTIONS = {
     const { data: files } = await admin.storage.from("issue-photos").list(`${user.id}/${job.id}`, { limit: 50 });
     const names = new Set((files || []).map((f) => `${user.id}/${job.id}/${f.name}`));
     const real = paths.filter((p) => names.has(p));
-    if (!real.length) throw new HttpError(400, "Add a photo of the problem");
+    // Safety reports can be filed without a photo; everything else needs one.
+    if (!isSafety && !real.length) throw new HttpError(400, "Add a photo of the problem");
     const { data: open } = await admin.from("job_issues").select("id").eq("job_id", job.id).eq("reporter_id", user.id).eq("status", "open");
     if ((open || []).length) throw new HttpError(409, "You already reported this job. DRIFT is looking at it.");
     const text = String(note || "").trim().slice(0, 500);
     const { data: issue, error } = await admin.from("job_issues")
-      .insert({ job_id: job.id, reporter_id: user.id, kind, note: text || null, photos: real, status: "open" }).select().single();
+      .insert({ job_id: job.id, reporter_id: user.id, kind, note: text || null, photos: real,
+        status: "open", redo: !!redo, urgent: isSafety }).select().single();
     if (error) throw new HttpError(500, error.message);
+    // A filed report dings the driver's reliability automatically (NOT their star
+    // rating — that only moves on a real rating). The owner decides pay separately.
+    if (job.driver_id) {
+      try {
+        const d = await getProfile(job.driver_id);
+        await updateProfile(job.driver_id, { reports_count: (Number(d?.reports_count) || 0) + 1 });
+      } catch (e) { await logServerError("report-job: ding reliability", e, { jobId: job.id }); }
+    }
     try {
-      await pushTo(await ownerIds(), { title: `Customer reported a problem · ${KINDS[kind]}`,
+      await pushTo(await ownerIds(), {
+        title: isSafety ? `⚠️ SAFETY report · ${job.address || "a job"}` : `Customer reported a problem · ${KINDS[kind]}${redo ? " · wants a redo" : ""}`,
         body: `${job.address || "A job"}${text ? ": " + text.slice(0, 120) : ""}`, tag: `issue-${issue.id}`, url: "/?admin=1" });
     } catch { /* alerts are best effort */ }
     return { issue };

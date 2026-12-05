@@ -96,7 +96,7 @@ function SnowAlerts() {
 }
 
 // ---------- problems drivers/customers reported on jobs (hidden when there are none) ----------
-const ISSUE_LABEL = { blocked: "Something in the way", no_access: "Can't get to the property", damage: "Damage", unsafe: "Unsafe conditions", other: "Other problem",
+const ISSUE_LABEL = { blocked: "Something in the way", no_access: "Can't get to the property", damage: "Damage", unsafe: "Safety issue", other: "Other problem",
   missed: "Spots were missed", piles: "Snow piled in the wrong spot", not_done: "Customer says it wasn't plowed" };
 function Issues() {
   const [rows, setRows] = useState(null);
@@ -111,10 +111,12 @@ function Issues() {
       <h2 style={{ font: `700 20px ${FD}`, margin: "0 0 12px", color: C.amber }}>Needs a look · {rows.length}</h2>
       <div style={{ display: "grid", gap: 10 }}>
         {rows.map((r) => (
-          <div key={r.id} style={{ ...card(), borderColor: r.kind === "damage" || r.kind === "unsafe" ? C.danger + "88" : C.amber + "66", display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
+          <div key={r.id} style={{ ...card(), borderColor: r.urgent || r.kind === "damage" || r.kind === "unsafe" ? C.danger + "88" : C.amber + "66", display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 260px", minWidth: 0 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                {r.urgent && <Chip tone="bad">⚠ Urgent</Chip>}
                 <span style={{ font: `600 15px ${FB}`, color: C.ice }}>{ISSUE_LABEL[r.kind] || r.kind}</span>
+                {r.redo && <Chip tone="warn">Wants a redo</Chip>}
                 {r.released && <Chip tone="warn">Job given back</Chip>}
                 <span style={{ font: `400 13px ${FB}`, color: C.mistDim }}>{date(r.created_at)}</span>
               </div>

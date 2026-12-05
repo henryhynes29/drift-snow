@@ -16,7 +16,7 @@ import { recordLegalAcceptance, loadProperties, replaceProperties, rateJob, push
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
   schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, deleteMyAccount } from "./lib/payments.js";
-import { LEVELS, driverLevel, nextLevel, mileageRate } from "./lib/levels.js";
+import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
 import { uploadJobPhoto, uploadDriverDoc, myDriverDocs, signedUrl, uploadIssuePhoto } from "./lib/photos.js";
 import { unlockRinger, startRing, stopRing, keepAwake, isStandalone, isIOS, canPromptInstall, promptInstall,
   onInstallChange, pushSupported, enablePush, pushEnabled, localAlert } from "./lib/alerts.js";
@@ -2043,6 +2043,15 @@ function RiderHome({ go }) {
   const markHazards = () => { editPropertyOnOpen = prop.id; go("props"); };
   const hazardNotice = !!prop && !hazardsChecked(prop);
   const [setupShown, setSetupShown] = useState(false);
+  // Special instructions the driver sees ("gate code 1234", "don't block the mailbox").
+  const [instructions, setInstructions] = useState("");
+  const INSTRUCTION_CHIPS = ["Gate code: ", "Watch for pets", "Clear to the front door", "Don't block the mailbox", "Elderly — go easy on the lawn edge"];
+  const addChip = (c) => setInstructions((v) => {
+    const base = v.trim();
+    if (!base) return c;
+    if (base.includes(c.replace(/: $/, ""))) return v;   // already there
+    return base.replace(/[.\s]*$/, "") + ". " + c;
+  });
 
   // ---- One-tap "Book again": same driveway, same tier, priced for today's snow ----
   const link = useDeepLink();
@@ -2095,7 +2104,9 @@ function RiderHome({ go }) {
   const canSalt = SALT.appliesTo.includes(jobType);
 
   const buildOrder = (extra = {}) => ({
-    id: "o" + Date.now(), state: schedAt ? "scheduled" : "requested", jobType, size: prop?.size || SIZES[1], property: prop,
+    id: "o" + Date.now(), state: schedAt ? "scheduled" : "requested", jobType, size: prop?.size || SIZES[1],
+    // Carry the typed instructions on this job's property snapshot (per-booking, not saved to the property).
+    property: prop ? { ...prop, instructions: instructions.trim() || prop.instructions || null } : prop,
     quote: q, tool: q.tool, createdAt: Date.now(), driverPos: { x: state.driver.x, y: state.driver.y },
     eta: 9, timeline: [{ k: "requested", t: "now", label: schedAt ? `Scheduled · ${schedAt.label}` : "Request sent" }],
     photos: { before: [], after: [] },
@@ -2444,6 +2455,35 @@ function RiderHome({ go }) {
                       <div style={{ font: `400 12.5px/1.45 ${FB}`, color: C.mistDim, marginTop: 6 }}>
                         Based on {jt.basis === "area" ? `${sqft.toLocaleString()} sq ft` : jt.basis === "linear" ? `~${linearFt} ft of walk` : "the job"}{q.depthMult > 1 ? `, ${q.depthLabel} of snow` : ""}{modActive ? " and your property's slope and hazards" : ""}. Tips are optional and go 100% to your driver.</div>
                     </div>
+                  </div>
+                )}
+                {/* Special instructions for the driver — free text + quick chips */}
+                {!needsHazards && (
+                  <div style={{ marginTop: 14, padding: "14px", borderRadius: 16, background: C.night2, border: `1px solid ${C.line}` }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                      <span style={{ color: C.plow, display: "flex" }}><Icon e="chat" s={16} /></span>
+                      <span style={{ font: `600 14.5px ${FB}`, color: C.ice }}>Anything your driver should know?</span>
+                    </div>
+                    <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginBottom: 10 }}>
+                      {INSTRUCTION_CHIPS.map((c) => {
+                        const on = instructions.includes(c.replace(/: $/, ""));
+                        return (
+                          <button key={c} onClick={() => addChip(c)} type="button"
+                            style={{ font: `600 12.5px ${FB}`, color: on ? C.amber : C.mist, cursor: "pointer",
+                              background: on ? C.amber + "16" : C.slate, border: `1px solid ${on ? C.amber + "66" : C.line}`,
+                              borderRadius: 20, padding: "7px 12px", WebkitTapHighlightColor: "transparent" }}>
+                            {on ? "✓ " : "+ "}{c.replace(/: $/, "")}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <textarea value={instructions} onChange={(e) => setInstructions(e.target.value.slice(0, 280))}
+                      placeholder="e.g. Gate code 1234. Please don't pile snow on the walkway."
+                      rows={3} style={{ width: "100%", resize: "vertical", minHeight: 64, boxSizing: "border-box",
+                        background: C.slate, border: `1px solid ${C.line}`, borderRadius: 12, padding: "11px 13px",
+                        font: `400 14.5px/1.45 ${FB}`, color: C.ice, outline: "none" }} />
+                    <div style={{ font: `400 12px ${FB}`, color: C.mistDim, textAlign: "right", marginTop: 4 }}>
+                      {instructions.length}/280 · optional</div>
                   </div>
                 )}
                 <p style={{ font: `400 12.5px/1.5 ${FB}`, color: C.mistDim, textAlign: "center", margin: "12px 6px 0" }}>
@@ -3476,11 +3516,16 @@ function RiderScheduled({ o, d, cancelOffer, needsCard, onAuthorized }) {
 
 // ---- After a job: report a problem (within 48 hours, photo required) ----
 const REPORT_KINDS = [["missed", "Spots were missed"], ["piles", "Snow piled in the wrong spot"], ["damage", "Something got damaged"], ["not_done", "It wasn't plowed"], ["other", "Something else"]];
+// Safety reports are urgent and don't require a photo (you may not have one).
+const SAFETY_KIND = ["unsafe", "The driver or their work was unsafe"];
 const within48h = (t) => !!t && Date.now() - new Date(t).getTime() < 48 * 3600e3;
-function ReportJobSheet({ jobId, onClose }) {
+// mode: "problem" (bad job) or "safety"
+function ReportJobSheet({ jobId, onClose, mode = "problem" }) {
   const { state, dispatch } = useStore();
-  const [kind, setKind] = useState(null);
+  const safety = mode === "safety";
+  const [kind, setKind] = useState(safety ? "unsafe" : null);
   const [note, setNote] = useState("");
+  const [redo, setRedo] = useState(false);
   const [photos, setPhotos] = useState([]);   // [{ path, url }]
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -3502,25 +3547,46 @@ function ReportJobSheet({ jobId, onClose }) {
   const send = async () => {
     setBusy(true); setErr("");
     try {
-      await reportJobProblem(jobId, kind, note, photos.map((p) => p.path));
-      dispatch({ type: "TOAST", msg: "Thanks — DRIFT will look at it and get back to you" });
+      await reportJobProblem(jobId, kind, note, photos.map((p) => p.path), { redo, urgent: safety });
+      dispatch({ type: "TOAST", msg: safety ? "Reported — DRIFT is on it right away" : redo ? "Thanks — we'll see about a redo and get back to you" : "Thanks — DRIFT will look at it and get back to you" });
       onClose(true);
     } catch (e2) { setErr(e2.message); setBusy(false); }
   };
-  const ready = kind && photos.length && !uploading && !busy;
+  // Safety reports can be sent without a photo; problem reports still need one.
+  const ready = kind && (safety || photos.length) && !uploading && !busy;
   return (
     <Sheet onClose={() => onClose(false)}>
-      <h3 style={{ ...H(24), margin: "0 0 4px" }}>What went wrong?</h3>
-      <p style={{ ...sub, margin: "0 0 12px" }}>Report it within 48 hours of the job. Add a photo so we can sort it out fast.</p>
-      <div style={{ display: "grid", gap: 8 }}>
-        {REPORT_KINDS.map(([k, label]) => (
-          <button key={k} onClick={() => setKind(k)} aria-pressed={kind === k} style={{ ...miniBtn, minHeight: 48, justifyContent: "flex-start", padding: "0 14px",
-            font: `500 15px ${FB}`, background: kind === k ? C.amber + "22" : C.night2, border: `1px solid ${kind === k ? C.amber : C.line}`, color: C.ice }}>
-            {label}</button>
-        ))}
-      </div>
+      <h3 style={{ ...H(24), margin: "0 0 4px" }}>{safety ? "Report a safety issue" : "What went wrong?"}</h3>
+      <p style={{ ...sub, margin: "0 0 12px" }}>{safety
+        ? "If you or your property felt unsafe — damage, reckless driving, anything concerning — tell us and we'll act fast. A photo helps but isn't required."
+        : "Report it within 48 hours of the job. Add a photo so we can sort it out fast."}</p>
+      {safety ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderRadius: 12,
+          background: C.danger + "12", border: `1px solid ${C.danger}44`, marginBottom: 2 }}>
+          <Icon e="warning" s={18} color={C.danger} />
+          <span style={{ font: `600 14.5px ${FB}`, color: C.ice }}>Flagged urgent to DRIFT</span>
+        </div>
+      ) : (
+        <div style={{ display: "grid", gap: 8 }}>
+          {REPORT_KINDS.map(([k, label]) => (
+            <button key={k} onClick={() => setKind(k)} aria-pressed={kind === k} style={{ ...miniBtn, minHeight: 48, justifyContent: "flex-start", padding: "0 14px",
+              font: `500 15px ${FB}`, background: kind === k ? C.amber + "22" : C.night2, border: `1px solid ${kind === k ? C.amber : C.line}`, color: C.ice }}>
+              {label}</button>
+          ))}
+        </div>
+      )}
+      {!safety && (
+        <button onClick={() => setRedo((v) => !v)} aria-pressed={redo} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left",
+          marginTop: 12, minHeight: 48, padding: "0 14px", borderRadius: 12, cursor: "pointer",
+          background: redo ? C.push + "18" : C.night2, border: `1px solid ${redo ? C.push : C.line}` }}>
+          <span style={{ width: 22, height: 22, borderRadius: 6, flexShrink: 0, display: "grid", placeItems: "center",
+            background: redo ? C.push : "transparent", border: `2px solid ${redo ? C.push : C.mistDim}` }}>
+            {redo && <Icon e="check" s={14} color={C.onPush} strokeWidth={2.8} />}</span>
+          <span style={{ font: `600 15px ${FB}`, color: C.ice }}>Ask for a free redo</span>
+        </button>
+      )}
       <textarea value={note} onChange={(e) => setNote(e.target.value.slice(0, 500))} rows={3}
-        placeholder="Tell us more (optional)" style={{ ...inp, resize: "none", margin: "12px 0 0", font: `400 15px/1.4 ${FB}` }} />
+        placeholder={safety ? "What happened?" : "Tell us more (optional)"} style={{ ...inp, resize: "none", margin: "12px 0 0", font: `400 15px/1.4 ${FB}` }} />
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
         {photos.map((p) => <img key={p.path} src={p.url} alt="" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 10, border: `1px solid ${C.line}` }} />)}
         {photos.length < 5 && (
@@ -3530,7 +3596,7 @@ function ReportJobSheet({ jobId, onClose }) {
         )}
         <input ref={fileRef} type="file" accept="image/*" multiple onChange={addPhotos} style={{ display: "none" }} />
       </div>
-      {!photos.length && <div style={{ font: `400 12.5px ${FB}`, color: C.mistDim, marginTop: 6 }}>A photo is required.</div>}
+      {!safety && !photos.length && <div style={{ font: `400 12.5px ${FB}`, color: C.mistDim, marginTop: 6 }}>A photo is required.</div>}
       {err && <div role="alert" style={{ font: `500 13.5px/1.4 ${FB}`, color: C.danger, marginTop: 10 }}>{err}</div>}
       <div style={{ display: "grid", gap: 8, marginTop: 14 }}>
         <Btn full onClick={send} disabled={!ready}>{busy ? "Sending…" : "Send report"}</Btn>
@@ -4087,6 +4153,76 @@ function RiderHistory() {
   );
 }
 
+// ---- Help & support: account-menu hub (report a bad job / safety issue) ----
+function HelpSupportSheet({ onClose }) {
+  const { state } = useStore();
+  const [mode, setMode] = useState(null);        // null | "problem" | "safety"
+  const [pickJob, setPickJob] = useState(false);
+  const [reportJob, setReportJob] = useState(null);
+  // Reportable jobs: finished within 48h (same window the server enforces).
+  const jobs = (state.history || []).filter((h) => within48h(h.completedAt));
+
+  if (reportJob) return <ReportJobSheet jobId={reportJob} mode={mode} onClose={(sent) => { setReportJob(null); if (sent) onClose(); }} />;
+
+  if (pickJob) {
+    return (
+      <Sheet onClose={() => { setPickJob(false); setMode(null); }}>
+        <h3 style={{ ...H(24), margin: "0 0 4px" }}>Which plow?</h3>
+        <p style={{ ...sub, margin: "0 0 14px" }}>Pick the job you want to report. You can report a job up to 48 hours after it's done.</p>
+        {jobs.length === 0 ? (
+          <EmptyState icon="receipt" title="No recent jobs" body="You can report a job within 48 hours of it being finished. Older than that? Email driftplowing@gmail.com and we'll help." />
+        ) : (
+          <div style={{ display: "grid", gap: 8 }}>
+            {jobs.map((h) => (
+              <button key={h.id} onClick={() => setReportJob(h.id)} style={{ ...miniBtn, minHeight: 60, justifyContent: "space-between", padding: "0 14px",
+                background: C.night2, border: `1px solid ${C.line}`, textAlign: "left" }}>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: "block", font: `600 15px ${FB}`, color: C.ice }}>{h.jobType && JOB_TYPES[h.jobType] ? JOB_TYPES[h.jobType].label : `${h.size} plow`}</span>
+                  <span style={{ display: "block", font: `500 13px ${FB}`, color: C.mist, marginTop: 2 }}>{h.date} · {h.driver}</span>
+                </span>
+                <Icon e="chevronright" s={16} color={C.mistDim} />
+              </button>
+            ))}
+          </div>
+        )}
+        <Btn full kind="ghost" onClick={() => { setPickJob(false); setMode(null); }} style={{ marginTop: 14 }}>Back</Btn>
+      </Sheet>
+    );
+  }
+
+  const start = (m) => { setMode(m); setPickJob(true); };
+  return (
+    <Sheet onClose={onClose}>
+      <h3 style={{ ...H(24), margin: "0 0 4px" }}>Help & support</h3>
+      <p style={{ ...sub, margin: "0 0 16px" }}>Tell us what's going on and we'll make it right.</p>
+      <div style={{ display: "grid", gap: 10 }}>
+        <button onClick={() => start("problem")} style={{ display: "flex", gap: 13, alignItems: "center", textAlign: "left",
+          padding: "15px 16px", borderRadius: 16, cursor: "pointer", background: C.night2, border: `1px solid ${C.line}` }}>
+          <div style={{ width: 42, height: 42, borderRadius: 12, background: C.amber + "1E", color: C.amber, display: "grid", placeItems: "center", flexShrink: 0 }}>
+            <Icon e="flag" s={20} /></div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ font: `700 15.5px ${FB}`, color: C.ice }}>Report a bad job</div>
+            <div style={{ font: `500 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>Spots missed, not plowed, damage — add a photo and ask for a redo or refund.</div>
+          </div>
+          <Icon e="chevronright" s={16} color={C.mistDim} />
+        </button>
+        <button onClick={() => start("safety")} style={{ display: "flex", gap: 13, alignItems: "center", textAlign: "left",
+          padding: "15px 16px", borderRadius: 16, cursor: "pointer", background: C.danger + "0E", border: `1px solid ${C.danger}44` }}>
+          <div style={{ width: 42, height: 42, borderRadius: 12, background: C.danger + "1E", color: C.danger, display: "grid", placeItems: "center", flexShrink: 0 }}>
+            <Icon e="warning" s={20} /></div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ font: `700 15.5px ${FB}`, color: C.ice }}>Report a safety issue</div>
+            <div style={{ font: `500 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>Felt unsafe, property damaged, reckless driving — flagged urgent to DRIFT.</div>
+          </div>
+          <Icon e="chevronright" s={16} color={C.mistDim} />
+        </button>
+      </div>
+      <p style={{ font: `400 12.5px/1.5 ${FB}`, color: C.mistDim, textAlign: "center", margin: "16px 6px 0" }}>
+        Anything else? Email <a href="mailto:driftplowing@gmail.com" style={{ color: C.amber }}>driftplowing@gmail.com</a>.</p>
+    </Sheet>
+  );
+}
+
 // reusable empty state
 function EmptyState({ icon, title, body, note, action }) {
   return (
@@ -4390,6 +4526,7 @@ function RiderAccount({ onReferral }) {
   const snowOn = auth?.profile?.snow_alerts !== false;
   const guestAcct = supabaseEnabled && !state.userId;   // mapped a driveway, no account yet
   const [acctOpen, setAcctOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   return (
     <Fade k="acct"><section style={{ paddingTop: 10, paddingBottom: 28 }}>
       {guestAcct && (
@@ -4420,8 +4557,8 @@ function RiderAccount({ onReferral }) {
           onClick={() => setFavsOpen(true)} />}
         {!supabaseEnabled && <ListRow icon="gift" tint={C.amber} title={`Invite neighbors · $${ref.reward} each`}
           sub={ref.credit > 0 ? `$${ref.credit} earned · ${ref.invited} invited` : `You both get $${ref.reward}`} onClick={onReferral} />}
-        <ListRow icon="lifebuoy" tint={C.push} title="Help" sub="Email driftplowing@gmail.com" last
-          onClick={() => { window.location.href = "mailto:driftplowing@gmail.com?subject=DRIFT%20help"; }} />
+        <ListRow icon="lifebuoy" tint={C.push} title="Help & support" sub="Report a bad job or a safety issue" last
+          onClick={() => setHelpOpen(true)} />
       </ListGroup>
 
       <div style={{ height: 14 }} />
@@ -4438,6 +4575,7 @@ function RiderAccount({ onReferral }) {
         acceptance={[state.legal?.customer, state.legal?.driver].filter(Boolean)} />}
       {editOpen && <ProfileSheet onClose={() => setEditOpen(false)} />}
       {installOpen && <InstallSheet onClose={() => setInstallOpen(false)} />}
+      {helpOpen && <HelpSupportSheet onClose={() => setHelpOpen(false)} />}
       {favsOpen && <FavoritesSheet onClose={() => setFavsOpen(false)} />}
 
       {auth?.isConfigured && auth?.session && (
@@ -6179,6 +6317,15 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
           </div>
         )}
 
+        {/* customer's note — seen before accepting */}
+        {prop?.instructions && (
+          <div style={{ marginTop: 14, padding: "12px 14px", borderRadius: 14, background: C.amber + "12", border: `1px solid ${C.amber}44` }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7, font: `600 13px ${FB}`, color: C.amber, marginBottom: 6 }}>
+              <Icon e="chat" s={14} /> Customer's note</div>
+            <p style={{ font: `500 14.5px/1.5 ${FB}`, color: C.ice, margin: 0 }}>{prop.instructions}</p>
+          </div>
+        )}
+
         {!toolMatch && (
           <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 8, padding: "11px 14px", borderRadius: 14,
             background: C.slate, border: `1px solid ${C.line}`, font: `500 13px ${FB}`, color: C.mist }}>
@@ -6546,6 +6693,17 @@ function DriverActiveJob() {
         )}
       </div>
 
+      {/* customer's special instructions — their own words to the driver */}
+      {o.property?.instructions && (
+        <div style={{ marginTop: 14, padding: "14px", borderRadius: 14, background: C.amber + "12", border: `1px solid ${C.amber}44` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 7 }}>
+            <Icon e="chat" s={16} color={C.amber} />
+            <Eyebrow color={C.amber}>From the customer</Eyebrow>
+          </div>
+          <p style={{ font: `500 15px/1.5 ${FB}`, color: C.ice, margin: 0 }}>{o.property.instructions}</p>
+        </div>
+      )}
+
       {/* arrival -> before photo -> plow -> checklist + after photo -> complete */}
       {arrived && (
         <div style={{ marginTop: 14 }}>
@@ -6908,41 +7066,63 @@ function DriverEarnings({ onReferral }) {
   const ref = state.driverReferral;
   const max = Math.max(...e.payouts.map(p => p.amt), 1);
   const [sel, setSel] = useState(null);
-  const WEEK_GOAL = 900;
-  const goalPct = Math.min(1, e.week / WEEK_GOAL);
   const animWeek = useCountUp(e.week, 600);
+
+  // Reliability badge + rating — real data only (star rating never faked).
+  const d = state.driver || {};
+  const tier = reliabilityTier(d);
+  const rel = RELIABILITY[tier];
+  const relColor = { top: "#C98A2B", reliable: C.push, new: C.plow }[tier];
+  const relChip = { top: "★ Top-rated", reliable: "● Reliable", new: "● New driver" }[tier];
+  const rating = Number(d.rating || 0);
+  const hasRating = rating > 0 && (d.reviews || d.ratingsCount || d.ratings_count || 0) > 0;
+  // Where payouts go (shown in the "Paid Monday" pill).
+  const payTo = d.payoutHandle && (d.payoutMethod || "bank") !== "bank"
+    ? `direct to ${payoutMethodDef(d.payoutMethod).label}` : "set up payout";
 
   return (
     <Fade k="earn"><section style={{ paddingTop: 18 }}>
-      {/* hero balance */}
-      <div style={{ borderRadius: 20, padding: S.xl, marginBottom: S.lg, position: "relative", overflow: "hidden",
-        background: C.slate, border: `1px solid ${C.amber}44` }}>
-        <div style={{ position: "absolute", top: -46, right: -30, fontSize: 150, opacity: .06 }}><Icon e="cash" s={150} /></div>
-        <Eyebrow>This week</Eyebrow>
-        <div style={{ font: `800 54px/1 ${FD}`, textTransform: "uppercase", color: C.amber, margin: "8px 0 4px" }}>${animWeek}</div>
-        <div style={{ font: `500 13px ${FB}`, color: C.mist, marginBottom: S.lg }}>
-          ${e.today} today · {e.jobsToday} job{e.jobsToday !== 1 ? "s" : ""} completed
+      {/* hero — this week's earnings, the one number that matters */}
+      <div style={{ borderRadius: 22, padding: "22px 20px 20px", marginBottom: S.md, position: "relative", overflow: "hidden",
+        background: `linear-gradient(155deg, ${C.amber} 0%, ${C.amberDeep} 100%)`, boxShadow: E.mid }}>
+        <div style={{ position: "absolute", right: -40, top: -50, width: 200, height: 200, borderRadius: 99,
+          background: "radial-gradient(circle, rgba(255,255,255,.16), transparent 70%)" }} />
+        <div style={{ font: `600 11px ${FM}`, letterSpacing: ".12em", textTransform: "uppercase", color: "rgba(255,255,255,.72)" }}>This week</div>
+        <div style={{ font: `800 56px/1 ${FD}`, textTransform: "uppercase", letterSpacing: ".005em", color: "#fff", margin: "6px 0 2px" }}>${animWeek}</div>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 7, background: "rgba(255,255,255,.14)",
+          border: "1px solid rgba(255,255,255,.22)", padding: "6px 11px", borderRadius: 99, font: `600 12.5px ${FB}`, color: "#fff", marginTop: 6 }}>
+          <span style={{ width: 7, height: 7, borderRadius: 99, background: "#9BE3BE", boxShadow: "0 0 0 3px rgba(155,227,190,.28)" }} />
+          Paid Monday · {payTo}
         </div>
-        {/* weekly goal (demo only) */}
-        {!LIVE && <><div style={{ display: "flex", justifyContent: "space-between", font: `600 11px ${FB}`, color: C.mist, marginBottom: 6 }}>
-          <span>Weekly goal</span><span style={{ color: C.ice }}>${e.week} / ${WEEK_GOAL}</span>
+        <div style={{ font: `500 13px ${FB}`, color: "rgba(255,255,255,.82)", marginTop: 12 }}>
+          {e.week > 0 ? `$${e.today} today · ${e.jobsToday} job${e.jobsToday !== 1 ? "s" : ""} completed`
+            : "Your first cleared driveway shows up here."}
         </div>
-        <div style={{ height: 8, borderRadius: 8, background: C.night, overflow: "hidden" }}>
-          <div style={{ width: `${goalPct * 100}%`, height: "100%",
-            background: C.amber, transition: `width .8s ${EASE}` }} />
-        </div></>}
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 5,
+          background: "linear-gradient(90deg, transparent, rgba(255,255,255,.5), transparent)" }} />
       </div>
 
-      {/* quick stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: S.lg }}>
-        <div style={{ background: C.slate, border: `1px solid ${C.line}`, borderRadius: 14, padding: S.lg }}>
-          {LIVE ? <><div style={{ font: `800 28px ${FD}`, textTransform: "uppercase", color: C.ice }}>{e.jobsWeek || 0}</div>
-            <div style={{ font: `500 13px ${FB}`, color: C.mist, marginTop: 3 }}>Jobs this week</div></>
-          : <><div style={{ font: `800 28px ${FD}`, textTransform: "uppercase", color: C.ice }}>$92<span style={{ fontSize: 13 }}>/hr</span></div>
-          <div style={{ font: `500 13px ${FB}`, color: C.mist, marginTop: 3 }}>Active-job rate at peak</div></>}</div>
-        <div style={{ background: C.slate, border: `1px solid ${C.line}`, borderRadius: 14, padding: S.lg }}>
-          <div style={{ font: `800 28px ${FD}`, textTransform: "uppercase", color: C.push }}>{Math.round(driverPct(state.driver) * 100)}%</div>
-          <div style={{ font: `500 13px ${FB}`, color: C.mist, marginTop: 3 }}>You keep per job</div></div>
+      {/* trust strip — reliability badge + rating (real) */}
+      <div style={{ display: "flex", gap: 10, marginBottom: S.lg }}>
+        <div style={{ flex: 1, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 16, padding: "13px 14px" }}>
+          <div style={{ font: `600 11px ${FM}`, letterSpacing: ".08em", textTransform: "uppercase", color: C.mistDim }}>Reliability</div>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 7, padding: "5px 10px", borderRadius: 99,
+            font: `700 12.5px ${FB}`, color: relColor, background: relColor + "1A", border: `1px solid ${relColor}55` }}>{relChip}</span>
+        </div>
+        <div style={{ flex: 1, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 16, padding: "13px 14px" }}>
+          <div style={{ font: `600 11px ${FM}`, letterSpacing: ".08em", textTransform: "uppercase", color: C.mistDim }}>Rating</div>
+          {hasRating ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 7 }}>
+              <span style={{ font: `700 18px ${FD}`, color: C.ice }}>{rating.toFixed(1)}</span>
+              <Stars v={rating} size={13} />
+            </div>
+          ) : (
+            <div style={{ marginTop: 7 }}>
+              <span style={{ color: C.mistDim }}><Stars v={0} size={13} /></span>
+              <div style={{ font: `500 11px ${FB}`, color: C.mistDim, marginTop: 2 }}>No ratings yet</div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* this week, day by day */}
@@ -6979,6 +7159,20 @@ function DriverEarnings({ onReferral }) {
           <span>Taxes aren't taken out — a common rule of thumb is to set aside about 25%, so <b style={{ color: C.ice }}>${Math.round(e.week * 0.25)}</b> of this week. Ask a tax pro for your situation.</span>
         </div>}
       </Card>
+
+      {/* next payout — the weekly-Monday promise, front and center */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12, background: C.night2, border: `1px dashed ${C.amber}`,
+        borderRadius: 16, padding: "14px 16px", marginBottom: S.md }}>
+        <div style={{ width: 40, height: 40, borderRadius: 12, background: C.amber + "16", color: C.amber, display: "grid", placeItems: "center", flexShrink: 0 }}>
+          <Icon e="cash" s={19} /></div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ font: `700 14px ${FB}`, color: C.ice }}>
+            {e.week > 0 ? <>Next payout <b>Monday</b></> : <>Payouts land <b>every Monday</b></>}</div>
+          <div style={{ font: `500 13px ${FB}`, color: C.mist, marginTop: 2 }}>
+            {e.week > 0 ? `$${e.week} heading your way · every Monday, like clockwork`
+              : "Finish a job this week and you'll get paid this coming Monday."}</div>
+        </div>
+      </div>
 
       <TaxCard />
 

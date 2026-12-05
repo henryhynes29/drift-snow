@@ -213,8 +213,8 @@ const ACTIONS = {
 
   // ---------- problems reported on jobs ----------
   async issues({ all: everything } = {}) {
-    let rows = await all("job_issues", "id, job_id, reporter_id, kind, note, released, status, created_at, resolved_at, photos",
-      (q) => (everything ? q : q.eq("status", "open")).order("created_at", { ascending: false }).limit(100));
+    let rows = await all("job_issues", "id, job_id, reporter_id, kind, note, released, status, created_at, resolved_at, photos, redo, urgent",
+      (q) => (everything ? q : q.eq("status", "open")).order("urgent", { ascending: false }).order("created_at", { ascending: false }).limit(100));
     if (!rows.length) return { issues: [] };
     const jobs = await all("jobs", "id, address, status, customer_id, driver_id, price, refunded_amount, payment_status, completed_at", (q) => q.in("id", [...new Set(rows.map((r) => r.job_id))]));
     const ids = [...new Set([...rows.map((r) => r.reporter_id), ...jobs.flatMap((j) => [j.customer_id, j.driver_id])].filter(Boolean))];

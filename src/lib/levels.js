@@ -35,6 +35,29 @@ export function nextLevel(p) {
   ] };
 }
 
+// ---- Reliability badge (distinct from levels) --------------------------------
+// An honest trust signal from REAL data only: completed jobs, late cancels, and
+// upheld-count of customer reports. It never touches the star rating (that only
+// moves on a real rating). Tiers: New -> Reliable -> Top-rated.
+//   New:        fewer than 5 completed jobs (not enough history to judge)
+//   Reliable:   5+ jobs, at most 1 late cancel, at most 1 report
+//   Top-rated:  20+ jobs, 4.8★+ (5+ ratings), 0 late cancels, 0 reports
+export function reliabilityTier(p) {
+  const jobs = Number(p?.jobsCount ?? p?.jobs_count ?? p?.jobs ?? 0);
+  const rating = Number(p?.rating || 0);
+  const rated = Number(p?.ratingsCount ?? p?.ratings_count ?? p?.reviews ?? 0);
+  const late = Number(p?.lateCancels ?? p?.late_cancels ?? 0);
+  const reports = Number(p?.reportsCount ?? p?.reports_count ?? 0);
+  if (jobs >= 20 && rated >= 5 && rating >= 4.8 && late === 0 && reports === 0) return "top";
+  if (jobs >= 5 && late <= 1 && reports <= 1) return "reliable";
+  return "new";
+}
+export const RELIABILITY = {
+  new:      { label: "New driver", key: "new" },
+  reliable: { label: "Reliable",   key: "reliable" },
+  top:      { label: "Top-rated",  key: "top" },
+};
+
 // IRS business standard mileage rate (estimate for the driver's tax summary).
 // 2026: 72.5¢ Jan 1–Jun 30, raised to 76¢ from Jul 1. Later years use the latest known rate.
 export function mileageRate(date) {

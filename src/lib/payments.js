@@ -103,8 +103,9 @@ export async function refundJob(jobId, amount, fromDriver, note) {
 }
 
 // Customer: report a problem with a finished job (within 48 hours, with photos already uploaded).
-export async function reportJobProblem(jobId, kind, note, photos) {
-  return pay("report-job", { jobId, kind, note, photos });
+// opts: { redo: bool (ask for a free redo), urgent: bool (safety report) }
+export async function reportJobProblem(jobId, kind, note, photos, opts = {}) {
+  return pay("report-job", { jobId, kind, note, photos, redo: !!opts.redo, urgent: !!opts.urgent });
 }
 
 // Delete my account (personal details + login; job and payment records are kept without the name).
