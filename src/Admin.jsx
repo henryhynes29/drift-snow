@@ -850,7 +850,7 @@ function Jobs() {
 }
 
 // ---- Manual payouts: drivers on Venmo/Cash App/Apple Pay, paid by hand ----
-const METHOD_LABEL = { venmo: "Venmo", cashapp: "Cash App", applepay: "Apple Pay", bank: "Bank" };
+const METHOD_LABEL = { venmo: "Venmo", cashapp: "Cash App", applepay: "Apple Pay", paypal: "PayPal", bank: "Bank" };
 function Payouts() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState(null);
