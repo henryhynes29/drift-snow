@@ -3326,13 +3326,14 @@ function RiderTracking() {
 // Still waiting after a few minutes: one tap to raise the offer (drivers nearby get an alert about it).
 function RaiseOfferCard({ o, leftMs, dibsMs }) {
   const { dispatch } = useStore();
-  const [since, setSince] = useState(() => Date.now());
   const [busy, setBusy] = useState(null);
   const [, tick] = useState(0);
   useEffect(() => { const iv = setInterval(() => tick((x) => x + 1), 15000); return () => clearInterval(iv); }, []);
   const offer = Math.round(Number(o.quote?.offer || 0));
-  const waited = Date.now() - since >= 5 * 60000 || (leftMs != null && leftMs <= 4 * 60000);
-  if (!o.jobId || dibsMs > 0 || !offer || !waited || offer >= 500) return null;
+  // Matches the server nudges: show at 20 min, escalate at 35 min.
+  const ageMin = o.createdAt ? (Date.now() - o.createdAt) / 60000 : 0;
+  const stage = ageMin >= 35 ? 2 : ageMin >= 20 ? 1 : 0;
+  if (!o.jobId || dibsMs > 0 || !offer || stage === 0 || offer >= 500) return null;
   const raise = async (add) => {
     setBusy(add);
     try {
@@ -3342,16 +3343,17 @@ function RaiseOfferCard({ o, leftMs, dibsMs }) {
         quote: { ...o.quote, offer: newOffer, baseAmount: newOffer, riderTotal: Number(job.price), driverPay: Number(job.driver_pay) },
         expiresAt: job.expires_at ? new Date(job.expires_at).getTime() : o.expiresAt } });
       dispatch({ type: "TOAST", msg: `Offer raised to $${newOffer} — drivers nearby were alerted` });
-      setSince(Date.now());
     } catch (e) { dispatch({ type: "TOAST", msg: e.message }); }
     setBusy(null);
   };
   const adds = [5, 10, 15].filter((a) => offer + a <= 500);
   return (
-    <div style={{ marginTop: 14, background: C.slate, border: `1px solid ${C.amber}66`, borderRadius: 18, padding: 16 }}>
-      <div style={{ font: `600 16px ${FB}`, color: C.ice }}>No driver yet</div>
+    <div style={{ marginTop: 14, background: C.slate, border: `1px solid ${stage === 2 ? C.danger : C.amber}66`, borderRadius: 18, padding: 16 }}>
+      <div style={{ font: `600 16px ${FB}`, color: C.ice }}>{stage === 2 ? "Still no driver — expires soon" : "No driver yet"}</div>
       <div style={{ font: `400 14px/1.45 ${FB}`, color: C.mist, marginTop: 4 }}>
-        Drivers nearby may be busy. Raising your ${offer} offer gets you noticed first, and they get an alert about it.</div>
+        {stage === 2
+          ? `This offer expires at 45 minutes. Raising your $${offer} offer now is the best way to get picked up before it does — drivers nearby get an alert.`
+          : `Drivers nearby may be busy. Raising your $${offer} offer gets you noticed first, and they get an alert about it.`}</div>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${adds.length}, 1fr)`, gap: 8, marginTop: 12 }}>
         {adds.map((a) => (
           <button key={a} onClick={() => raise(a)} disabled={!!busy} style={{ minHeight: 56, borderRadius: 14, cursor: busy ? "default" : "pointer",

@@ -124,7 +124,9 @@ export async function payDriverForJob(job, accountId) {
   return transfer;
 }
 
-export const OFFER_MINUTES = 20;      // how long an offer stays open for drivers
+export const OFFER_MINUTES = 45;      // how long an offer stays open for drivers (open pool window)
+export const NUDGE_1_MIN = 20;        // first "raise your offer" nudge
+export const NUDGE_2_MIN = 35;        // second nudge
 export const FIRST_DIBS_MINUTES = 2;  // favorite drivers see it alone for this long
 export const ELITE_DIBS_MINUTES = 1;  // no favorites online? Elite drivers nearby get a 1-minute head start
 

@@ -17,7 +17,7 @@
 import {
   stripe, admin, HttpError, cents, requireUser, getJob, updateJob, getProfile,
   updateProfile, readJson, send, driverPayoutsReady, payDriverForJob, markAuthorized, announceJob,
-  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, ownerIds, pushTo, logServerError, driversFor, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND,
+  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, ownerIds, pushTo, logServerError, driversFor, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND,
 } from "./_lib.js";
 import { snowCheck } from "./_weather.js";
 
@@ -1095,6 +1095,60 @@ async function tick() {
       await pushTo([j.customer_id], { title: "Sorry — no driver made it", body: `Your ${fmtWindow(j.scheduled_for, j.window_end)} plow wasn't done, so you weren't charged. Book again anytime.`, tag: `job-${j.id}`, url: "/" });
       out.expired += 1;
     } catch (e) { console.error("[tick] expire", j.id, e.message); }
+  }
+
+  // 5. ON-DEMAND jobs still waiting for a driver: nudge to raise at 20 & 35 min,
+  //    expire at 45. (The window itself is OFFER_MINUTES / expires_at.)
+  try { Object.assign(out, await onDemandNudgeTick(now)); } catch (e) { console.error("[tick] nudge", e.message); }
+  return out;
+}
+
+// On-demand offers: two "raise your offer" nudges, then expiry with the hold released.
+async function onDemandNudgeTick(now) {
+  const iso = (t) => new Date(t).toISOString();
+  const out = { nudged: 0, odExpired: 0 };
+  // waiting on-demand jobs (not scheduled), no driver, card held or no-card
+  const { data: waiting } = await admin.from("jobs").select("*")
+    .eq("status", "requested").is("driver_id", null).is("scheduled_for", null)
+    .in("payment_status", ["authorized", "not_required"]);
+  for (const j of waiting || []) {
+    const age = now - new Date(j.created_at).getTime();
+    const canRaise = Number(j.offer || 0) < 500;
+    try {
+      // 20-minute nudge
+      if (age >= NUDGE_1_MIN * MIN && !j.nudged_1_at) {
+        const { data: got } = await admin.from("jobs").update({ nudged_1_at: iso(now) })
+          .eq("id", j.id).is("nudged_1_at", null).eq("status", "requested").is("driver_id", null).select("id").maybeSingle();
+        if (got) {
+          await pushTo([j.customer_id], canRaise
+            ? { title: "Still looking for a driver", body: "No one's grabbed it yet. Tap to raise your offer — nearby drivers get alerted right away.", tag: `job-${j.id}`, url: `/?job=${j.id}` }
+            : { title: "Still looking for a driver", body: "Drivers nearby may be busy mid-storm — hang tight, your offer's still live.", tag: `job-${j.id}`, url: `/?job=${j.id}` });
+          out.nudged += 1;
+        }
+      }
+      // 35-minute nudge
+      else if (age >= NUDGE_2_MIN * MIN && !j.nudged_2_at) {
+        const { data: got } = await admin.from("jobs").update({ nudged_2_at: iso(now) })
+          .eq("id", j.id).is("nudged_2_at", null).eq("status", "requested").is("driver_id", null).select("id").maybeSingle();
+        if (got) {
+          await pushTo([j.customer_id], canRaise
+            ? { title: "Last chance before it expires", body: "Still no driver. Raising your offer now is the best way to get picked up before this expires.", tag: `job-${j.id}`, url: `/?job=${j.id}` }
+            : { title: "Still looking for a driver", body: "Your offer's at the max and still live — we'll keep trying until it expires.", tag: `job-${j.id}`, url: `/?job=${j.id}` });
+          out.nudged += 1;
+        }
+      }
+      // 45-minute expiry (expires_at): release the hold, tell them, invite a rebook
+      if (j.expires_at && new Date(j.expires_at).getTime() <= now) {
+        const { data: got } = await admin.from("jobs").update({ status: "expired", payment_status: j.payment_status === "not_required" ? "not_required" : "canceled" })
+          .eq("id", j.id).eq("status", "requested").is("driver_id", null).select("id").maybeSingle();
+        if (got) {
+          if (stripe && j.payment_status === "authorized") { try { await releaseHold(j); } catch (e) { await logServerError("nudge expire: release hold", e, { jobId: j.id }); } }
+          await pushTo([j.customer_id], { title: "No driver found — you weren't charged",
+            body: "No one picked up this time. Tap to try again, or raise your offer to get picked up faster.", tag: `job-${j.id}`, url: "/?rebook=1" });
+          out.odExpired += 1;
+        }
+      }
+    } catch (e) { console.error("[tick] onDemand", j.id, e.message); }
   }
   return out;
 }
