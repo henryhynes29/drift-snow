@@ -328,11 +328,22 @@ export async function loadAccountStats(userId) {
     payouts.push({ d: d0.toLocaleDateString(undefined, { weekday: "short" }),
       amt: round(mine.filter(r => when(r) >= d0 && when(r) < d1).reduce((s, r) => s + pay(r), 0)) });
   }
+  // All-time driver earnings: a true sum of driver_pay + tip across every
+  // completed job (not just the last 60), so the lifetime tile is real.
+  let lifetimeEarned = 0, lifetimeJobs = 0;
+  try {
+    const { data: all } = await supabase.from("jobs")
+      .select("driver_pay, tip").eq("driver_id", userId).eq("status", "completed");
+    (all || []).forEach(r => { lifetimeEarned += Number(r.driver_pay || 0) + Number(r.tip || 0); });
+    lifetimeJobs = (all || []).length;
+  } catch { /* fall back to profile jobs_count in the UI */ }
   const earnings = {
     today: round(mine.filter(r => when(r) >= start).reduce((s, r) => s + pay(r), 0)),
     week: round(mine.filter(r => when(r) >= weekStart).reduce((s, r) => s + pay(r), 0)),
     jobsToday: mine.filter(r => when(r) >= start).length,
     jobsWeek: mine.filter(r => when(r) >= weekStart).length,
+    lifetimeEarned: round(lifetimeEarned),
+    lifetimeJobs,
     payouts,
   };
   return { history, earnings };

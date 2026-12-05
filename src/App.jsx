@@ -4239,6 +4239,20 @@ function EmptyState({ icon, title, body, note, action }) {
   );
 }
 
+// reusable error state — same shape as EmptyState, with a retry
+function ErrorState({ title = "Something went wrong", body = "We couldn't load this. Check your connection and try again.", onRetry, retryLabel = "Try again" }) {
+  return (
+    <div style={{ textAlign: "center", padding: `${S.xxl}px ${S.xl}px`, background: C.slate,
+      border: `1px solid ${C.danger}44`, borderRadius: 18 }}>
+      <div style={{ width: 48, height: 48, borderRadius: 14, margin: "0 auto", display: "grid", placeItems: "center",
+        background: C.danger + "16", color: C.danger }}><Icon e="warning" s={24} /></div>
+      <div style={{ font: `700 16px ${FB}`, color: C.ice, margin: "14px 0 6px" }}>{title}</div>
+      <div style={{ font: `500 13px/1.5 ${FB}`, color: C.mist, maxWidth: 260, margin: "0 auto" }}>{body}</div>
+      {onRetry && <div style={{ marginTop: S.lg }}><Btn kind="dark" onClick={onRetry} style={{ padding: "0 22px" }}><Icon e="repeat" s={15} /> {retryLabel}</Btn></div>}
+    </div>
+  );
+}
+
 // tiny before/after thumbnail stack
 function PhotoThumb({ photos }) {
   const img = (photos.after?.[0] || photos.before?.[0]);
@@ -5945,21 +5959,25 @@ function DriverDrive() {
   const [passed, setPassed] = useState(() => new Set());
   const [claiming, setClaiming] = useState(false);
   const [browseJob, setBrowseJob] = useState(null);
+  const [poolError, setPoolError] = useState(false);
+  const [poolRetry, setPoolRetry] = useState(0);
   // Jobs already open when you go online show in the list; only NEW ones ring.
   const seen = useRef(new Set()), primed = useRef(false);
   useEffect(() => {
     if (!LIVE || !online) { setPool([]); primed.current = false; return; }
     let on = true;
-    const load = () => listOpenJobs().then(({ data }) => {
+    const load = () => listOpenJobs().then(({ data, error }) => {
       if (!on) return;
+      if (error) { setPoolError(true); return; }
+      setPoolError(false);
       const rows = (data || []).filter(r => r.customer_id !== state.userId).map(r => rowToOrder(r));
       if (!primed.current) { rows.forEach(r => seen.current.add(r.jobId)); primed.current = true; }
       setPool(rows);
-    });
+    }).catch(() => { if (on) setPoolError(true); });
     load();
     const unsub = subscribeOpenJobs(load);
     return () => { on = false; unsub(); };
-  }, [LIVE, online, state.userId]);
+  }, [LIVE, online, state.userId, poolRetry]);
   // Live: show where the driver actually is (asks for location once they go online or open the route).
   const [here, setHere] = useState(null);
   useEffect(() => {
@@ -6091,6 +6109,14 @@ function DriverDrive() {
 
       <AppSetupCard role="driver" />
       <DriverAlertsCard />
+
+      {/* couldn't reach the job pool */}
+      {LIVE && online && poolError && pool.length === 0 && (
+        <div style={{ marginTop: 18 }}>
+          <ErrorState title="Can't load jobs right now" body="We couldn't reach the job pool. Check your connection — you're still online."
+            onRetry={() => setPoolRetry(n => n + 1)} retryLabel="Retry" />
+        </div>
+      )}
 
       {/* open jobs nearby — tap one to see the details and accept */}
       {LIVE && online && pool.length > 0 && (
@@ -6616,15 +6642,33 @@ function DriverActiveJob() {
         <StormMap pin="Site" blips={[{ id: "me", x: pos.x, y: pos.y }]} selected={{ id: "me" }} tracking driverPos={pos} showRoute />
       )}
 
-      {/* navigation / address */}
-      <Card style={{ marginTop: 14, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div><div style={{ font: `700 14px ${FB}` }}>{o.property?.addr}</div>
-          <div style={{ font: `500 13px ${FB}`, color: C.mist, marginTop: 2 }}>{o.property?.label} · {(JOB_TYPES[o.jobType || "driveway"]).label}</div></div>
-        <Btn onClick={() => {
-          const ok = openDirections({ lat: jobCenter?.lat, lng: jobCenter?.lng, addr: o.property?.addr });
-          dispatch({ type: "TOAST", msg: ok ? "Opening directions in Maps…" : "No address on this job yet" });
-        }} style={{ minHeight: 52, padding: "0 20px", flex: "none" }}><Icon e="send" s={18} /> Navigate</Btn>
-      </Card>
+      {/* navigation / address — nav card with distance + zone summary */}
+      {(() => {
+        const plowCt = zones.filter(z => z.mode === "plow").length;
+        const pushCt = zones.filter(z => z.mode === "push").length;
+        // crow-flies distance: real GPS when we have it, else the route sim estimate
+        const dist = !arrived && meLL && jobCenter ? (milesBetween(meLL, jobCenter) || null) : null;
+        return (
+          <Card style={{ marginTop: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ font: `700 15px ${FB}`, color: C.ice }}>{o.property?.addr || "Nearby"}</div>
+                <div style={{ font: `500 13px ${FB}`, color: C.mist, marginTop: 2 }}>
+                  {o.property?.label || "Property"} · {(JOB_TYPES[o.jobType || "driveway"]).label}</div>
+                <div style={{ display: "flex", gap: 14, marginTop: 10, font: `600 12.5px ${FB}`, color: C.mist, flexWrap: "wrap" }}>
+                  {!arrived && dist != null && <span style={{ color: C.ice }}><Icon e="pin" s={13} color={C.plow} /> {dist < 10 ? dist.toFixed(1) : Math.round(dist)} mi away</span>}
+                  {plowCt > 0 && <span><span style={{ color: C.plow }}>■</span> {plowCt} plow area{plowCt !== 1 ? "s" : ""}</span>}
+                  {pushCt > 0 && <span><span style={{ color: C.push }}>■</span> {pushCt} pile spot{pushCt !== 1 ? "s" : ""}</span>}
+                </div>
+              </div>
+            </div>
+            <Btn full onClick={() => {
+              const ok = openDirections({ lat: jobCenter?.lat, lng: jobCenter?.lng, addr: o.property?.addr });
+              dispatch({ type: "TOAST", msg: ok ? "Opening directions in Maps…" : "No address on this job yet" });
+            }} style={{ minHeight: 52, marginTop: 14 }}><Icon e="send" s={18} /> {arrived ? "Open in Maps" : "Navigate there"}</Btn>
+          </Card>
+        );
+      })()}
 
       {/* LIVE: checked in automatically at the property (or tap once you're there) */}
       {LIVE && !arrived && (
@@ -7160,6 +7204,32 @@ function DriverEarnings({ onReferral }) {
         </div>}
       </Card>
 
+      {/* all-time — who you are on the platform (real lifetime numbers) */}
+      {(() => {
+        const ltJobs = e.lifetimeJobs != null ? e.lifetimeJobs : (d.jobs || 0);
+        const ltEarned = e.lifetimeEarned != null ? e.lifetimeEarned : null;
+        const relLabel = { top: "Top-rated", reliable: "Reliable", new: "New" }[tier];
+        return (
+          <Card style={{ marginBottom: S.lg }}>
+            <Eyebrow color={C.mist}>All time</Eyebrow>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginTop: 12 }}>
+              <div>
+                <div style={{ font: `800 26px ${FD}`, textTransform: "uppercase", color: C.ice }}>{ltJobs}</div>
+                <div style={{ font: `500 12.5px ${FB}`, color: C.mist, marginTop: 3 }}>Jobs done</div>
+              </div>
+              <div>
+                <div style={{ font: `800 26px ${FD}`, textTransform: "uppercase", color: C.amber }}>{ltEarned != null ? `$${Math.round(ltEarned).toLocaleString()}` : "—"}</div>
+                <div style={{ font: `500 12.5px ${FB}`, color: C.mist, marginTop: 3 }}>Earned</div>
+              </div>
+              <div>
+                <div style={{ font: `800 26px ${FD}`, textTransform: "uppercase", color: relColor }}>{relLabel}</div>
+                <div style={{ font: `500 12.5px ${FB}`, color: C.mist, marginTop: 3 }}>Standing</div>
+              </div>
+            </div>
+          </Card>
+        );
+      })()}
+
       {/* next payout — the weekly-Monday promise, front and center */}
       <div style={{ display: "flex", alignItems: "center", gap: 12, background: C.night2, border: `1px dashed ${C.amber}`,
         borderRadius: 16, padding: "14px 16px", marginBottom: S.md }}>
@@ -7227,10 +7297,17 @@ function DriverAccount({ onReferral }) {
       <div style={{ display: "flex", gap: 14, alignItems: "center", marginBottom: 16 }}>
         <div style={{ width: 56, height: 56, borderRadius: 16, background: C.slate, border: `1px solid ${C.line}`,
           display: "grid", placeItems: "center", fontSize: 26 }}><Icon e="pickup" s={26} /></div>
-        <div><div style={{ font: `700 19px ${FB}` }}>{d.name}</div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 3 }}>
+        <div style={{ minWidth: 0 }}><div style={{ font: `700 19px ${FB}` }}>{d.name}</div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 3, flexWrap: "wrap" }}>
             {d.rating ? <><Stars v={Number(d.rating)} size={13} /><span style={{ font: `600 12px ${FB}`, color: C.mist }}>{d.rating} · {d.jobs} jobs</span></>
-              : <span style={{ font: `600 12px ${FB}`, color: C.mist }}>{d.jobs ? `${d.jobs} jobs · no ratings yet` : "New driver"}</span>}</div></div>
+              : <span style={{ font: `600 12px ${FB}`, color: C.mist }}>{d.jobs ? `${d.jobs} jobs · no ratings yet` : "New driver"}</span>}
+            {(() => {
+              const t = reliabilityTier(d), col = { top: "#C98A2B", reliable: C.push, new: C.plow }[t];
+              const lbl = { top: "★ Top-rated", reliable: "Reliable", new: "New" }[t];
+              return <span style={{ display: "inline-flex", alignItems: "center", font: `700 11px ${FB}`, color: col,
+                background: col + "1A", border: `1px solid ${col}55`, borderRadius: 99, padding: "3px 9px" }}>{lbl}</span>;
+            })()}
+          </div></div>
       </div>
       <LevelCard d={d} />
 
