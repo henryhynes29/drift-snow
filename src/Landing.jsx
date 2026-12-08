@@ -668,8 +668,10 @@ function mercToPx(lng, lat, { center, zoom, w, h }) {
 function MapboxServiceArea() {
   const [failed, setFailed] = useState(!MAP_ENABLED);
   const { w, h } = SMAP;
+  // satellite-v9 = pure aerial imagery with NO place/road labels, so Mapbox's own
+  // labels don't double up with our clean custom ones drawn on top.
   const imgUrl = MAP_ENABLED
-    ? `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/static/${SMAP.center[0]},${SMAP.center[1]},${SMAP.zoom},0/${w}x${h}@2x?access_token=${MAPBOX_TOKEN}&logo=false&attribution=false`
+    ? `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/${SMAP.center[0]},${SMAP.center[1]},${SMAP.zoom},0/${w}x${h}@2x?access_token=${MAPBOX_TOKEN}&logo=false&attribution=false`
     : null;
   if (failed) {
     // never blank: fall back to the drawn map
