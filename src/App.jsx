@@ -7014,6 +7014,44 @@ const PAYOUT_METHODS = [
     fieldLabel: "Bank details", handle: "Routing + account", find: "", comingSoon: true },
 ];
 const payoutMethodDef = (id) => PAYOUT_METHODS.find((m) => m.id === id) || PAYOUT_METHODS[0];
+// Light format checks so money doesn't go to a mistyped handle. Returns an error
+// string to show, or "" when it looks right. Deliberately forgiving — it nudges,
+// it doesn't nitpick.
+function validatePayoutHandle(method, raw) {
+  const v = (raw || "").trim();
+  if (v.length < 2) return "Add your handle so DRIFT knows where to pay you.";
+  const digits = v.replace(/\D/g, "");
+  switch (method) {
+    case "venmo":
+      if (/\s/.test(v)) return "Venmo usernames have no spaces — it's the @name on your profile.";
+      if (!/^@?[A-Za-z0-9_.-]{3,}$/.test(v)) return "That doesn't look like a Venmo username. It's the @name on your profile.";
+      return "";
+    case "cashapp":
+      if (!/^\$?[A-Za-z][A-Za-z0-9_]{1,}$/.test(v)) return "A $Cashtag starts with $ and has no spaces, e.g. $JordanSmith.";
+      return "";
+    case "applepay":
+      if (digits.length !== 10 && !(digits.length === 11 && digits[0] === "1"))
+        return "Enter the 10-digit phone number on your iPhone's Apple ID — Apple Cash is sent there by text.";
+      return "";
+    case "paypal":
+      if (/^https?:\/\/(www\.)?paypal\.me\//i.test(v) || /^paypal\.me\//i.test(v)) return "";
+      if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return "";
+      return "Use your PayPal email, or your paypal.me/ link.";
+    default:
+      return "";
+  }
+}
+// Normalize to the canonical shape before saving (add @, $, format phone).
+function normalizePayoutHandle(method, raw) {
+  const v = (raw || "").trim();
+  if (method === "venmo") return v.startsWith("@") ? v : "@" + v;
+  if (method === "cashapp") return v.startsWith("$") ? v : "$" + v;
+  if (method === "applepay") {
+    const d = v.replace(/\D/g, "").replace(/^1/, "");
+    return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : v;
+  }
+  return v;
+}
 function payoutMethodSub(driver) {
   const method = driver?.payoutMethod || "bank";
   const m = payoutMethodDef(method);
@@ -7029,18 +7067,22 @@ function PayoutMethodSheet({ onClose }) {
   const savedReal = PAYOUT_METHODS.find((m) => m.id === d.payoutMethod && !m.comingSoon);
   const [method, setMethod] = useState(savedReal ? savedReal.id : PAYOUT_METHODS[0].id);
   const [handle, setHandle] = useState(d.payoutHandle || "");
+  const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const def = payoutMethodDef(method);
-  const ready = handle.trim().length >= 2 && !def.comingSoon;
+  const err = def.comingSoon ? "" : validatePayoutHandle(method, handle);
+  const ready = !err && !def.comingSoon;
   const save = async () => {
     if (def.comingSoon) return;
+    if (err) { setTouched(true); return; }
     setSaving(true);
-    const patch = { payout_method: method, payout_handle: handle.trim() };
+    const clean = normalizePayoutHandle(method, handle);
+    const patch = { payout_method: method, payout_handle: clean };
     if (isLive(state)) {
       const { error } = await updateMyProfile(state.userId, patch);
       if (error) { setSaving(false); dispatch({ type: "TOAST", msg: `Couldn't save — ${error.message}` }); return; }
     }
-    dispatch({ type: "DRIVER_PATCH", patch: { payoutMethod: method, payoutHandle: handle.trim() } });
+    dispatch({ type: "DRIVER_PATCH", patch: { payoutMethod: method, payoutHandle: clean } });
     setSaving(false);
     dispatch({ type: "TOAST", msg: `${def.label} payout saved` });
     onClose();
@@ -7054,7 +7096,7 @@ function PayoutMethodSheet({ onClose }) {
           const on = method === m.id;
           const soon = !!m.comingSoon;
           return (
-            <button key={m.id} type="button" disabled={soon} onClick={() => !soon && setMethod(m.id)}
+            <button key={m.id} type="button" disabled={soon} onClick={() => { if (!soon) { setMethod(m.id); setTouched(false); } }}
               style={{ display: "flex", gap: 12, alignItems: "flex-start", textAlign: "left", cursor: soon ? "default" : "pointer",
                 padding: "13px 14px", borderRadius: 14, background: on ? C.amber + "14" : C.slate, opacity: soon ? 0.55 : 1,
                 border: `1.5px solid ${on ? C.amber : C.line}`, WebkitTapHighlightColor: "transparent" }}>
@@ -7074,10 +7116,15 @@ function PayoutMethodSheet({ onClose }) {
       {!def.comingSoon && (
         <div style={{ marginTop: 14 }}>
           <label style={{ font: `600 13px ${FB}`, color: C.mist }}>{def.fieldLabel || `Your ${def.label} handle`}</label>
-          <input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder={def.handle}
+          <input value={handle} onChange={(e) => setHandle(e.target.value)} onBlur={() => setTouched(true)} placeholder={def.handle}
             inputMode={def.inputMode || "text"} autoCapitalize="none" autoCorrect="off" spellCheck={false}
-            autoComplete="off" style={{ ...inp, marginTop: 6 }} />
-          {def.find && (
+            autoComplete="off" style={{ ...inp, marginTop: 6, borderColor: touched && err ? C.danger : undefined }} />
+          {touched && err && (
+            <p style={{ display: "flex", gap: 7, alignItems: "flex-start", font: `500 12.5px/1.45 ${FB}`, color: C.danger, margin: "8px 0 0" }}>
+              <span style={{ display: "flex", marginTop: 1, flexShrink: 0 }}><Icon e="warning" s={14} /></span>
+              <span>{err}</span></p>
+          )}
+          {def.find && !(touched && err) && (
             <p style={{ display: "flex", gap: 7, alignItems: "flex-start", font: `400 12.5px/1.45 ${FB}`, color: C.mist, margin: "8px 0 0" }}>
               <span style={{ color: C.plow, display: "flex", marginTop: 1, flexShrink: 0 }}><Icon e="pin" s={14} /></span>
               <span>{def.find}</span></p>
@@ -7246,6 +7293,20 @@ function DriverEarnings({ onReferral }) {
           </Card>
         );
       })()}
+
+      {/* last payout receipt — confirmation that DRIFT really paid them */}
+      {e.lastPaid && e.lastPaid.amount > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, background: C.push + "0E", border: `1px solid ${C.push}44`,
+          borderRadius: 16, padding: "14px 16px", marginBottom: S.md }}>
+          <div style={{ width: 40, height: 40, borderRadius: 12, background: C.push + "1A", color: C.push, display: "grid", placeItems: "center", flexShrink: 0 }}>
+            <Icon e="checkfill" s={20} /></div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ font: `700 14px ${FB}`, color: C.ice }}>Paid ${e.lastPaid.amount.toFixed(2)}{e.lastPaid.handle ? ` to ${e.lastPaid.handle}` : e.lastPaid.method ? ` to your ${payoutMethodDef(e.lastPaid.method).label}` : ""}</div>
+            <div style={{ font: `500 13px ${FB}`, color: C.mist, marginTop: 2 }}>
+              {new Date(e.lastPaid.at).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })} · thanks for plowing</div>
+          </div>
+        </div>
+      )}
 
       {/* next payout — the weekly-Monday promise, front and center */}
       <div style={{ display: "flex", alignItems: "center", gap: 12, background: C.night2, border: `1px dashed ${C.amber}`,

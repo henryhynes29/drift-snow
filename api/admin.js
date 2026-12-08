@@ -4,7 +4,7 @@
 // (comma-separated). Everyone else gets 403, even if signed in.
 // Uses the service-role key, so it can read across all accounts — which is
 // exactly why every action checks the owner list first.
-import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel } from "./_lib.js";
+import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo } from "./_lib.js";
 import { forecastSnow, sendSnowAlert } from "./_weather.js";
 
 const OWNERS = (process.env.OWNER_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -368,6 +368,16 @@ const ACTIONS = {
       reference: reference || null, marked_paid_at: through, paid_by: user?.id || null,
     });
     if (error) throw new HttpError(500, error.message);
+    // Tell the driver they got paid — closes the loop on the weekly promise.
+    try {
+      const amt = num(amount);
+      const where = handle ? ` to ${handle}` : (method ? ` to your ${method}` : "");
+      await pushTo([id], {
+        title: amt > 0 ? `You've been paid — $${amt.toFixed(2)} 💸` : "You've been paid",
+        body: amt > 0 ? `DRIFT just sent your weekly payout${where}. Thanks for plowing.` : `DRIFT just sent your weekly payout${where}.`,
+        tag: `paid-${through}`, url: "/?driver=1&tab=earn",
+      });
+    } catch { /* payout still succeeded even if the alert didn't */ }
     return { ok: true };
   },
 

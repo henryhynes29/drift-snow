@@ -337,6 +337,14 @@ export async function loadAccountStats(userId) {
     (all || []).forEach(r => { lifetimeEarned += Number(r.driver_pay || 0) + Number(r.tip || 0); });
     lifetimeJobs = (all || []).length;
   } catch { /* fall back to profile jobs_count in the UI */ }
+  // Last payout DRIFT sent them (for the "You were paid" receipt on the Earn tab).
+  let lastPaid = null;
+  try {
+    const { data: lp } = await supabase.from("manual_payouts")
+      .select("amount, method, handle, marked_paid_at").eq("driver_id", userId)
+      .order("marked_paid_at", { ascending: false }).limit(1).maybeSingle();
+    if (lp) lastPaid = { amount: Number(lp.amount || 0), method: lp.method, handle: lp.handle, at: lp.marked_paid_at };
+  } catch { /* no payout history yet */ }
   const earnings = {
     today: round(mine.filter(r => when(r) >= start).reduce((s, r) => s + pay(r), 0)),
     week: round(mine.filter(r => when(r) >= weekStart).reduce((s, r) => s + pay(r), 0)),
@@ -344,6 +352,7 @@ export async function loadAccountStats(userId) {
     jobsWeek: mine.filter(r => when(r) >= weekStart).length,
     lifetimeEarned: round(lifetimeEarned),
     lifetimeJobs,
+    lastPaid,
     payouts,
   };
   return { history, earnings };
