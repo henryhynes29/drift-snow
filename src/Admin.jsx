@@ -517,6 +517,73 @@ const LIVE_STATUS = {
   enroute: { label: "Driver on the way", color: "#3DDC84" },
   plowing: { label: "Plowing now", color: "#3DDC84" },
 };
+// Send a push to all drivers or all customers — storm-day leverage.
+const BROADCAST_PRESETS = {
+  online_drivers: [["Jobs waiting — get moving", "Open jobs right now in your area. Open DRIFT to grab them."]],
+  drivers: [["Storm tonight — get online", "Snow's coming to Duluth. Go online in DRIFT and earn while it falls."],
+            ["Payday reminder", "Payouts go out Monday. Make sure your payout method is set in DRIFT."]],
+  customers: [["Snow's coming — book your plow", "A storm's headed for Duluth. Book your driveway now so a driver's lined up."],
+              ["Beat the rush", "Big snow forecast. Book early in DRIFT — drivers fill up fast once it starts."]],
+};
+function BroadcastCard() {
+  const [audience, setAudience] = useState("online_drivers");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const [confirm, setConfirm] = useState(false);
+  const presets = BROADCAST_PRESETS[audience] || [];
+  const AUD = [["online_drivers", "Drivers online now"], ["drivers", "All drivers"], ["customers", "All customers"]];
+  const send = async () => {
+    setBusy(true); setResult(null);
+    try { const r = await api("broadcast", { audience, title: title.trim(), body: body.trim() });
+      setResult({ ok: true, msg: r.sent ? `Sent to ${r.sent} ${r.sent === 1 ? "device" : "devices"} (${r.reachable}/${r.recipients} have alerts on)` : (r.note || "No one had notifications on") });
+      setConfirm(false); setTitle(""); setBody("");
+    } catch (e) { setResult({ ok: false, msg: e.message }); }
+    setBusy(false);
+  };
+  return (
+    <div style={card()}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+        <Icon e="bell" s={18} color={C.amber} />
+        <div style={{ font: `600 15px ${FB}`, color: C.ice }}>Send a broadcast</div>
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+        {AUD.map(([k, l]) => (
+          <button key={k} onClick={() => { setAudience(k); setConfirm(false); }} style={{ font: `600 13px ${FB}`, cursor: "pointer", padding: "7px 12px", borderRadius: 20,
+            background: audience === k ? C.amber + "1E" : "transparent", color: audience === k ? C.amber : C.mist, border: `1px solid ${audience === k ? C.amber + "66" : C.line}` }}>{l}</button>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+        {presets.map(([t, b2], i) => (
+          <button key={i} onClick={() => { setTitle(t); setBody(b2); setConfirm(false); }} style={{ font: `500 12px ${FB}`, cursor: "pointer", padding: "6px 10px", borderRadius: 8,
+            background: C.night2, color: C.mist, border: `1px solid ${C.line}` }}>{t}</button>
+        ))}
+      </div>
+      <input value={title} onChange={(e) => { setTitle(e.target.value.slice(0, 80)); setConfirm(false); }} placeholder="Title (e.g. Storm tonight — get online)"
+        style={{ width: "100%", boxSizing: "border-box", padding: "11px 13px", borderRadius: 10, border: `1px solid ${C.line}`, background: C.night2, color: C.ice, font: `600 14px ${FB}`, marginBottom: 8 }} />
+      <textarea value={body} onChange={(e) => { setBody(e.target.value.slice(0, 180)); setConfirm(false); }} placeholder="Message" rows={2}
+        style={{ width: "100%", boxSizing: "border-box", padding: "11px 13px", borderRadius: 10, border: `1px solid ${C.line}`, background: C.night2, color: C.ice, font: `400 14px ${FB}`, resize: "vertical" }} />
+      <div style={{ font: `400 11.5px ${FB}`, color: C.mistDim, textAlign: "right", margin: "4px 0 10px" }}>{body.length}/180 · only people with notifications on will get it</div>
+      {!confirm ? (
+        <button disabled={!title.trim() || !body.trim()} onClick={() => setConfirm(true)}
+          style={{ width: "100%", minHeight: 46, borderRadius: 12, border: "none", cursor: title.trim() && body.trim() ? "pointer" : "default",
+            background: title.trim() && body.trim() ? C.amber : C.line, color: title.trim() && body.trim() ? C.onAmber : C.mistDim, font: `700 15px ${FB}` }}>
+          Review &amp; send</button>
+      ) : (
+        <div style={{ display: "grid", gap: 8 }}>
+          <div style={{ font: `500 13px ${FB}`, color: C.mist }}>Send to <b style={{ color: C.ice }}>{AUD.find(([k]) => k === audience)[1].toLowerCase()}</b>?</div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={() => setConfirm(false)} style={{ flex: 1, minHeight: 44, borderRadius: 12, border: `1px solid ${C.line}`, background: "transparent", color: C.ice, font: `600 14px ${FB}`, cursor: "pointer" }}>Cancel</button>
+            <button disabled={busy} onClick={send} style={{ flex: 2, minHeight: 44, borderRadius: 12, border: "none", background: C.amber, color: C.onAmber, font: `700 15px ${FB}`, cursor: "pointer" }}>{busy ? "Sending…" : "Send now"}</button>
+          </div>
+        </div>
+      )}
+      {result && <div style={{ marginTop: 10, font: `500 13px ${FB}`, color: result.ok ? C.good : C.danger }}>{result.msg}</div>}
+    </div>
+  );
+}
+
 function LiveBoard() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState(null);
@@ -564,6 +631,7 @@ function LiveBoard() {
           <Tile label="New customers" value={t.newCustomers ?? 0} sub={t.newDrivers ? `+${t.newDrivers} driver${t.newDrivers > 1 ? "s" : ""}` : undefined} />
         </div>
       </div>
+      <BroadcastCard />
       <div style={card()}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>

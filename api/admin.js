@@ -406,6 +406,32 @@ const ACTIONS = {
     return { ok: true };
   },
 
+  // ---------- broadcast a push to all drivers or all customers ----------
+  async broadcast({ audience, title, body, url }, user) {
+    const t = String(title || "").trim().slice(0, 80);
+    const b = String(body || "").trim().slice(0, 180);
+    if (!t || !b) throw new HttpError(400, "Add a title and a message");
+    if (!["drivers", "customers", "online_drivers"].includes(audience)) throw new HttpError(400, "Pick who to send to");
+    // Who gets it
+    let q = admin.from("profiles").select("id").eq("is_driver", audience !== "customers").eq("suspended", false);
+    if (audience === "online_drivers") q = q.eq("is_online", true);
+    const { data: people, error } = await q;
+    if (error) throw new HttpError(500, error.message);
+    const ids = (people || []).map((p) => p.id);
+    if (!ids.length) return { sent: 0, recipients: 0, note: "No one matched that audience." };
+    // Only those with notifications on will actually receive it.
+    const { data: subs } = await admin.from("push_subscriptions").select("user_id").in("user_id", ids);
+    const reachable = [...new Set((subs || []).map((s) => s.user_id))];
+    let sent = 0;
+    // chunk so one bad endpoint doesn't sink the batch
+    for (let i = 0; i < reachable.length; i += 100) {
+      const chunk = reachable.slice(i, i + 100);
+      try { await pushTo(chunk, { title: t, body: b, url: url || (audience === "customers" ? "/" : "/?driver=1"), tag: `broadcast-${Date.now()}` }); sent += chunk.length; }
+      catch (e) { console.error("[broadcast]", audience, e.message); }
+    }
+    return { sent, recipients: ids.length, reachable: reachable.length };
+  },
+
   // ---------- customers ----------
   async customers() {
     const [people, jobs] = await Promise.all([
