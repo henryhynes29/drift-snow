@@ -4987,7 +4987,7 @@ function DriverOnboarding() {
           <div style={{ margin: "16px 0", borderRadius: 16, padding: 18, background: C.slate, border: `1px solid ${C.push}44` }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
               <span style={{ color: C.push, display: "flex" }}><Icon e="cash" s={20} /></span>
-              <div style={{ font: `600 14px ${FB}`, color: C.ice }}>Venmo · Cash App · Apple Pay</div>
+              <div style={{ font: `600 14px ${FB}`, color: C.ice }}>Venmo · Cash App · Apple Pay · PayPal</div>
             </div>
             <p style={{ font: `400 13px/1.45 ${FB}`, color: C.mist, margin: "8px 0 0" }}>
               Set your payout method in the Earnings tab once you're set up. Bank direct deposit is coming soon.</p>
@@ -6998,11 +6998,20 @@ function PayoutOnboardingFrame({ choice, onClose, onError }) {
 // ---- Payout method (bank is the Stripe default; Venmo/CashApp/Apple Pay are
 // paid out manually each week by DRIFT, so the driver just saves their handle) ----
 const PAYOUT_METHODS = [
-  { id: "venmo", label: "Venmo", icon: "cash", hint: "Paid weekly by DRIFT to your Venmo", handle: "@username or phone" },
-  { id: "cashapp", label: "Cash App", icon: "cash", hint: "Paid weekly by DRIFT to your $Cashtag", handle: "$Cashtag" },
-  { id: "applepay", label: "Apple Pay", icon: "mobile", hint: "Paid weekly by DRIFT to your Apple Pay", handle: "Phone or email" },
-  { id: "paypal", label: "PayPal", icon: "cash", hint: "Paid weekly by DRIFT to your PayPal", handle: "PayPal email or PayPal.Me" },
-  { id: "bank", label: "Bank / direct deposit", icon: "bank", hint: "Coming soon — automatic weekly deposits", handle: "Routing + account", comingSoon: true },
+  { id: "venmo", label: "Venmo", icon: "cash", hint: "Paid weekly to your Venmo",
+    fieldLabel: "Venmo username", handle: "@your-username", example: "@jordan-smith",
+    find: "Open Venmo → Me. Your username is the @name under your profile.", inputMode: "text" },
+  { id: "cashapp", label: "Cash App", icon: "cash", hint: "Paid weekly to your $Cashtag",
+    fieldLabel: "Cash App $Cashtag", handle: "$YourCashtag", example: "$JordanSmith",
+    find: "Open Cash App → tap your profile. Your $Cashtag is under your name.", inputMode: "text" },
+  { id: "applepay", label: "Apple Pay / Apple Cash", icon: "mobile", hint: "Sent weekly as Apple Cash to your phone number",
+    fieldLabel: "Phone number (for Apple Cash)", handle: "(218) 555-0199", example: "(218) 555-0199",
+    find: "Apple Cash is sent by text to the phone number on your iPhone's Apple ID.", inputMode: "tel" },
+  { id: "paypal", label: "PayPal", icon: "cash", hint: "Paid weekly to your PayPal",
+    fieldLabel: "PayPal email or PayPal.Me link", handle: "you@email.com or paypal.me/you", example: "jordan@email.com",
+    find: "Use the email on your PayPal account, or your paypal.me/ link.", inputMode: "email" },
+  { id: "bank", label: "Bank / direct deposit", icon: "bank", hint: "Coming soon — automatic weekly deposits",
+    fieldLabel: "Bank details", handle: "Routing + account", find: "", comingSoon: true },
 ];
 const payoutMethodDef = (id) => PAYOUT_METHODS.find((m) => m.id === id) || PAYOUT_METHODS[0];
 function payoutMethodSub(driver) {
@@ -7064,11 +7073,17 @@ function PayoutMethodSheet({ onClose }) {
       </div>
       {!def.comingSoon && (
         <div style={{ marginTop: 14 }}>
-          <label style={{ font: `600 13px ${FB}`, color: C.mist }}>Your {def.label} handle</label>
+          <label style={{ font: `600 13px ${FB}`, color: C.mist }}>{def.fieldLabel || `Your ${def.label} handle`}</label>
           <input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder={def.handle}
+            inputMode={def.inputMode || "text"} autoCapitalize="none" autoCorrect="off" spellCheck={false}
             autoComplete="off" style={{ ...inp, marginTop: 6 }} />
+          {def.find && (
+            <p style={{ display: "flex", gap: 7, alignItems: "flex-start", font: `400 12.5px/1.45 ${FB}`, color: C.mist, margin: "8px 0 0" }}>
+              <span style={{ color: C.plow, display: "flex", marginTop: 1, flexShrink: 0 }}><Icon e="pin" s={14} /></span>
+              <span>{def.find}</span></p>
+          )}
           <p style={{ font: `400 12.5px/1.45 ${FB}`, color: C.mistDim, margin: "8px 0 0" }}>
-            Double-check this — it's where your money goes. DRIFT sends your {def.label} payout by hand each week.</p>
+            Double-check this — it's exactly where your money goes. DRIFT sends your {def.label} payout by hand each week.</p>
         </div>
       )}
       <div style={{ marginTop: 16 }}>
@@ -7375,7 +7390,7 @@ function DriverAccount({ onReferral }) {
       {!LIVE && <Card style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}><span style={{ fontSize: 20 }}><Icon e="cash" s={20} /></span>
           <div><div style={{ font: `700 13px ${FB}` }}>Payout method</div>
-            <div style={{ font: `500 13px ${FB}`, color: C.mist }}>Venmo · Cash App · Apple Pay</div></div></div>
+            <div style={{ font: `500 13px ${FB}`, color: C.mist }}>Venmo · Cash App · Apple Pay · PayPal</div></div></div>
         <Chip color={C.mist}>Choose one</Chip>
       </Card>}
 
