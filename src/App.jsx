@@ -5422,7 +5422,7 @@ function DriverApp() {
       <div style={{ padding: "0 20px", flex: 1 }}>
         {sub === "referral" ? <DriverReferral onBack={() => setSub(null)} />
           : <>
-            {tab === "drive" && <DriverDrive />}
+            {tab === "drive" && <DriverDrive onGoAccount={() => openTab("account")} />}
             {tab === "earn" && <DriverEarnings onReferral={() => setSub("referral")} />}
             {tab === "account" && <DriverAccount onReferral={() => setSub("referral")} />}
           </>}
@@ -5940,7 +5940,60 @@ function RouteBoard({ here }) {
   );
 }
 
-function DriverDrive() {
+// "Get ready to earn" — shows on the Drive tab until the driver has finished the
+// four things that actually let them take and get paid for jobs. Disappears once
+// everything's done. Each row jumps to where it's fixed.
+function DriverSetupChecklist({ onGoAccount }) {
+  const { state, dispatch } = useStore();
+  const d = state.driver || {};
+  const [pushOn, setPushOn] = useState(true); // assume on until we learn otherwise (no false alarm)
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { pushEnabled().then(setPushOn).catch(() => setPushOn(false)); }, []);
+
+  const hasEquipment = !!(d.truck && d.truck.trim()) || (Array.isArray(d.tools) && d.tools.length > 0);
+  const hasPayout = !!d.payoutHandle && (d.payoutMethod || "bank") !== "bank";
+  const hasZone = !!(d.home && (d.homeRadius || d.home_radius_mi));
+  const items = [
+    { k: "pay", done: hasPayout, label: "Set how you get paid", sub: hasPayout ? payoutMethodDef(d.payoutMethod).label : "Venmo, Cash App, Apple Cash or PayPal", go: onGoAccount },
+    { k: "gear", done: hasEquipment, label: "Add your truck & tools", sub: hasEquipment ? (d.truck || `${(d.tools || []).length} tools`) : "So you only get jobs you're equipped for", go: onGoAccount },
+    { k: "alerts", done: pushOn, label: "Turn on job alerts", sub: pushOn ? "You'll hear new jobs" : "Don't miss jobs while you're online", go: async () => {
+        setBusy(true); try { const ok = await enablePush(); setPushOn(ok); dispatch({ type: "TOAST", msg: ok ? "Alerts on — you'll hear new jobs" : "Allow notifications in your browser to turn these on" }); } catch { /* denied */ } setBusy(false); } },
+    { k: "zone", done: hasZone, label: "Set your home area", sub: hasZone ? "Jobs near you ring first" : "Pick where you want jobs", go: onGoAccount },
+  ];
+  const doneCount = items.filter(i => i.done).length;
+  if (doneCount === items.length) return null;   // fully set up — hide it
+
+  return (
+    <div style={{ background: C.slate, border: `1px solid ${C.amber}55`, borderRadius: 18, padding: S.lg, marginBottom: 14 }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 4 }}>
+        <div style={{ font: `700 16px ${FB}`, color: C.ice }}>Get ready to earn</div>
+        <div style={{ font: `600 12px ${FM}`, color: C.amber }}>{doneCount}/{items.length} done</div>
+      </div>
+      <div style={{ height: 6, borderRadius: 6, background: C.night2, overflow: "hidden", marginBottom: 12 }}>
+        <div style={{ width: `${(doneCount / items.length) * 100}%`, height: "100%", background: C.amber, transition: `width .4s ${EASE}` }} />
+      </div>
+      <div style={{ display: "grid", gap: 8 }}>
+        {items.map((it) => (
+          <button key={it.k} type="button" disabled={it.done || (it.k === "alerts" && busy)} onClick={it.go}
+            style={{ display: "flex", gap: 12, alignItems: "center", textAlign: "left", width: "100%", cursor: it.done ? "default" : "pointer",
+              padding: "11px 12px", borderRadius: 12, background: it.done ? "transparent" : C.night2, border: `1px solid ${it.done ? "transparent" : C.line}`,
+              opacity: it.done ? 0.7 : 1, WebkitTapHighlightColor: "transparent" }}>
+            <span style={{ width: 24, height: 24, borderRadius: 999, flexShrink: 0, display: "grid", placeItems: "center",
+              background: it.done ? C.push : "transparent", border: `2px solid ${it.done ? C.push : C.mistDim}` }}>
+              {it.done && <Icon e="check" s={14} color={C.onPush || "#fff"} strokeWidth={3} />}</span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: "block", font: `600 14.5px ${FB}`, color: C.ice, textDecoration: it.done ? "line-through" : "none" }}>{it.label}</span>
+              <span style={{ display: "block", font: `400 12.5px ${FB}`, color: C.mist, marginTop: 1 }}>{it.sub}</span>
+            </span>
+            {!it.done && <Icon e="chevronright" s={16} color={C.mistDim} />}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DriverDrive({ onGoAccount }) {
   const { state, dispatch } = useStore();
   const LIVE = isLive(state);
   const online = state.driverOnline;
@@ -6060,6 +6113,8 @@ function DriverDrive() {
       <p style={{ font: `400 15px ${FB}`, color: C.mist, margin: "0 0 16px" }}>
         {online ? (LIVE ? `${pool.length} open request${pool.length === 1 ? "" : "s"} nearby` : `${SNOW_DEPTH_IN}" down · 12 open requests nearby`)
           : LIVE ? "Go online to see requests from customers near you." : `${SNOW_DEPTH_IN}" down in Duluth — demand is high right now.`}</p>
+
+      {!online && view === "live" && <DriverSetupChecklist onGoAccount={onGoAccount} />}
 
       {view === "live" && <DriverStormCard onRoute={() => setView("route")} />}
 
