@@ -12,7 +12,7 @@ function LiveMap(props) {
 }
 import { useAuth } from "./lib/auth.jsx";
 import { supabaseEnabled } from "./lib/supabase.js";
-import { recordLegalAcceptance, loadProperties, replaceProperties, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
+import { recordLegalAcceptance, loadProperties, replaceProperties, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
   schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, deleteMyAccount } from "./lib/payments.js";
@@ -167,6 +167,10 @@ const PROMOS = {
   // Screen on iPhone). The server verifies a real push subscription before
   // honoring it, so it can't be faked. One promo per customer.
   NOTIFY: { pct: 0.10, label: "10% off your first plow", source: "notify", firstOnly: true, needsPush: true },
+  // A referral reward the user earned (a neighbor they invited did their first
+  // plow). Server verifies has_referral_credit() before honoring it. Not
+  // first-only — you can earn and use several over time.
+  REFERRAL: { pct: 0.15, label: "15% off — referral reward", source: "referral", referral: true },
 };
 const normPromo = (c) => (c || "").trim().toUpperCase();
 const promoDef = (c) => PROMOS[normPromo(c)] || null;
@@ -379,6 +383,10 @@ function readLink(search) {
   // A promo code in the URL (e.g. /fox21 → /?go=book&code=FOX21) is captured once
   // and remembered, so it survives sign-in and the mapping flow before checkout.
   rememberPromo(q.get("code"));
+  // A referral link (?ref=DRIFT-XXXX) — remember it so we can credit the referrer
+  // once this new user signs up.
+  const rc = (q.get("ref") || "").trim().toUpperCase();
+  if (/^DRIFT-[A-Z0-9]{3,8}$/.test(rc)) { try { localStorage.setItem("drift.refcode", rc); } catch { /* private mode */ } }
 }
 if (typeof window !== "undefined") {
   readLink(window.location.search);
@@ -659,6 +667,7 @@ function reducer(s, a) {
     case "NOTIF_CLEAR": return { ...s, notifications: [] };
     case "RESET": { saveLegal({ customer: null, driver: null }); return { ...initial, legal: { customer: null, driver: null } }; }
     case "TOAST": return { ...s, toast: a.msg };
+    case "REFERRAL_STATUS": return { ...s, referralEarned: a.earned };
     default: return s;
   }
 }
@@ -1806,6 +1815,12 @@ function RiderApp() {
     return () => { alive = false; clearInterval(iv); document.removeEventListener("visibilitychange", ping); };
   }, [state.userId]);
 
+  // Load referral status so an earned reward can auto-apply at booking.
+  useEffect(() => {
+    if (!isLive(state) || !state.userId) return;
+    loadReferral(state.userId).then((r) => { if (r) dispatch({ type: "REFERRAL_STATUS", earned: r.earned || 0 }); }).catch(() => {});
+  }, [state.userId, order?.state]);
+
   const riderTabs = [
     { id: "home", label: "Plow", icon: "snowflake" },
     { id: "props", label: "Properties", icon: "map" },
@@ -2036,9 +2051,12 @@ function RiderHome({ go }) {
   }, []);
   const qRec = quoteJob({ jobType, sqft, linearFt, property: prop, salt, depth });
   const qBase = offer == null ? qRec : withOffer(qRec, offer);
-  // First-plow promo (e.g. FOX21). Discounts the offer, driver pay untouched,
-  // one use per customer. Suppressed once they have a completed plow.
-  const promo = activePromo((state.history || []).length > 0);
+  // A referral reward the user has earned takes precedence over a first-plow
+  // promo; otherwise fall back to a stored first-plow promo (FOX21/NOTIFY).
+  // The server re-checks eligibility before honoring either, so this is just the
+  // on-screen price.
+  const referralReady = (state.referralEarned || 0) > 0;
+  const promo = referralReady ? { code: "REFERRAL", ...PROMOS.REFERRAL } : activePromo((state.history || []).length > 0);
   const q = promo ? applyPromo(qBase, promo) : qBase;
   const tierId = (qRec.tiers.find(t => t.offer === q.offer) || {}).id || "custom";
   // One-tap extras (dig-out, jump-start, quick sidewalk) book at the Standard
@@ -4624,20 +4642,35 @@ function RiderAccount({ onReferral }) {
 // ---- Shared referral card (code, copy, share targets, progress) -----------
 function ReferralHero({ code, reward, subtitle, accent = C.amber }) {
   const { dispatch } = useStore();
-  const copy = () => dispatch({ type: "TOAST", msg: `Code ${code} copied to clipboard` });
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://driftplowing.com";
+  const link = code ? `${origin}/?ref=${encodeURIComponent(code)}` : origin;
+  const msg = `I use DRIFT to get my driveway plowed in Duluth — use my link and we both get 15% off. ${link}`;
+  const toClipboard = async (text, label) => {
+    try { await navigator.clipboard.writeText(text); dispatch({ type: "TOAST", msg: `${label} copied` }); }
+    catch { dispatch({ type: "TOAST", msg: text }); }   // fallback: show it so they can copy manually
+  };
+  const share = async (kind) => {
+    if (kind === "code") return toClipboard(code, `Code ${code}`);
+    if (kind === "link") {
+      if (navigator.share) { try { await navigator.share({ title: "DRIFT", text: msg, url: link }); return; } catch { /* cancelled */ } }
+      return toClipboard(link, "Link");
+    }
+    if (kind === "chat") { window.location.href = `sms:?&body=${encodeURIComponent(msg)}`; return; }
+    if (kind === "mail") { window.location.href = `mailto:?subject=${encodeURIComponent("Get your driveway plowed with DRIFT")}&body=${encodeURIComponent(msg)}`; return; }
+  };
   return (
     <div style={{ borderRadius: 16, padding: 20, position: "relative", overflow: "hidden",
       background: C.slate, border: `1px solid ${accent}55` }}>
       <div style={{ position: "absolute", top: -40, right: -30, fontSize: 130, opacity: .08 }}><Icon e="gift" s={130} /></div>
       <div style={{ font: `700 13px ${FB}`, color: accent, letterSpacing: ".01em" }}>Your code</div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "8px 0 14px" }}>
-        <div style={{ font: `800 31px ${FD}`, textTransform: "uppercase", letterSpacing: ".04em", color: C.ice }}>{code}</div>
-        <button onClick={copy} style={{ ...miniBtn, padding: "6px 10px", borderColor: accent + "66" }}>Copy</button>
+        <div style={{ font: `800 31px ${FD}`, textTransform: "uppercase", letterSpacing: ".04em", color: C.ice }}>{code || "—"}</div>
+        <button onClick={() => share("code")} style={{ ...miniBtn, padding: "6px 10px", borderColor: accent + "66" }}>Copy</button>
       </div>
       <p style={{ font: `500 13px ${FB}`, color: C.mist, margin: "0 0 16px", maxWidth: 300 }}>{subtitle}</p>
       <div style={{ display: "flex", gap: 8 }}>
-        {[["chat", "Text"], ["mail", "Email"], ["link", "Copy link"]].map(([ic, lbl]) => (
-          <button key={lbl} onClick={() => dispatch({ type: "TOAST", msg: `Sharing via ${lbl}…` })}
+        {[["chat", "Text", "chat"], ["mail", "Email", "mail"], ["link", "Share link", "link"]].map(([ic, lbl, kind]) => (
+          <button key={lbl} onClick={() => share(kind)}
             style={{ flex: 1, ...miniBtn, padding: "11px 8px", display: "flex", flexDirection: "column", gap: 4, alignItems: "center" }}>
             <span style={{ fontSize: 17 }}><Icon e={ic} s={17} /></span><span style={{ font: `600 11px ${FB}` }}>{lbl}</span>
           </button>
@@ -4649,50 +4682,54 @@ function ReferralHero({ code, reward, subtitle, accent = C.amber }) {
 
 function RiderReferral({ onBack }) {
   const { state, dispatch } = useStore();
-  const ref = state.riderReferral;
-  const animCredit = useCountUp(ref.credit, 400);
-
-  // demo: simulate inviting + a referred neighbor completing their first plow
-  const simulateInvite = () => {
-    const names = ["Sam P.", "The Olsons", "Rick M.", "Dana K.", "Chris B."];
-    dispatch({ type: "REFER_RIDER", name: names[ref.invited % names.length] });
-    dispatch({ type: "TOAST", msg: "Invite sent!" });
-    setTimeout(() => { dispatch({ type: "REFER_RIDER_CREDIT", idx: 0 });
-      dispatch({ type: "TOAST", msg: `They booked their first plow — you earned $${ref.reward}!` }); }, 1600);
-  };
+  const demo = state.riderReferral;
+  const LIVE = isLive(state);
+  const [live, setLive] = useState(null);
+  useEffect(() => { if (LIVE && state.userId) loadReferral(state.userId).then((r) => r && setLive(r)); }, [LIVE, state.userId]);
+  // Real data when we have it, demo otherwise.
+  const code = live?.code || demo.code;
+  const invited = live ? live.invited : demo.invited;
+  const earned = live ? live.earned : 0;       // unredeemed rewards available now
+  const reward = demo.reward;                   // 15% off, shown as "$15" style
 
   return (
     <Fade k="rref"><section style={{ paddingTop: 18 }}>
       <button onClick={onBack} style={{ ...miniBtn, marginBottom: 14 }}>‹ Account</button>
       <Eyebrow>Referrals</Eyebrow>
-      <h2 style={h2}>Give $15, get $15</h2>
+      <h2 style={h2}>Give 15%, get 15%</h2>
 
-      {/* credit banner */}
+      {/* reward ready banner */}
+      {earned > 0 && (
+        <div style={{ display: "flex", gap: 11, alignItems: "center", background: C.good + "12", border: `1px solid ${C.good}55`,
+          borderRadius: 14, padding: "13px 15px", marginBottom: 14 }}>
+          <Icon e="gift" s={20} color={C.good} />
+          <div style={{ font: `600 14.5px/1.4 ${FB}`, color: C.ice }}>
+            You've got {earned > 1 ? `${earned} rewards` : "a reward"} ready — 15% off your next plow, applied automatically at checkout.</div>
+        </div>
+      )}
+
+      {/* stats */}
       <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>
         <div style={{ flex: 1, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 12, padding: 14 }}>
-          <div style={{ font: `800 28px ${FD}`, textTransform: "uppercase", color: C.amber }}>${animCredit}</div>
-          <div style={{ font: `500 13px ${FB}`, color: C.mist }}>Credit earned</div>
+          <div style={{ font: `800 28px ${FD}`, textTransform: "uppercase", color: earned > 0 ? C.good : C.amber }}>{earned}</div>
+          <div style={{ font: `500 13px ${FB}`, color: C.mist }}>Rewards ready</div>
         </div>
         <div style={{ flex: 1, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 12, padding: 14 }}>
-          <div style={{ font: `800 28px ${FD}`, textTransform: "uppercase", color: C.ice }}>{ref.invited}</div>
-          <div style={{ font: `500 13px ${FB}`, color: C.mist }}>Neighbors invited</div>
+          <div style={{ font: `800 28px ${FD}`, textTransform: "uppercase", color: C.ice }}>{invited}</div>
+          <div style={{ font: `500 13px ${FB}`, color: C.mist }}>Neighbors joined</div>
         </div>
       </div>
 
-      <ReferralHero code={ref.code} reward={ref.reward}
-        subtitle={`Share your code. When a neighbor books their first plow, you both get $${ref.reward} in credit — stacked toward your next storm.`} />
-
-      <div style={{ marginTop: 14 }}>
-        <Btn full onClick={simulateInvite}>Invite a neighbor</Btn>
-      </div>
+      <ReferralHero code={code} reward={reward}
+        subtitle={`Share your code. When a neighbor books their first plow, you both get 15% off — them on that plow, you on your next.`} />
 
       {/* how it works */}
       <div style={{ marginTop: 18 }}>
         <Eyebrow color={C.mist}>How it works</Eyebrow>
         <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
           {[["1", "Share your code", "Text or email it to a neighbor."],
-            ["2", "They book a plow", "Your code applies $" + ref.reward + " off their first job."],
-            ["3", "You both earn", "$" + ref.reward + " credit lands when their plow completes."]].map(([n, t, d]) => (
+            ["2", "They book a plow", "Your code takes 15% off their first job."],
+            ["3", "You get 15% off", "Your reward unlocks when their plow is done — used automatically on your next plow."]].map(([n, t, d]) => (
             <div key={n} style={{ display: "flex", gap: 12, alignItems: "flex-start", background: C.slate,
               border: `1px solid ${C.line}`, borderRadius: 12, padding: 13 }}>
               <div style={{ width: 22, height: 22, borderRadius: "50%", background: C.amber, color: C.onAmber,
@@ -4704,12 +4741,12 @@ function RiderReferral({ onBack }) {
         </div>
       </div>
 
-      {/* activity */}
-      {ref.activity.length > 0 && (
+      {/* activity (demo detail only; live mode shows the counts above) */}
+      {!live && demo.activity.length > 0 && (
         <div style={{ marginTop: 18 }}>
           <Eyebrow color={C.mist}>Your invites</Eyebrow>
           <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
-            {ref.activity.map((x, i) => (
+            {demo.activity.map((x, i) => (
               <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
                 background: C.slate, border: `1px solid ${C.line}`, borderRadius: 12, padding: 13 }}>
                 <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
@@ -5285,11 +5322,14 @@ function RegularsSheet({ onClose }) {
   );
 }
 
-// Share a link that brings another plow owner to the Drive page (tracked by ?ref=).
+// Share a link that brings another plow owner to the Drive page, carrying the
+// driver's real referral code so both earn when the new driver gets going.
 async function inviteDriver(state, dispatch) {
-  const first = (state.driver.name || "driver").split(" ")[0].toLowerCase().replace(/[^a-z0-9]/g, "") || "driver";
-  const url = `https://driftplowing.com/drive.html?ref=driver-${first}`;
-  const text = "I plow driveways through DRIFT. You pick the jobs, keep 80% plus a $10 call-out on each one, and get paid through Stripe.";
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://driftplowing.com";
+  let code = null;
+  if (isLive(state) && state.userId) { try { const r = await loadReferral(state.userId); code = r?.code || null; } catch { /* ignore */ } }
+  const url = code ? `${origin}/drive.html?ref=${encodeURIComponent(code)}` : `${origin}/drive.html`;
+  const text = "I plow driveways through DRIFT. You pick the jobs, keep 80% plus a $10 call-out on each one, and get paid fast. Use my link and we both get a bonus.";
   try {
     if (navigator.share) { await navigator.share({ title: "Plow with DRIFT", text, url }); return; }
     await navigator.clipboard.writeText(`${text} ${url}`);
@@ -7576,36 +7616,46 @@ function DriverAccount({ onReferral }) {
 function DriverReferral({ onBack }) {
   const { state, dispatch } = useStore();
   const ref = state.driverReferral;
-  const simulate = () => {
-    const names = ["Tyler R.", "Jake M.", "Cody W.", "Brett L."];
-    dispatch({ type: "REFER_DRIVER", name: names[ref.invited % names.length] });
-    dispatch({ type: "TOAST", msg: "Driver invite sent!" });
-  };
+  const LIVE = isLive(state);
+  const [live, setLive] = useState(null);
+  useEffect(() => { if (LIVE && state.userId) loadReferral(state.userId).then((r) => r && setLive(r)); }, [LIVE, state.userId]);
+  const code = live?.code || ref.code;
+  const invited = live ? live.invited : ref.invited;
+  const earned = live ? live.earned : 0;        // referred drivers who've done their first job (bonus owed)
   return (
     <Fade k="dref"><section style={{ paddingTop: 18 }}>
       <button onClick={onBack} style={{ ...miniBtn, marginBottom: 14 }}>‹ Back</button>
       <Eyebrow color={C.push}>Driver referrals</Eyebrow>
       <h2 style={h2}>Earn ${ref.reward} per driver</h2>
 
+      {earned > 0 && (
+        <div style={{ display: "flex", gap: 11, alignItems: "center", background: C.push + "12", border: `1px solid ${C.push}55`,
+          borderRadius: 14, padding: "13px 15px", marginBottom: 14 }}>
+          <Icon e="gift" s={20} color={C.push} />
+          <div style={{ font: `600 14.5px/1.4 ${FB}`, color: C.ice }}>
+            {earned} referred driver{earned > 1 ? "s" : ""} got going — DRIFT adds ${ref.reward * earned} to your next Monday payout.</div>
+        </div>
+      )}
+
       <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>
         <div style={{ flex: 1, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 12, padding: 14 }}>
-          <div style={{ font: `800 28px ${FD}`, textTransform: "uppercase", color: C.push }}>${ref.credit}</div>
+          <div style={{ font: `800 28px ${FD}`, textTransform: "uppercase", color: C.push }}>{earned}</div>
           <div style={{ font: `500 13px ${FB}`, color: C.mist }}>Bonuses earned</div>
         </div>
         <div style={{ flex: 1, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 12, padding: 14 }}>
-          <div style={{ font: `800 28px ${FD}`, textTransform: "uppercase", color: C.ice }}>{ref.invited}</div>
+          <div style={{ font: `800 28px ${FD}`, textTransform: "uppercase", color: C.ice }}>{invited}</div>
           <div style={{ font: `500 13px ${FB}`, color: C.mist }}>Drivers referred</div>
         </div>
       </div>
 
-      <ReferralHero code={ref.code} reward={ref.reward} accent={C.push}
-        subtitle={`Share your code with plow operators. You earn $${ref.reward} once each referred driver completes ${ref.threshold} jobs.`} />
+      <ReferralHero code={code} reward={ref.reward} accent={C.push}
+        subtitle={`Share your code with plow operators. You earn $${ref.reward} once each referred driver completes their first job — added to your weekly payout.`} />
 
       <div style={{ marginTop: 14 }}>
-        <Btn full kind="good" onClick={simulate}>Invite a driver</Btn>
+        <Btn full kind="good" onClick={() => inviteDriver(state, dispatch)}>Invite a driver</Btn>
       </div>
 
-      {ref.activity.length > 0 && (
+      {!live && ref.activity.length > 0 && (
         <div style={{ marginTop: 18 }}>
           <Eyebrow color={C.mist}>Referred drivers</Eyebrow>
           <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
@@ -7930,6 +7980,12 @@ function Shell({ startEntered = false }) {
         profile: { name: prof.name || "", phone: prof.phone || "", email: prof.email || auth.user.email || "" },
         properties: props });
       loadAccountStats(uid).then((st) => { if (!cancelled && st) dispatch({ type: "ACCOUNT_STATS", ...st }); }).catch(() => {});
+      // If they arrived via a neighbor's referral link (?ref=DRIFT-XXXX), record it
+      // once. The server ignores unknown codes, self-referrals, and repeats.
+      try {
+        const rc = localStorage.getItem("drift.refcode");
+        if (rc) { recordReferral(rc, uid).finally(() => { try { localStorage.removeItem("drift.refcode"); } catch { /* ignore */ } }); }
+      } catch { /* private mode: no stored code */ }
       // Already agreed on another phone? Don't make them agree again here.
       loadMyAcceptances(uid, LEGAL_VERSION).then((rows) => {
         if (cancelled) return;

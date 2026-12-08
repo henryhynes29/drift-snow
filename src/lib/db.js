@@ -421,6 +421,32 @@ export async function driverHeartbeat(userId, loc) {
     .select("is_online, offline_reason, idle_warned_at, active_at, online_since").maybeSingle();
 }
 
+// ---------- Referrals ----------
+// The signed-in user's referral code + how their invites are doing.
+export async function loadReferral(userId) {
+  if (!supabaseEnabled || !isUuid(userId)) return null;
+  try {
+    const [{ data: me }, { data: refs }] = await Promise.all([
+      supabase.from("profiles").select("referral_code").eq("id", userId).maybeSingle(),
+      supabase.from("referrals").select("status, kind, created_at, earned_at, redeemed_at").eq("referrer_id", userId),
+    ]);
+    const rows = refs || [];
+    return {
+      code: me?.referral_code || null,
+      invited: rows.length,
+      joined: rows.filter(r => r.status === "joined").length,
+      earned: rows.filter(r => r.status === "earned").length,      // unredeemed rewards available now
+      redeemed: rows.filter(r => r.status === "redeemed").length,
+    };
+  } catch { return null; }
+}
+// Record that this (new) user arrived with someone's code. Safe to call once after signup.
+export async function recordReferral(code, userId) {
+  if (!supabaseEnabled || !isUuid(userId) || !code) return { data: false };
+  try { const { data } = await supabase.rpc("record_referral", { p_code: code, p_invitee: userId }); return { data: !!data }; }
+  catch (e) { return { error: e }; }
+}
+
 // ---------- Customer presence ----------
 // A light "I'm in the app" ping so the owner's Live board can show who's active
 // now. Just bumps last_seen_at; no location, no status.
