@@ -12,7 +12,7 @@ function LiveMap(props) {
 }
 import { useAuth } from "./lib/auth.jsx";
 import { supabaseEnabled } from "./lib/supabase.js";
-import { recordLegalAcceptance, loadProperties, replaceProperties, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
+import { recordLegalAcceptance, loadProperties, replaceProperties, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
   schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, deleteMyAccount } from "./lib/payments.js";
@@ -374,12 +374,12 @@ const AdminApp = React.lazy(() => import("./Admin.jsx"));
 // ---- Deep links: notification taps + home-screen shortcuts ----------------
 // ?job=<id> (customer job) · ?offer=<id> (driver: a new request) · ?route=1
 // (driver: scheduled route / check-in) · ?go=book|jumpstart|drive · ?rebook=1
-const deepLink = { job: null, offer: null, route: false, go: null, rebook: false, stay: false, confirm: null, code: null };
+const deepLink = { job: null, offer: null, route: false, go: null, rebook: false, stay: false, confirm: null, code: null, property: null, auto: false };
 const linkListeners = new Set();
 function readLink(search) {
   const q = new URLSearchParams(search || "");
   Object.assign(deepLink, { job: q.get("job"), offer: q.get("offer"), route: q.has("route"), go: q.get("go"), rebook: q.has("rebook"),
-    stay: q.has("stay"), confirm: q.get("confirm"), code: q.get("code") });
+    stay: q.has("stay"), confirm: q.get("confirm"), code: q.get("code"), property: q.get("property"), auto: q.has("auto") });
   // A promo code in the URL (e.g. /fox21 → /?go=book&code=FOX21) is captured once
   // and remembered, so it survives sign-in and the mapping flow before checkout.
   rememberPromo(q.get("code"));
@@ -1820,6 +1820,23 @@ function RiderApp() {
     if (!isLive(state) || !state.userId) return;
     loadReferral(state.userId).then((r) => { if (r) dispatch({ type: "REFERRAL_STATUS", earned: r.earned || 0 }); }).catch(() => {});
   }, [state.userId, order?.state]);
+
+  // Reflect the active property's saved auto-plow setting into app state.
+  useEffect(() => {
+    const p = state.activeProperty;
+    if (!p) return;
+    if (p.autoPlow != null && p.autoPlow !== state.autoPlow)
+      dispatch({ type: "AUTOPLOW", v: !!p.autoPlow, threshold: p.autoPlowThreshold ?? state.autoPlowThreshold });
+  }, [state.activeProperty?.id]);
+
+  // Auto-plow nudge tapped (?property=<id>&auto=1): open that driveway to book.
+  const dl = useDeepLink();
+  useEffect(() => {
+    if (!dl.property || !state.properties?.length) return;
+    const p = state.properties.find((x) => String(x.id) === String(dl.property));
+    if (p) { dispatch({ type: "SET_PROPERTY", p }); setTab("home"); }
+    consumeLink("property");
+  }, [dl.property, state.properties?.length]);
 
   const riderTabs = [
     { id: "home", label: "Plow", icon: "snowflake" },
@@ -3873,6 +3890,12 @@ let editPropertyOnOpen = null;
 
 function RiderProperties({ onBackToBook }) {
   const { state, dispatch } = useStore();
+  // Persist the auto-plow threshold to the active property (debounced) when it's on.
+  useEffect(() => {
+    if (!isLive(state) || !state.autoPlow || !state.activeProperty?.id) return;
+    const t = setTimeout(() => { setAutoPlow(state.activeProperty.id, true, state.autoPlowThreshold).catch(() => {}); }, 600);
+    return () => clearTimeout(t);
+  }, [state.autoPlowThreshold, state.autoPlow, state.activeProperty?.id]);
   // Opened from "Mark hazards" on the booking screen → jump straight into that property's map.
   const [fromBooking] = useState(() => !!editPropertyOnOpen);
   const [editing, setEditing] = useState(() => {
@@ -3979,18 +4002,20 @@ function RiderProperties({ onBackToBook }) {
 
       {state.properties.length > 0 && <Btn full kind="dark" onClick={startNew}>+ Add a property</Btn>}
 
-      {/* auto-plow — no contract: set a snow trigger, only pay when it snows (demo only until weather-based dispatch exists) */}
-      {!isLive(state) && <div style={{ marginTop: S.xl }}>
+      {/* auto-plow — set a snow trigger once; when it snows that much we text you
+          to send a plow with one tap (we never charge without your tap). */}
+      {<div style={{ marginTop: S.xl }}>
         <Eyebrow>Auto-plow</Eyebrow>
         <Card active={state.autoPlow} onClick={() => { const turningOn = !state.autoPlow; dispatch({ type: "AUTOPLOW", v: turningOn });
-          dispatch({ type: "TOAST", msg: turningOn ? `Auto-plow on — we'll dispatch at ${state.autoPlowThreshold}"+ snow` : "Auto-plow off" }); }}
+          if (isLive(state) && state.activeProperty?.id) setAutoPlow(state.activeProperty.id, turningOn, state.autoPlowThreshold).catch(() => {});
+          dispatch({ type: "TOAST", msg: turningOn ? `Auto-plow on — we'll text you at ${state.autoPlowThreshold}"+ snow` : "Auto-plow off" }); }}
           style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 10, gap: 12 }}>
           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
             <div style={{ width: 40, height: 40, borderRadius: 12, background: state.autoPlow ? C.amber + "1E" : C.night2,
               display: "grid", placeItems: "center", fontSize: 19, flexShrink: 0 }}><Icon e="repeat" s={19} /></div>
             <div><div style={{ font: `700 14px ${FB}` }}>Auto-plow this winter</div>
               <div style={{ font: `500 13px ${FB}`, color: C.mist, marginTop: 2 }}>
-                {state.autoPlow ? `Dispatches at ${state.autoPlowThreshold}"+ · cancel anytime` : "Set a trigger once — only pay when it snows, no contract"}</div></div>
+                {state.autoPlow ? `We'll text you to send a plow at ${state.autoPlowThreshold}"+ · one tap, no charge until it's done` : "Set it once — when it snows this much, we text you to send a plow in one tap"}</div></div>
           </div>
           <Toggle on={state.autoPlow} />
         </Card>
@@ -4027,7 +4052,7 @@ function RiderProperties({ onBackToBook }) {
               <span style={{ font: `500 12px/1.45 ${FB}`, color: C.mist }}>
                 Next storm: <b style={{ color: C.ice }}>{FORECAST.low}–{FORECAST.high}" {FORECAST.when}</b>.{" "}
                 {FORECAST.high >= state.autoPlowThreshold
-                  ? <b style={{ color: C.push }}>Meets your {state.autoPlowThreshold}" trigger — you're queued.</b>
+                  ? <b style={{ color: C.push }}>Meets your {state.autoPlowThreshold}" trigger — we'll text you to send a plow.</b>
                   : <span style={{ color: C.mistDim }}>Below your {state.autoPlowThreshold}" trigger — we'll sit this one out.</span>}
               </span>
             </div>

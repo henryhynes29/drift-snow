@@ -81,6 +81,39 @@ export async function snowCheck({ force = false } = {}) {
   return { forecast: f, ...r };
 }
 
+// Auto-plow (notify-to-confirm): when snow that has ALREADY fallen crosses a
+// property's threshold, nudge that customer with a one-tap "send my plow" — we
+// never charge without their tap. One nudge per property per storm (24h cooldown).
+export async function autoPlowCheck({ force = false } = {}) {
+  if (!admin) return { skipped: "no database" };
+  const f = await forecastSnow({ fresh: true });
+  const fell = Number(f.last24 || 0);
+  if (!force && fell < 1) return { fell, sent: 0, reason: "no snow on the ground" };
+  // properties opted into auto-plow, whose threshold the fallen snow meets,
+  // and that we haven't nudged in the last 24h
+  const dayAgo = new Date(Date.now() - 24 * 3600e3).toISOString();
+  const { data: props, error } = await admin.from("properties")
+    .select("id, user_id, label, address, auto_plow_threshold, last_auto_plow_at")
+    .eq("auto_plow", true);
+  if (error) return { fell, sent: 0, reason: error.message };
+  let sent = 0;
+  for (const p of props || []) {
+    const thr = Number(p.auto_plow_threshold || 2);
+    if (fell < thr) continue;
+    if (!force && p.last_auto_plow_at && p.last_auto_plow_at > dayAgo) continue;  // already nudged this storm
+    try {
+      await admin.from("properties").update({ last_auto_plow_at: new Date().toISOString() }).eq("id", p.id);
+      await pushTo([p.user_id], {
+        title: `${Math.round(fell)}" down — send your plow?`,
+        body: `${p.label || p.address || "Your driveway"} hit your ${thr}" auto-plow line. Tap to send a plow now — you set the price, you only pay once it's done.`,
+        tag: `autoplow-${p.id}`, url: `/?go=book&property=${p.id}&auto=1`,
+      });
+      sent += 1;
+    } catch (e) { console.error("[autoplow]", p.id, e.message); }
+  }
+  return { fell, sent, properties: (props || []).length };
+}
+
 // Storm mode: tell drivers how much work is waiting so they plan their night.
 async function stormDriverAlert(f) {
   const now = new Date().toISOString();

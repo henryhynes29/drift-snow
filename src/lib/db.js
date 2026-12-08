@@ -42,6 +42,9 @@ function toPropRow(p, ownerId) {
     instructions: p.instructions || null,
     zones: p.zones || [],
     size: p.size || null,
+    // preserve auto-plow across saves (replace-all would otherwise wipe it)
+    ...(p.autoPlow != null ? { auto_plow: !!p.autoPlow } : {}),
+    ...(p.autoPlowThreshold != null ? { auto_plow_threshold: p.autoPlowThreshold } : {}),
   };
 }
 export function fromPropRow(r) {
@@ -60,6 +63,8 @@ export function fromPropRow(r) {
     instructions: r.instructions,
     zones: r.zones || [],
     size: r.size || null,
+    autoPlow: !!r.auto_plow,
+    autoPlowThreshold: r.auto_plow_threshold ?? 2,
   };
 }
 

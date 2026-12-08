@@ -170,7 +170,17 @@ create trigger referral_on_redeem_trg after insert on public.jobs
   for each row execute function public.referral_on_redeem();
 
 -- ============================================================
+--  PART B — AUTO-PLOW (notify-to-confirm)
+--  When snow that's already fallen crosses a property's auto_plow_threshold,
+--  the daily job nudges that customer with a one-tap "send my plow" push.
+--  We never charge without their tap — this column just stops us from nudging
+--  the same driveway twice in one storm.
+-- ============================================================
+alter table public.properties add column if not exists last_auto_plow_at timestamptz;
+
+-- ============================================================
 --  Done. Quick checks (optional):
 --    select referral_code from public.profiles limit 3;
 --    select public.promo_pct('REFERRAL');   -- 0.15
+--    select auto_plow, auto_plow_threshold, last_auto_plow_at from public.properties limit 3;
 -- ============================================================

@@ -19,7 +19,7 @@ import {
   updateProfile, readJson, send, driverPayoutsReady, payDriverForJob, markAuthorized, announceJob,
   onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, ownerIds, pushTo, logServerError, driversFor, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND,
 } from "./_lib.js";
-import { snowCheck } from "./_weather.js";
+import { snowCheck, autoPlowCheck } from "./_weather.js";
 
 const OPEN = ["requested", "scheduled"];
 const NO_STRIPE_OK = ["announce", "tick", "sched-claim", "sched-backout", "sched-checkin", "sched-start", "market", "preview-jobs", "report-issue", "release-job",
@@ -1269,12 +1269,14 @@ async function sweep(req) {
   // Same daily run: check the forecast and send a snow alert if a storm is coming.
   let snow = null;
   try { snow = await snowCheck(); } catch (e) { console.error("[pay:snow]", e.message); }
+  let autoPlow = null;
+  try { autoPlow = await autoPlowCheck(); } catch (e) { console.error("[pay:autoplow]", e.message); }
   let sched = null;
   try { sched = await tick(); } catch (e) { console.error("[pay:tick]", e.message); }
   // On Sundays, send each active driver a weekly earnings recap ("paid tomorrow").
   let recap = null;
   try { recap = await weeklyRecap(); } catch (e) { console.error("[pay:recap]", e.message); }
-  return { released, snow, sched, recap };
+  return { released, snow, autoPlow, sched, recap };
 }
 
 // Sunday recap: "You earned $X this week across N jobs — paid tomorrow."
