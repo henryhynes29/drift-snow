@@ -6012,21 +6012,35 @@ function DriverDrive({ onGoAccount }) {
   const pool = showAll ? allPool : allPool.filter(j => inMyZone(state.driver, j));
   const outsideZone = allPool.length - pool.length;
   const [passed, setPassed] = useState(() => new Set());
+  const passedRef = useRef(passed);
+  useEffect(() => { passedRef.current = passed; }, [passed]);
   const [claiming, setClaiming] = useState(false);
   const [browseJob, setBrowseJob] = useState(null);
   const [poolError, setPoolError] = useState(false);
   const [poolRetry, setPoolRetry] = useState(0);
   // Jobs already open when you go online show in the list; only NEW ones ring.
   const seen = useRef(new Set()), primed = useRef(false);
+  const prevPool = useRef(new Map());   // jobId -> order, to spot ones taken by someone else
   useEffect(() => {
-    if (!LIVE || !online) { setPool([]); primed.current = false; return; }
+    if (!LIVE || !online) { setPool([]); primed.current = false; prevPool.current = new Map(); return; }
     let on = true;
     const load = () => listOpenJobs().then(({ data, error }) => {
       if (!on) return;
       if (error) { setPoolError(true); return; }
       setPoolError(false);
       const rows = (data || []).filter(r => r.customer_id !== state.userId).map(r => rowToOrder(r));
+      // A job that was open last refresh but is gone now — and that WE didn't pass —
+      // was taken by another driver. One quiet note so the feed doesn't feel dead.
+      if (primed.current) {
+        const nowIds = new Set(rows.map(r => r.jobId));
+        let takenNear = 0;
+        prevPool.current.forEach((job, id) => {
+          if (!nowIds.has(id) && !passedRef.current.has(id) && (!job.expiresAt || job.expiresAt > Date.now()) && inMyZone(state.driver, job)) takenNear += 1;
+        });
+        if (takenNear > 0) dispatch({ type: "TOAST", msg: takenNear === 1 ? "A nearby job was just taken by another driver" : `${takenNear} nearby jobs were just taken` });
+      }
       if (!primed.current) { rows.forEach(r => seen.current.add(r.jobId)); primed.current = true; }
+      prevPool.current = new Map(rows.map(r => [r.jobId, r]));
       setPool(rows);
     }).catch(() => { if (on) setPoolError(true); });
     load();

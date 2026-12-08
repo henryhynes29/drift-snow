@@ -1271,5 +1271,40 @@ async function sweep(req) {
   try { snow = await snowCheck(); } catch (e) { console.error("[pay:snow]", e.message); }
   let sched = null;
   try { sched = await tick(); } catch (e) { console.error("[pay:tick]", e.message); }
-  return { released, snow, sched };
+  // On Sundays, send each active driver a weekly earnings recap ("paid tomorrow").
+  let recap = null;
+  try { recap = await weeklyRecap(); } catch (e) { console.error("[pay:recap]", e.message); }
+  return { released, snow, sched, recap };
+}
+
+// Sunday recap: "You earned $X this week across N jobs — paid tomorrow."
+// Runs inside the daily sweep but only does anything on Sundays (US Central).
+async function weeklyRecap() {
+  const nowCt = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Chicago" }));
+  if (nowCt.getDay() !== 0) return { skipped: "not sunday" };
+  // start of this week (Mon 00:00 CT) — the payout period ending tomorrow
+  const monday = new Date(nowCt); monday.setDate(nowCt.getDate() - 6); monday.setHours(0, 0, 0, 0);
+  const since = monday.toISOString();
+  const { data: jobs } = await admin.from("jobs")
+    .select("driver_id, driver_pay, tip, completed_at")
+    .eq("status", "completed").gte("completed_at", since).not("driver_id", "is", null);
+  const byDriver = new Map();
+  for (const j of jobs || []) {
+    const cur = byDriver.get(j.driver_id) || { amt: 0, n: 0 };
+    cur.amt += Number(j.driver_pay || 0) + Number(j.tip || 0); cur.n += 1;
+    byDriver.set(j.driver_id, cur);
+  }
+  let sent = 0;
+  for (const [driverId, { amt, n }] of byDriver) {
+    if (amt <= 0) continue;
+    try {
+      await pushTo([driverId], {
+        title: `Your week: $${amt.toFixed(2)} 🏔️`,
+        body: `${n} job${n === 1 ? "" : "s"} this week. Your payout lands tomorrow (Monday).`,
+        tag: `recap-${since.slice(0, 10)}`, url: "/?driver=1&tab=earn",
+      });
+      sent += 1;
+    } catch (e) { console.error("[recap]", driverId, e.message); }
+  }
+  return { sent, drivers: byDriver.size };
 }
