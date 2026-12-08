@@ -12,7 +12,7 @@ function LiveMap(props) {
 }
 import { useAuth } from "./lib/auth.jsx";
 import { supabaseEnabled } from "./lib/supabase.js";
-import { recordLegalAcceptance, loadProperties, replaceProperties, rateJob, pushDriverLocation, driverHeartbeat, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
+import { recordLegalAcceptance, loadProperties, replaceProperties, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
   schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, deleteMyAccount } from "./lib/payments.js";
@@ -1794,6 +1794,17 @@ function RiderApp() {
   const [tab, setTab] = useState("home");
   const [sub, setSub] = useState(null); // e.g. "referral"
   const order = state.order;
+
+  // Light presence ping so the owner's Live board can see active customers.
+  useEffect(() => {
+    if (!isLive(state) || !state.userId) return;
+    let alive = true;
+    const ping = () => { if (alive && document.visibilityState === "visible") customerHeartbeat(state.userId); };
+    ping();
+    const iv = setInterval(ping, 120000);
+    document.addEventListener("visibilitychange", ping);
+    return () => { alive = false; clearInterval(iv); document.removeEventListener("visibilitychange", ping); };
+  }, [state.userId]);
 
   const riderTabs = [
     { id: "home", label: "Plow", icon: "snowflake" },

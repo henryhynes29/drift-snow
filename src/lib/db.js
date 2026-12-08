@@ -421,6 +421,15 @@ export async function driverHeartbeat(userId, loc) {
     .select("is_online, offline_reason, idle_warned_at, active_at, online_since").maybeSingle();
 }
 
+// ---------- Customer presence ----------
+// A light "I'm in the app" ping so the owner's Live board can show who's active
+// now. Just bumps last_seen_at; no location, no status.
+export async function customerHeartbeat(userId) {
+  if (!supabaseEnabled || !isUuid(userId)) return { data: null };
+  return supabase.from("profiles").update({ last_seen_at: new Date().toISOString() }).eq("id", userId)
+    .then(() => ({ data: true }), () => ({ data: null }));
+}
+
 // ---------- Driver location (live tracking) ----------
 export async function pushDriverLocation(driverId, lng, lat, heading) {
   if (!supabaseEnabled) return off();

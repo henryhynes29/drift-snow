@@ -150,10 +150,18 @@ const ACTIONS = {
   // ---------- live storm-day map: online drivers + open / active jobs ----------
   async live() {
     const soon = new Date(Date.now() + 12 * 3600e3).toISOString();
-    const [drivers, jobs] = await Promise.all([
+    // "Active now" = seen in the app in the last 10 minutes.
+    const activeSince = new Date(Date.now() - 10 * 60e3).toISOString();
+    // "Today" = midnight Duluth time.
+    const ctParts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const dayStart = new Date(`${ctParts}T00:00:00-06:00`).toISOString();   // CST (-06); DST drift of 1h is harmless for a day bucket
+    const [drivers, jobs, activeCustomers, todayJobs, todaySignups] = await Promise.all([
       all("profiles", "id, name, email, truck, is_online, online_since, active_at, last_seen_at", (q) => q.eq("is_driver", true).eq("is_online", true)),
       all("jobs", "id, status, address, lat, lng, price, driver_id, scheduled_for, created_at, expires_at, payment_status",
         (q) => q.in("status", ["requested", "scheduled", "accepted", "enroute", "plowing"]).order("created_at", { ascending: false }).limit(300)),
+      all("profiles", "id, name, email, last_seen_at", (q) => q.eq("is_driver", false).gte("last_seen_at", activeSince).order("last_seen_at", { ascending: false }).limit(100)).catch(() => []),
+      all("jobs", "status, price, tip, driver_pay, refunded_amount, driver_clawback, payment_status, created_at, completed_at", (q) => q.gte("created_at", dayStart)).catch(() => []),
+      all("profiles", "id, is_driver, created_at", (q) => q.gte("created_at", dayStart)).catch(() => []),
     ]);
     const now = new Date().toISOString();
     const held = (j) => ["authorized", "not_required"].includes(j.payment_status); // card held (or payments off) — drivers can see it
@@ -177,6 +185,23 @@ const ACTIONS = {
       jobs: active.map((j) => ({ id: j.id, status: j.status, address: j.address, price: num(j.price), driver: nm(j.driver_id),
         scheduledFor: j.scheduled_for, createdAt: j.created_at,
         lat: j.lat ?? null, lng: j.lng ?? null })),
+      // customers in the app right now (seen in the last 10 min)
+      customersActive: (activeCustomers || []).map((c) => ({ id: c.id, name: c.name || c.email, seenAt: c.last_seen_at })),
+      // today's totals (since midnight Duluth time)
+      today: (() => {
+        const paidToday = (todayJobs || []).filter((j) => ["captured", "refunded"].includes(j.payment_status));
+        const completedToday = (todayJobs || []).filter((j) => j.status === "completed");
+        const gross = paidToday.reduce((s, j) => s + num(j.price) - num(j.refunded_amount) + num(j.tip), 0);
+        const driverPay = paidToday.reduce((s, j) => s + num(j.driver_pay) - num(j.driver_clawback), 0);
+        return {
+          jobsBooked: (todayJobs || []).length,
+          jobsCompleted: completedToday.length,
+          gross: round2(gross),
+          driftRevenue: round2(gross - driverPay),
+          newCustomers: (todaySignups || []).filter((p) => !p.is_driver).length,
+          newDrivers: (todaySignups || []).filter((p) => p.is_driver).length,
+        };
+      })(),
       at: new Date().toISOString(),
     };
   },

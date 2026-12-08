@@ -537,15 +537,32 @@ function LiveBoard() {
   const active = d.jobs.filter((j) => ["accepted", "enroute", "plowing"].includes(j.status)).length;
   const sched = d.jobs.filter((j) => j.status === "scheduled").length;
   const online = d.drivers.filter((x) => x.online).length;
+  const custActive = d.customersActive || [];
+  const t = d.today || {};
   const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(150px,1fr))", gap: 12 };
   const legend = [["Waiting", "#FFB020"], ["Scheduled", "#4C9BFF"], ["In progress", "#3DDC84"]];
   return (
     <div style={{ display: "grid", gap: 18 }}>
-      <div style={grid}>
-        <Tile label="Drivers online" value={online} sub={`${d.drivers.filter((x) => x.busy).length} on a job`} tone="info" />
-        <Tile label="Waiting for a driver" value={waiting} tone={waiting ? "amber" : undefined} sub={waiting > online ? "More jobs than drivers — send a driver alert" : undefined} />
-        <Tile label="In progress" value={active} tone="good" />
-        <Tile label="Scheduled, next 12h" value={sched} />
+      {/* who's here right now */}
+      <div>
+        <div style={{ font: `600 13px ${FM}`, letterSpacing: ".04em", textTransform: "uppercase", color: C.mistDim, margin: "0 0 10px" }}>Right now</div>
+        <div style={grid}>
+          <Tile label="Drivers online" value={online} sub={`${d.drivers.filter((x) => x.busy).length} on a job`} tone="info" />
+          <Tile label="Customers active" value={custActive.length} sub={custActive.length ? "in the app now" : "none right now"} tone={custActive.length ? "good" : undefined} />
+          <Tile label="Waiting for a driver" value={waiting} tone={waiting ? "amber" : undefined} sub={waiting > online ? "More jobs than drivers" : undefined} />
+          <Tile label="In progress" value={active} tone="good" />
+          <Tile label="Scheduled, next 12h" value={sched} />
+        </div>
+      </div>
+      {/* today so far */}
+      <div>
+        <div style={{ font: `600 13px ${FM}`, letterSpacing: ".04em", textTransform: "uppercase", color: C.mistDim, margin: "0 0 10px" }}>Today so far</div>
+        <div style={grid}>
+          <Tile label="Jobs booked" value={t.jobsBooked ?? 0} sub={`${t.jobsCompleted ?? 0} completed`} />
+          <Tile label="Revenue (gross)" value={money(t.gross ?? 0)} />
+          <Tile label="DRIFT revenue" value={money(t.driftRevenue ?? 0)} tone="good" />
+          <Tile label="New customers" value={t.newCustomers ?? 0} sub={t.newDrivers ? `+${t.newDrivers} driver${t.newDrivers > 1 ? "s" : ""}` : undefined} />
+        </div>
       </div>
       <div style={card()}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
@@ -581,6 +598,18 @@ function LiveBoard() {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ font: `500 14px ${FB}` }}>{x.name || "Driver"}</div>
                 <div style={{ font: `400 12.5px ${FB}`, color: C.mistDim }}>{x.online ? `Online ${mins(x.onlineSince)}` : "Offline"}{x.busy ? ` · ${x.busy} job${x.busy > 1 ? "s" : ""}` : x.online && x.activeAt ? ` · idle ${mins(x.activeAt)}` : ""}{x.seenAt ? ` · location ${fresh(x.seenAt) ? "live" : date(x.seenAt)}` : " · no location yet"}{x.truck ? ` · ${x.truck}` : ""}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div style={card()}>
+          <div style={{ font: `600 15px ${FB}`, marginBottom: 10 }}>Customers active now</div>
+          {custActive.length === 0 ? <p style={{ font: `400 13px ${FB}`, color: C.mistDim, margin: 0 }}>No customers in the app right now.</p> : custActive.map((c) => (
+            <div key={c.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "9px 0", borderTop: `1px solid ${C.lineSoft}` }}>
+              <Icon e="user" s={16} color={C.push} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ font: `500 14px ${FB}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.name || "Customer"}</div>
+                <div style={{ font: `400 12.5px ${FB}`, color: C.mistDim }}>{mins(c.seenAt) ? `Active ${mins(c.seenAt)} ago` : "Active now"}</div>
               </div>
             </div>
           ))}
