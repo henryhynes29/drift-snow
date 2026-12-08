@@ -644,98 +644,16 @@ function Section({ id, kicker, title, lead, children, style }) {
 // Dark basemap, amber town markers, a soft coverage zone. Loads only when the
 // section scrolls into view (saves map loads), isn't draggable (no scroll traps
 // on phones), and falls back to the drawn map if Mapbox isn't available.
-function coverageRing() {
-  const c = [-92.265, 46.758], rx = 0.27, ry = 0.095, pts = [];
-  for (let i = 0; i <= 72; i++) {
-    const t = (i / 72) * Math.PI * 2;
-    // slightly egg-shaped: fuller toward Duluth/Superior
-    const k = 1 + 0.12 * Math.cos(t);
-    pts.push([c[0] + rx * k * Math.cos(t), c[1] + ry * Math.sin(t)]);
-  }
-  return { type: "Feature", geometry: { type: "Polygon", coordinates: [pts] } };
-}
+// The service-area section is a static coverage picture — not interactive — so
+// we draw it as a crisp on-brand SVG (ServiceMap). No Mapbox token, no 1.6 MB
+// map library, no blank-canvas failure modes: it renders instantly, always.
 function MapboxServiceArea() {
-  const wrap = useRef(null);
-  const el = useRef(null);
-  const [state, setState] = useState(MAP_ENABLED ? "waiting" : "failed"); // waiting | loading | ready | failed
-  useEffect(() => {
-    if (state !== "waiting" || !wrap.current) return;
-    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setState("loading"); io.disconnect(); } },
-      { rootMargin: "300px" });
-    io.observe(wrap.current);
-    return () => io.disconnect();
-  }, [state]);
-  useEffect(() => {
-    if (state !== "loading" || !el.current) return;
-    let map, gone = false;
-    const fail = setTimeout(() => setState((s) => (s === "loading" ? "failed" : s)), 15000);
-    (async () => { try {
-      const { default: mapboxgl } = await import("mapbox-gl");
-      if (gone || !el.current) return;
-      mapboxgl.accessToken = MAPBOX_TOKEN;
-      map = new mapboxgl.Map({
-        container: el.current, style: "mapbox://styles/mapbox/light-v11",
-        bounds: [[-92.52, 46.66], [-91.98, 46.86]], fitBoundsOptions: { padding: 40 },
-        interactive: false, attributionControl: false, cooperativeGestures: true,
-      });
-      map.addControl(new mapboxgl.AttributionControl({ compact: true }), "bottom-right");
-      map.on("error", (e) => { if (!map.loaded()) { clearTimeout(fail); setState("failed"); } else console.warn("[map]", e?.error?.message); });
-      map.on("load", () => {
-        clearTimeout(fail);
-        // Mapbox can init at the wrong size when the container was still laying
-        // out (offscreen / just-revealed). Force a resize now and shortly after.
-        try { map.resize(); } catch { /* ignore */ }
-        setTimeout(() => { try { map.resize(); } catch { /* ignore */ } }, 200);
-        setTimeout(() => { try { map.resize(); } catch { /* ignore */ } }, 600);
-        // keep it correctly sized if the container changes (orientation, reveal)
-        try {
-          if ("ResizeObserver" in window) {
-            const ro = new ResizeObserver(() => { try { map.resize(); } catch { /* ignore */ } });
-            ro.observe(el.current);
-            map.__ro = ro;
-          }
-        } catch { /* ignore */ }
-        // tint the basemap toward the landing palette (warm birch land, soft lake)
-        try {
-          map.setPaintProperty("water", "fill-color", "#C9D9D2");
-          map.setPaintProperty("land", "background-color", "#EFEADF");
-        } catch { /* layer names can differ between style versions */ }
-        map.addSource("drift-cover", { type: "geojson", data: coverageRing() });
-        map.addLayer({ id: "drift-cover-fill", type: "fill", source: "drift-cover", paint: { "fill-color": L.amber, "fill-opacity": 0.10 } });
-        map.addLayer({ id: "drift-cover-line", type: "line", source: "drift-cover",
-          paint: { "line-color": L.amber, "line-opacity": 0.7, "line-width": 1.6, "line-dasharray": [2, 3] } });
-        TOWNS.forEach(([name, lat, lng, st, hq]) => {
-          const m = document.createElement("div");
-          m.className = "lp-mk" + (hq ? " lp-mk-hq" : "");
-          m.innerHTML = `<span class="lp-mk-dot"></span><span class="lp-mk-lbl">${name}<em>${st}</em></span>`;
-          new mapboxgl.Marker({ element: m, anchor: "left", offset: [-9, 0] }).setLngLat([lng, lat]).addTo(map);
-        });
-        // Safety net: if the canvas never got real dimensions (offscreen init on
-        // some mobile browsers), one more resize — and if it's still collapsed,
-        // show the drawn map instead of an empty box.
-        setTimeout(() => {
-          if (gone) return;
-          try { map.resize(); } catch { /* ignore */ }
-          const c = map.getCanvas();
-          if (!c || c.clientHeight < 40) { setState("failed"); return; }
-          setState("ready");
-        }, 120);
-      });
-    } catch { clearTimeout(fail); setState("failed"); } })();
-    return () => { gone = true; clearTimeout(fail); try { map && map.__ro && map.__ro.disconnect(); } catch { /* ignore */ } try { map && map.remove(); } catch { /* already gone */ } };
-  }, [state]);
-
-  if (state === "failed") return <ServiceMap />;
   return (
-    <div ref={wrap} style={{ position: "relative", borderRadius: 24, overflow: "hidden", border: `1px solid ${L.line}`, background: L.bg2 }}>
-      <div ref={el} className="lp-map" style={{ width: "100%", height: "clamp(340px, 42vw, 470px)" }} />
+    <div style={{ position: "relative", borderRadius: 24, overflow: "hidden", border: `1px solid ${L.line}`, background: L.bg2 }}>
+      <div style={{ width: "100%", height: "clamp(340px, 42vw, 470px)", overflow: "hidden" }}><ServiceMap bare /></div>
       {/* edge vignette so the map melts into the page */}
       <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none",
         boxShadow: `inset 0 0 80px 20px ${L.bg}`, borderRadius: 24 }} />
-      {/* drawn map stands in until the live map is ready */}
-      {state !== "ready" && (
-        <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}><ServiceMap bare /></div>
-      )}
       <div style={{ position: "absolute", left: 18, top: 16, padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,.85)",
         border: `1px solid ${L.line}`, backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" }}>
         <Mono style={{ color: L.amber }}>Service area</Mono>
@@ -761,7 +679,7 @@ function ServiceMap({ bare }) {
   return (
     <div style={{ position: "relative", borderRadius: bare ? 0 : 24, overflow: "hidden", border: bare ? "none" : `1px solid ${L.line}`, height: bare ? "100%" : undefined,
       background: `radial-gradient(120% 90% at 20% 30%, ${L.panel2}, ${L.bg2})` }}>
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice" style={{ width: "100%", height: bare ? "100%" : "auto", display: "block" }} role="img"
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio={bare ? "xMidYMid meet" : "xMidYMid slice"} style={{ width: "100%", height: bare ? "100%" : "auto", display: "block" }} role="img"
         aria-label="Service area: Duluth, Superior, Hermantown, Proctor, Esko and Cloquet">
         <defs>
           <pattern id="lpGrid" width="32" height="32" patternUnits="userSpaceOnUse">
