@@ -54,9 +54,15 @@ returns boolean language plpgsql security definer set search_path = public as $$
 declare v_ref uuid; v_kind text;
 begin
   if p_code is null or p_invitee is null then return false; end if;
+  -- SECURITY: you can only record a referral for YOURSELF, not on someone else's
+  -- behalf. Blocks a caller from attributing arbitrary users to their own code.
+  if auth.uid() is null or auth.uid() <> p_invitee then return false; end if;
   select id into v_ref from public.profiles where upper(referral_code) = upper(p_code);
   if v_ref is null or v_ref = p_invitee then return false; end if;      -- unknown code or self-referral
   if exists (select 1 from public.referrals where invitee_id = p_invitee) then return false; end if; -- already referred
+  -- Only brand-new users can be referred (no prior completed jobs) — stops someone
+  -- adding a code long after signing up to farm rewards.
+  if exists (select 1 from public.jobs where customer_id = p_invitee and status = 'completed') then return false; end if;
   select case when is_driver then 'driver' else 'rider' end into v_kind from public.profiles where id = p_invitee;
   insert into public.referrals (referrer_id, code, invitee, invitee_id, kind, status, reward)
     values (v_ref, upper(p_code), null, p_invitee, coalesce(v_kind, 'rider'), 'joined', 0);
@@ -168,6 +174,41 @@ end $$;
 drop trigger if exists referral_on_redeem_trg on public.jobs;
 create trigger referral_on_redeem_trg after insert on public.jobs
   for each row execute function public.referral_on_redeem();
+
+-- ============================================================
+--  PART A2 — SECURITY: lock down profile fields users must not set themselves
+--  Extends the existing profile guard so a user can't make themselves Elite
+--  (first-dibs on jobs), erase their own report count, or change their referral
+--  code. Rebuilds the guard with the full protected set.
+-- ============================================================
+create or replace function public.profiles_driver_guard()
+returns trigger language plpgsql as $$
+begin
+  if not public.is_system() then
+    if new.stripe_customer_id is distinct from old.stripe_customer_id
+    or new.stripe_account_id  is distinct from old.stripe_account_id
+    or new.payouts_ready      is distinct from old.payouts_ready
+    or new.suspended          is distinct from old.suspended
+    or new.rating             is distinct from old.rating
+    or new.ratings_count      is distinct from old.ratings_count
+    or new.jobs_count         is distinct from old.jobs_count
+    or new.late_cancels       is distinct from old.late_cancels
+    or new.tier               is distinct from old.tier
+    or coalesce(new.reports_count,0) is distinct from coalesce(old.reports_count,0)
+    or (old.referral_code is not null and new.referral_code is distinct from old.referral_code)
+    or (old.ref_source is not null and new.ref_source is distinct from old.ref_source) then
+      raise exception 'That part of your profile is managed by DRIFT';
+    end if;
+  end if;
+  if new.is_driver and not coalesce(old.is_driver, false) then
+    if not exists (select 1 from public.legal_acceptances
+                   where user_id = new.id and role = 'driver') then
+      raise exception 'Accept the Independent Contractor Agreement before driving';
+    end if;
+  end if;
+  if not new.is_driver or new.suspended then new.is_online := false; end if;
+  return new;
+end $$;
 
 -- ============================================================
 --  PART B — AUTO-PLOW (notify-to-confirm)
