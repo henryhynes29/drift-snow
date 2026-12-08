@@ -644,17 +644,74 @@ function Section({ id, kicker, title, lead, children, style }) {
 // Dark basemap, amber town markers, a soft coverage zone. Loads only when the
 // section scrolls into view (saves map loads), isn't draggable (no scroll traps
 // on phones), and falls back to the drawn map if Mapbox isn't available.
-// The service-area section is a static coverage picture — not interactive — so
-// we draw it as a crisp on-brand SVG (ServiceMap). No Mapbox token, no 1.6 MB
-// map library, no blank-canvas failure modes: it renders instantly, always.
+// ---------- Twin Ports service map (real relative positions) ----------
+const TOWNS = [
+  ["Duluth", 46.787, -92.100, "MN", true], ["Superior", 46.721, -92.104, "WI"], ["Hermantown", 46.807, -92.238, "MN"],
+  ["Proctor", 46.747, -92.225, "MN"], ["Esko", 46.707, -92.363, "MN"], ["Cloquet", 46.722, -92.459, "MN"],
+];
+
+// Service-area section: a REAL Mapbox satellite-streets image of the Twin Ports
+// (Static Images API — just a PNG, no map library, no blank-canvas init bugs),
+// with our town labels projected on top. Web-Mercator math matches the image so
+// the labels land on the right spots. If the image can't load, we degrade to the
+// drawn ServiceMap so the section is never blank.
+const SMAP = { center: [-92.28, 46.762], zoom: 9.2, w: 680, h: 426 }; // frames all 6 towns + lake
+// small per-label nudges (px) where towns sit too close to read cleanly
+const LBL_DY = { Duluth: 9, Hermantown: -8 };
+function mercToPx(lng, lat, { center, zoom, w, h }) {
+  const scale = 512 * Math.pow(2, zoom);                 // world px at this zoom (512 tiles)
+  const wx = (l) => (l + 180) / 360 * scale;
+  const wy = (la) => { const s = Math.sin(la * Math.PI / 180);
+    return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * scale; };
+  return { x: wx(lng) - wx(center[0]) + w / 2, y: wy(lat) - wy(center[1]) + h / 2 };
+}
 function MapboxServiceArea() {
+  const [failed, setFailed] = useState(!MAP_ENABLED);
+  const { w, h } = SMAP;
+  const imgUrl = MAP_ENABLED
+    ? `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/static/${SMAP.center[0]},${SMAP.center[1]},${SMAP.zoom},0/${w}x${h}@2x?access_token=${MAPBOX_TOKEN}&logo=false&attribution=false`
+    : null;
+  if (failed) {
+    // never blank: fall back to the drawn map
+    return (
+      <div style={{ position: "relative", borderRadius: 24, overflow: "hidden", border: `1px solid ${L.line}`, background: L.bg2 }}>
+        <div style={{ width: "100%", aspectRatio: "16 / 10", maxHeight: 440, overflow: "hidden" }}><ServiceMap bare /></div>
+        <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", boxShadow: `inset 0 0 80px 20px ${L.bg}`, borderRadius: 24 }} />
+        <div style={{ position: "absolute", left: 16, bottom: 16, padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,.85)", border: `1px solid ${L.line}` }}>
+          <Mono style={{ color: L.amber }}>Service area</Mono>
+          <div style={{ font: `400 13px ${BODY}`, color: L.mist, marginTop: 4 }}>6 towns · MN &amp; WI</div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div style={{ position: "relative", borderRadius: 24, overflow: "hidden", border: `1px solid ${L.line}`, background: L.bg2 }}>
-      <div style={{ width: "100%", aspectRatio: "16 / 10", maxHeight: 440, overflow: "hidden" }}><ServiceMap bare /></div>
-      {/* edge vignette so the map melts into the page */}
-      <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none",
-        boxShadow: `inset 0 0 80px 20px ${L.bg}`, borderRadius: 24 }} />
-      <div style={{ position: "absolute", left: 16, bottom: 16, padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,.85)",
+      <div style={{ position: "relative", width: "100%", aspectRatio: `${w} / ${h}` }}>
+        <img src={imgUrl} alt="Satellite map of the Twin Ports service area: Duluth, Superior, Hermantown, Proctor, Esko and Cloquet"
+          onError={() => setFailed(true)} loading="lazy" decoding="async"
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+        {/* subtle wash so our labels stay legible over the imagery */}
+        <div aria-hidden style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(10,14,12,.42), rgba(10,14,12,.12) 55%, rgba(10,14,12,.30))" }} />
+        {/* labels, projected onto the real image */}
+        <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} aria-hidden>
+          {TOWNS.map(([n, lat, lng, st, hq]) => {
+            const { x, y } = mercToPx(lng, lat, SMAP);
+            const leftSide = x > w * 0.6;   // labels near the right edge read leftward
+            return (
+              <g key={n} transform={`translate(${x.toFixed(1)},${y.toFixed(1)})`}>
+                <circle r={hq ? 13 : 9} fill="#FFFFFF" opacity=".22" className={hq ? "lp-ping" : undefined} />
+                <circle r={hq ? 6 : 4.5} fill={L.amber} stroke="#fff" strokeWidth="2" />
+                <text x={leftSide ? -13 : 13} y={5 + (LBL_DY[n] || 0)} textAnchor={leftSide ? "end" : "start"}
+                  fill="#fff" style={{ font: `800 ${hq ? 25 : 18}px ${DISPLAY}`, textTransform: "uppercase", paintOrder: "stroke", stroke: "rgba(8,10,9,.55)", strokeWidth: 3.5, strokeLinejoin: "round" }}>{n}
+                  <tspan dx="7" fill="#E7EDE9" style={{ font: `600 11px ${MONO}`, stroke: "rgba(8,10,9,.5)", strokeWidth: 2.5 }}>{st}</tspan></text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+      {/* edge vignette so the image melts into the page */}
+      <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", boxShadow: `inset 0 0 70px 14px rgba(20,24,20,.35)`, borderRadius: 24 }} />
+      <div style={{ position: "absolute", left: 16, bottom: 16, padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,.9)",
         border: `1px solid ${L.line}`, backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" }}>
         <Mono style={{ color: L.amber }}>Service area</Mono>
         <div style={{ font: `400 13px ${BODY}`, color: L.mist, marginTop: 4 }}>6 towns · MN &amp; WI</div>
@@ -662,12 +719,6 @@ function MapboxServiceArea() {
     </div>
   );
 }
-
-// ---------- Twin Ports service map (real relative positions) ----------
-const TOWNS = [
-  ["Duluth", 46.787, -92.100, "MN", true], ["Superior", 46.721, -92.104, "WI"], ["Hermantown", 46.807, -92.238, "MN"],
-  ["Proctor", 46.747, -92.225, "MN"], ["Esko", 46.707, -92.363, "MN"], ["Cloquet", 46.722, -92.459, "MN"],
-];
 function ServiceMap({ bare }) {
   // viewBox is 16:10 to match the card, so "slice" fills edge-to-edge with no
   // letterboxing and no meaningful crop. Content is inset from the edges.
