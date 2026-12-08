@@ -650,11 +650,11 @@ function Section({ id, kicker, title, lead, children, style }) {
 function MapboxServiceArea() {
   return (
     <div style={{ position: "relative", borderRadius: 24, overflow: "hidden", border: `1px solid ${L.line}`, background: L.bg2 }}>
-      <div style={{ width: "100%", height: "clamp(340px, 42vw, 470px)", overflow: "hidden" }}><ServiceMap bare /></div>
+      <div style={{ width: "100%", aspectRatio: "16 / 10", maxHeight: 440, overflow: "hidden" }}><ServiceMap bare /></div>
       {/* edge vignette so the map melts into the page */}
       <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none",
         boxShadow: `inset 0 0 80px 20px ${L.bg}`, borderRadius: 24 }} />
-      <div style={{ position: "absolute", left: 18, top: 16, padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,.85)",
+      <div style={{ position: "absolute", left: 16, bottom: 16, padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,.85)",
         border: `1px solid ${L.line}`, backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" }}>
         <Mono style={{ color: L.amber }}>Service area</Mono>
         <div style={{ font: `400 13px ${BODY}`, color: L.mist, marginTop: 4 }}>6 towns · MN &amp; WI</div>
@@ -669,17 +669,22 @@ const TOWNS = [
   ["Proctor", 46.747, -92.225, "MN"], ["Esko", 46.707, -92.363, "MN"], ["Cloquet", 46.722, -92.459, "MN"],
 ];
 function ServiceMap({ bare }) {
-  const W = 640, H = 330;
-  const x = (lng) => ((lng + 92.53) / 0.56) * W;
-  const y = (lat) => ((46.875 - lat) / 0.21) * H;
-  // simplified western tip of Lake Superior (the "head of the lakes")
+  // viewBox is 16:10 to match the card, so "slice" fills edge-to-edge with no
+  // letterboxing and no meaningful crop. Content is inset from the edges.
+  const W = 640, H = 400;
+  const PADX = 70, PADY = 70;                    // keep towns + labels off the edges
+  const lngMin = -92.50, lngSpan = 0.44;         // Cloquet(-92.46) .. Duluth(-92.10) with margin
+  const latMax = 46.83, latSpan = 0.15;          // Hermantown(46.81) .. Esko(46.71) with margin
+  const x = (lng) => PADX + ((lng - lngMin) / lngSpan) * (W - 2 * PADX);
+  const y = (lat) => PADY + ((latMax - lat) / latSpan) * (H - 2 * PADY);
+  // simplified western tip of Lake Superior (the "head of the lakes"), top-right
   const shore = [[-92.115, 46.875], [-92.07, 46.83], [-92.085, 46.80], [-92.098, 46.772], [-92.08, 46.745],
     [-92.04, 46.72], [-92.0, 46.705], [-91.97, 46.70]];
-  const lake = `M${shore.map(([a, b]) => `${x(a).toFixed(1)} ${y(b).toFixed(1)}`).join(" L")} L${W} ${y(46.70)} L${W} 0 Z`;
+  const lake = `M${shore.map(([a, b]) => `${x(a).toFixed(1)} ${y(b).toFixed(1)}`).join(" L")} L${W} ${y(46.70).toFixed(1)} L${W} 0 Z`;
   return (
     <div style={{ position: "relative", borderRadius: bare ? 0 : 24, overflow: "hidden", border: bare ? "none" : `1px solid ${L.line}`, height: bare ? "100%" : undefined,
       background: `radial-gradient(120% 90% at 20% 30%, ${L.panel2}, ${L.bg2})` }}>
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio={bare ? "xMidYMid meet" : "xMidYMid slice"} style={{ width: "100%", height: bare ? "100%" : "auto", display: "block" }} role="img"
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice" style={{ width: "100%", height: bare ? "100%" : "auto", display: "block" }} role="img"
         aria-label="Service area: Duluth, Superior, Hermantown, Proctor, Esko and Cloquet">
         <defs>
           <pattern id="lpGrid" width="32" height="32" patternUnits="userSpaceOnUse">
@@ -691,17 +696,19 @@ function ServiceMap({ bare }) {
         </defs>
         <rect width={W} height={H} fill="url(#lpGrid)" />
         <path d={lake} fill="url(#lpLake)" stroke={L.steel} strokeOpacity=".4" strokeWidth="1.5" />
-        <text className="lp-lake" x={W - 20} y={34} textAnchor="end" fill={L.steel} opacity=".7" style={{ font: `500 11px ${MONO}`, letterSpacing: ".18em" }}>LAKE SUPERIOR</text>
-        {/* coverage halo */}
-        <ellipse cx={x(-92.25)} cy={y(46.755)} rx={W * 0.36} ry={H * 0.33} fill={L.amber} opacity=".06" />
-        <ellipse cx={x(-92.25)} cy={y(46.755)} rx={W * 0.36} ry={H * 0.33} fill="none" stroke={L.amber} strokeOpacity=".35" strokeDasharray="3 7" />
+        {/* lake label sits OVER the water, clear of the shoreline and the DULUTH label */}
+        <text className="lp-lake" x={W - 16} y={H - 24} textAnchor="end" fill={L.steel} opacity=".75" style={{ font: `500 12px ${MONO}`, letterSpacing: ".16em" }}>LAKE SUPERIOR</text>
+        {/* coverage halo around the towns */}
+        <ellipse cx={x(-92.27)} cy={y(46.762)} rx={(W - 2 * PADX) * 0.52} ry={(H - 2 * PADY) * 0.56} fill={L.amber} opacity=".06" />
+        <ellipse cx={x(-92.27)} cy={y(46.762)} rx={(W - 2 * PADX) * 0.52} ry={(H - 2 * PADY) * 0.56} fill="none" stroke={L.amber} strokeOpacity=".35" strokeDasharray="3 7" />
         {TOWNS.map(([n, lat, lng, st, hq]) => (
           <g key={n} transform={`translate(${x(lng)},${y(lat)})`}>
             <g className="lp-town">
               <circle r={hq ? 14 : 10} fill={L.amber} opacity=".16" className={hq ? "lp-ping" : undefined} />
               <circle r={hq ? 5.5 : 4} fill={L.amber} />
-              <text x={["Superior", "Hermantown"].includes(n) ? -10 : 10} y={n === "Superior" ? 20 : -10} textAnchor={["Superior", "Hermantown"].includes(n) ? "end" : "start"}
-                fill={L.ice} style={{ font: `800 ${hq ? 22 : 17}px ${DISPLAY}`, textTransform: "uppercase" }}>{n}
+              <text x={["Superior", "Hermantown", "Duluth"].includes(n) ? -11 : 11} y={n === "Superior" ? 22 : -11}
+                textAnchor={["Superior", "Hermantown", "Duluth"].includes(n) ? "end" : "start"}
+                fill={L.ice} style={{ font: `800 ${hq ? 23 : 17}px ${DISPLAY}`, textTransform: "uppercase" }}>{n}
                 <tspan className="lp-st" fill={L.dim} dx="6" style={{ font: `500 10px ${MONO}` }}>{st}</tspan></text>
             </g>
           </g>
