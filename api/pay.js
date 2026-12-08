@@ -70,6 +70,22 @@ const ownPhotos = (job, photos) => {
   const keep = (l) => (Array.isArray(l) ? l.filter((x) => x && typeof x.path === "string" && x.path.startsWith(`${job.id}/`)).slice(0, 10) : []);
   return { before: keep(photos?.before), after: keep(photos?.after) };
 };
+// Proof the AFTER photo was actually taken for THIS job, not an old shot: the
+// storage object's server-set created_at must fall after the job was accepted
+// (minus a small clock-skew allowance). created_at is set by storage on upload,
+// so a client can't backdate it. Fails open only if storage metadata is missing.
+async function afterPhotoFresh(job) {
+  try {
+    const { data } = await admin.storage.from("job-photos").list(job.id, { limit: 100 });
+    const afters = (data || []).filter((f) => (f.name || "").startsWith("after-"));
+    if (!afters.length) return true; // existence is checked elsewhere; don't double-reject here
+    const since = new Date(job.accepted_at || job.created_at).getTime() - 10 * MIN; // 10-min skew allowance
+    return afters.some((f) => {
+      const t = f.created_at || f.updated_at || f.last_accessed_at;
+      return t && new Date(t).getTime() >= since;
+    });
+  } catch { return true; } // storage hiccup shouldn't block a legit completion
+}
 
 export default async function handler(req, res) {
   const action = (req.query?.action || new URL(req.url, "http://x").searchParams.get("action") || "").toString();
@@ -392,6 +408,7 @@ const ACTIONS = {
     if (photos && typeof photos === "object") job = await updateJob(job.id, { photos: ownPhotos(job, photos) });
     if (!hasPhotos(job, "before")) throw new HttpError(409, "Add a before photo first.");
     if (!hasPhotos(job, "after")) throw new HttpError(409, "Add an after photo first.");
+    if (!(await afterPhotoFresh(job))) throw new HttpError(409, "Take the after photo now, at the property — an older photo can't be used as proof.");
     let here = atProperty(job, num(lat), num(lng));
     if (!here.ok) {
       const fix = await driverFix(user.id);   // the phone's last location ping, if it's fresh

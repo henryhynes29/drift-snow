@@ -220,7 +220,29 @@ end $$;
 alter table public.properties add column if not exists last_auto_plow_at timestamptz;
 
 -- ============================================================
---  Done. Quick checks (optional):
+--  PART C — SCHEDULER HEARTBEAT  (THE MOST IMPORTANT PART)
+--  Everything time-sensitive runs off this: offers expiring at 45 min, the
+--  20/35-minute "raise your offer" nudges, releasing card holds, scheduled-plow
+--  reminders. Without it, those only advance when someone has the app open.
+--  This pings DRIFT every 5 minutes so they run on their own. Safe to re-run.
+-- ============================================================
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+
+-- clear any previous copy, then (re)schedule
+do $$ begin
+  perform cron.unschedule(jobid) from cron.job where jobname = 'drift-tick';
+exception when others then null; end $$;
+
+select cron.schedule('drift-tick', '*/5 * * * *', $$
+  select net.http_get(url := 'https://driftplowing.com/api/pay?action=tick');
+$$);
+
+-- ============================================================
+--  Done. VERIFY the heartbeat is running (this should return one row):
+--    select jobname, schedule, active from cron.job where jobname = 'drift-tick';
+--
+--  Other quick checks (optional):
 --    select referral_code from public.profiles limit 3;
 --    select public.promo_pct('REFERRAL');   -- 0.15
 --    select auto_plow, auto_plow_threshold, last_auto_plow_at from public.properties limit 3;

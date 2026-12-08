@@ -403,7 +403,10 @@ function useDeepLink() {
   useEffect(() => { linkListeners.add(setL); return () => linkListeners.delete(setL); }, []);
   return l;
 }
-const consumeLink = (k) => { deepLink[k] = (k === "route" || k === "rebook" || k === "stay") ? false : null; };
+const consumeLink = (k) => { deepLink[k] = (k === "route" || k === "rebook" || k === "stay" || k === "auto") ? false : null; };
+// Set when the customer arrived from an auto-plow "it snowed — send your plow" nudge,
+// so the booking screen can show the right context. Read once, then cleared.
+let autoPlowBookContext = false;
 const ADMIN_ROUTE = typeof window !== "undefined" && ["admin", "ops"].some((k) => new URLSearchParams(window.location.search).has(k));
 
 // Came from the "Drive with DRIFT" page (/?drive=1): open straight into driver sign-up.
@@ -1829,13 +1832,14 @@ function RiderApp() {
       dispatch({ type: "AUTOPLOW", v: !!p.autoPlow, threshold: p.autoPlowThreshold ?? state.autoPlowThreshold });
   }, [state.activeProperty?.id]);
 
-  // Auto-plow nudge tapped (?property=<id>&auto=1): open that driveway to book.
+  // Auto-plow nudge tapped (?property=<id>&auto=1): open that driveway to book,
+  // and flag the booking screen so it shows an "it snowed" context banner.
   const dl = useDeepLink();
   useEffect(() => {
     if (!dl.property || !state.properties?.length) return;
     const p = state.properties.find((x) => String(x.id) === String(dl.property));
-    if (p) { dispatch({ type: "SET_PROPERTY", p }); setTab("home"); }
-    consumeLink("property");
+    if (p) { dispatch({ type: "SET_PROPERTY", p }); setTab("home"); if (dl.auto) autoPlowBookContext = true; }
+    consumeLink("property"); consumeLink("auto");
   }, [dl.property, state.properties?.length]);
 
   const riderTabs = [
@@ -2051,6 +2055,8 @@ function RiderHome({ go }) {
   // The customer names the price. DRIFT only recommends (by square footage).
   const [offer, setOffer] = useState(null);           // null = use the Recommended tier
   const [typing, setTyping] = useState(null);         // text in the price box while typing
+  // Read the auto-plow "it snowed" context once (set when they tapped the nudge).
+  const [autoCtx] = useState(() => { const v = autoPlowBookContext; autoPlowBookContext = false; return v; });
   useEffect(() => { setOffer(null); setTyping(null); }, [jobType, prop?.id]);
   // Snow on the ground — pre-filled from the weather service until the customer picks one.
   const [depth, setDepthState] = useState("light");
@@ -2247,6 +2253,16 @@ function RiderHome({ go }) {
     <Fade k="home"><section style={{ paddingTop: 10, paddingBottom: 28 }}>
       <h1 style={{ ...H(30), color: C.ice, margin: "6px 0 18px" }}>
         {greet}{first ? `, ${first}` : ""}</h1>
+
+      {/* arrived from an auto-plow "it snowed" nudge — explain why they're here */}
+      {autoCtx && (
+        <div style={{ display: "flex", gap: 12, alignItems: "center", padding: "13px 14px", borderRadius: 14, marginBottom: 12,
+          background: C.amber + "14", border: `1px solid ${C.amber}55` }}>
+          <span style={{ color: C.amber, display: "flex", flexShrink: 0 }}><Icon e="snow" s={20} /></span>
+          <div style={{ font: `600 14px/1.4 ${FB}`, color: C.ice }}>
+            Enough snow fell to hit your auto-plow line for <b>{prop?.label || "this driveway"}</b>. Review the price and send a plow — you only pay once it's done.</div>
+        </div>
+      )}
 
       {/* One notice at a time, most important first: hazards → get the app → snow forecast. */}
       {rebookCard}
