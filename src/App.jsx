@@ -6507,7 +6507,7 @@ function DriverDrive({ onGoAccount }) {
   );
 }
 
-const ON_SITE_M = 250;          // "at the property" (matches the server)
+const ON_SITE_M = 500;          // "at the property" (matches the server)
 const AUTO_CHECKIN_M = 150;     // check the driver in automatically inside this
 const PHOTO_MAX_AGE_MIN = 10;   // job photos must be fresh from the camera
 const fmtDist = (m) => (m < 400 ? `${m} m` : `${(m / 1609.34).toFixed(m < 16000 ? 1 : 0)} mi`);
@@ -6547,11 +6547,19 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
   const plowN = prop?.zones?.filter(z => z.mode === "plow").length || (prop?.features || []).filter(f => f.geometry?.type === "Polygon" && f.properties?.mode !== "push" && f.properties?.mode !== "hazard").length;
   const pushN = prop?.zones?.filter(z => z.mode === "push").length || (prop?.features || []).filter(f => f.properties?.mode === "push").length;
 
+  // Before the driver accepts, hide the exact street address. They still see the
+  // area, the driveway image and the distance — enough to decide — but a job can't
+  // be harvested and dropped. Unlocks once it's theirs (accepted/enroute/plowing).
+  const preAccept = !["accepted", "enroute", "plowing", "arrived_done"].includes(order.state);
+  const areaCity = jobAt ? cityForPoint(jobAt.lat, jobAt.lng) : null;
+  const approxArea = (areaCity && cityById(areaCity)?.name) || "Nearby";
+
   // Ring loudly (and buzz) until the driver accepts or passes (not when just browsing the list).
   useEffect(() => {
     if (browse) return;
     startRing();
-    localAlert(`New plow request · $${dPay}`, `${jt.label}${prop?.addr ? ` · ${prop.addr}` : ""}`);
+    // Area only in the alert, not the street address (that unlocks on accept).
+    localAlert(`New plow request · $${dPay}`, `${jt.label}${approxArea && approxArea !== "Nearby" ? ` · ${approxArea}` : ""}`);
     return () => stopRing();
   }, []);
 
@@ -6640,10 +6648,20 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
             </div>
           );
         })()}
-        <div style={{ display: "flex", alignItems: "center", gap: 6, font: `500 15px ${FB}`, color: C.ice, marginTop: 16 }}>
-          <span style={{ color: C.mist, display: "flex" }}><Icon e="pin" s={16} /></span>{prop?.addr || "Nearby"}</div>
+        {/* Before accepting, the exact street address is hidden — the driver sees
+            the area, the driveway they'll plow and the distance, but not the house
+            number, so a job can't be harvested and dropped. It unlocks on accept. */}
+        {preAccept ? (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, font: `500 15px ${FB}`, color: C.mist, marginTop: 16 }}>
+            <span style={{ display: "flex" }}><Icon e="pin" s={16} /></span>
+            {approxArea}{drive ? ` · ${drive.mi < 10 ? drive.mi.toFixed(1) : Math.round(drive.mi)} mi away` : ""}
+            <span style={{ font: `600 12px ${FB}`, color: C.mistDim, marginLeft: 2 }}>· address after you accept</span></div>
+        ) : (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, font: `500 15px ${FB}`, color: C.ice, marginTop: 16 }}>
+            <span style={{ color: C.mist, display: "flex" }}><Icon e="pin" s={16} /></span>{prop?.addr || "Nearby"}</div>
+        )}
 
-        {/* where + what */}
+        {/* where + what — the driveway the customer drew (no house number on it) */}
         <div style={{ marginTop: 16, borderRadius: 18, overflow: "hidden", border: `1px solid ${C.line}` }}>
           {prop?.mapImg ? (
             <img src={prop.mapImg} alt="" style={{ width: "100%", height: 170, objectFit: "cover", display: "block" }} />
@@ -6656,10 +6674,12 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
           <div style={{ font: `400 13px ${FB}`, color: C.mist, flex: 1 }}>
             Follow the customer's outline — {plowN || 1} plow area{(plowN || 1) !== 1 ? "s" : ""}{pushN ? `, ${pushN} snow pile spot${pushN !== 1 ? "s" : ""}` : ""}.</div>
-          <button onClick={() => { const ok = openDirections(jobAt ? { ...jobAt, addr: prop?.addr } : { addr: prop?.addr }); if (!ok) dispatch({ type: "TOAST", msg: "No address on this job yet" }); }}
-            style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 13px", borderRadius: 12,
-              background: C.slate, border: `1px solid ${C.line}`, color: C.ice, font: `600 13px ${FB}`, cursor: "pointer" }}>
-            <Icon e="send" s={15} color={C.plow} /> Open in Maps</button>
+          {!preAccept && (
+            <button onClick={() => { const ok = openDirections(jobAt ? { ...jobAt, addr: prop?.addr } : { addr: prop?.addr }); if (!ok) dispatch({ type: "TOAST", msg: "No address on this job yet" }); }}
+              style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 13px", borderRadius: 12,
+                background: C.slate, border: `1px solid ${C.line}`, color: C.ice, font: `600 13px ${FB}`, cursor: "pointer" }}>
+              <Icon e="send" s={15} color={C.plow} /> Open in Maps</button>
+          )}
         </div>
 
         {/* heads up — hazards before you accept */}
@@ -6673,14 +6693,19 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
           </div>
         )}
 
-        {/* customer's note — seen before accepting */}
-        {prop?.instructions && (
+        {/* customer's note — hidden until accept (can hold gate codes / landmarks) */}
+        {prop?.instructions && (preAccept ? (
+          <div style={{ marginTop: 14, padding: "12px 14px", borderRadius: 14, background: C.night2, border: `1px solid ${C.line}` }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7, font: `600 13px ${FB}`, color: C.mist }}>
+              <Icon e="chat" s={14} /> Customer left a note — you'll see it when you accept</div>
+          </div>
+        ) : (
           <div style={{ marginTop: 14, padding: "12px 14px", borderRadius: 14, background: C.amber + "12", border: `1px solid ${C.amber}44` }}>
             <div style={{ display: "flex", alignItems: "center", gap: 7, font: `600 13px ${FB}`, color: C.amber, marginBottom: 6 }}>
               <Icon e="chat" s={14} /> Customer's note</div>
             <p style={{ font: `500 14.5px/1.5 ${FB}`, color: C.ice, margin: 0 }}>{prop.instructions}</p>
           </div>
-        )}
+        ))}
 
         {!toolMatch && (
           <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 8, padding: "11px 14px", borderRadius: 14,

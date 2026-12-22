@@ -10,7 +10,7 @@
 import Stripe from "stripe";
 import webpush from "web-push";
 import { createClient } from "@supabase/supabase-js";
-import { cityForPoint } from "./_cities.js";
+import { cityForPoint, areaName } from "./_cities.js";
 
 // STRIPE_API_BASE is only for local testing against a fake Stripe server.
 const testBase = process.env.STRIPE_API_BASE ? new URL(process.env.STRIPE_API_BASE) : null;
@@ -277,7 +277,9 @@ export async function announceJob(job) {
     if (!admin || !VAPID_PUBLIC || !VAPID_PRIVATE || !job || job.status !== "requested") return 0;
     const pay = Math.round(Number(job.driver_pay || 0));
     const kind = { driveway: "Driveway plow", sidewalk: "Sidewalk", digout: "Car dig-out", jumpstart: "Jump-start" }[job.job_type] || "Snow job";
-    const where = job.address ? ` · ${job.address}` : "";
+    // Area only (e.g. "Hermantown"), never the street address — that unlocks on accept.
+    const area = areaName(job.lat, job.lng);
+    const where = area ? ` · ${area}` : "";
     const favs = job.preferred_driver_ids || [];
     const firstDibs = favs.length && job.exclusive_until && new Date(job.exclusive_until) > new Date();
 

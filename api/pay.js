@@ -30,7 +30,8 @@ const CHECKIN_DEADLINE_MIN = 45;  // ...and must check in by 45 min before the w
 const OPEN_TO_ALL_MIN = 30;       // unclaimed scheduled jobs go to everyone 30 min before
 const MAX_ROUTE = 12;             // scheduled jobs one driver can hold
 const ACTIVE = ["accepted", "enroute", "plowing"];
-const ON_SITE_M = 250;            // "at the property" = within 250 m of the driveway pin
+const ON_SITE_M = 500;            // "at the property" = within 500 m of the driveway pin
+                                  // (wide enough for rural driveways + weak storm GPS, still a real on-site check)
 const CONFIRM_AFTER_MIN = 15;     // driver arrived but never finished: ask the customer after this...
 const CONFIRM_FORCE_MIN = 90;     // ...or after this long even if the driver still seems to be there
 const AUTO_CHARGE_H = 2;          // no answer from the customer: charge after 2 hours
@@ -972,6 +973,20 @@ async function releaseLiveJob(job, driverId) {
     .eq("id", job.id).eq("driver_id", driverId).in("status", ["accepted", "enroute"]).select().maybeSingle();
   if (!got) throw new HttpError(409, "This job isn't yours anymore");
   await admin.from("driver_backouts").insert({ job_id: job.id, driver_id: driverId, late: false, reason: "released" });
+  // Accept-then-bail watch: a one-off giveback is fine, but a driver who keeps
+  // accepting (seeing the address) then dropping the job may be harvesting work
+  // off-platform. After 3 live givebacks in 30 days, flag it so the owner's
+  // dashboard surfaces them (late_cancels drives the "consider suspending" chip).
+  try {
+    const since = new Date(Date.now() - 30 * 24 * 60 * MIN).toISOString();
+    const { count } = await admin.from("driver_backouts")
+      .select("job_id", { count: "exact", head: true })
+      .eq("driver_id", driverId).eq("reason", "released").gte("created_at", since);
+    if ((count || 0) >= 3) {
+      const { data: p } = await admin.from("profiles").select("late_cancels").eq("id", driverId).maybeSingle();
+      await updateProfile(driverId, { late_cancels: (p?.late_cancels || 0) + 1 });
+    }
+  } catch (e) { console.error("[backout watch]", e.message); }
   await pushTo([job.customer_id], { title: "Finding you a new driver",
     body: "Your driver couldn't finish this one. Your request is back open to every driver nearby.", tag: `job-${job.id}`, url: `/?job=${job.id}` });
   await announceJob(got);

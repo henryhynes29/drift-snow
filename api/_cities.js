@@ -25,3 +25,9 @@ export function cityForPoint(lat, lng) {
   }
   return best;
 }
+
+// Human area name for a point (nearest town), e.g. "Hermantown". Null if no pin.
+export function areaName(lat, lng) {
+  const id = cityForPoint(lat, lng);
+  return id ? (CITIES.find((c) => c.id === id)?.name || null) : null;
+}
