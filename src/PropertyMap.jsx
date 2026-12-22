@@ -161,9 +161,11 @@ const midpointOf = (coords, shape) => {
 // ============================================================
 // LiveMap — read-only satellite map w/ markers + optional route
 // ============================================================
-export function LiveMap({ center, markers = [], route, height = 220, interactive = true, fit = false }) {
+export function LiveMap({ center, markers = [], route, height = 220, interactive = true, fit = false, onPick }) {
   const el = useRef(null), mapRef = useRef(null), markerObjs = useRef([]);
   const [loaded, setLoaded] = useState(false);
+  const onPickRef = useRef(onPick);
+  useEffect(() => { onPickRef.current = onPick; }, [onPick]);
   useEffect(() => {
     if (!TOKEN || !el.current || mapRef.current) return;
     const c = center || DULUTH;
@@ -176,6 +178,9 @@ export function LiveMap({ center, markers = [], route, height = 220, interactive
         paint: { "line-color": C.amber, "line-width": 3, "line-dasharray": [1.5, 1.2] } });
       setLoaded(true);
     });
+    // Tap-to-set: a click drops the caller's pin (used by the driver home-zone map,
+    // so a driver can set their spot without GPS — works even in in-app browsers).
+    m.on("click", (e) => { if (onPickRef.current) onPickRef.current(+e.lngLat.lng.toFixed(5), +e.lngLat.lat.toFixed(5)); });
     return () => { m.remove(); mapRef.current = null; markerObjs.current = []; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

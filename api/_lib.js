@@ -10,6 +10,7 @@
 import Stripe from "stripe";
 import webpush from "web-push";
 import { createClient } from "@supabase/supabase-js";
+import { cityForPoint } from "./_cities.js";
 
 // STRIPE_API_BASE is only for local testing against a fake Stripe server.
 const testBase = process.env.STRIPE_API_BASE ? new URL(process.env.STRIPE_API_BASE) : null;
@@ -150,11 +151,21 @@ export function milesBetween(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 export function inZone(driver, job) {
-  if (!driver?.home_radius_mi || driver.home_lat == null || job?.lat == null) return true; // no zone set, or job has no pin
-  const d = milesBetween({ lat: driver.home_lat, lng: driver.home_lng }, { lat: job.lat, lng: job.lng });
-  return d == null || d <= driver.home_radius_mi;
+  // City match is the primary rule: a driver who picked cities only hears about
+  // jobs in those cities. No cities picked = every city (the safe default).
+  const picked = Array.isArray(driver?.service_cities) ? driver.service_cities : [];
+  if (picked.length) {
+    const jobCity = cityForPoint(job?.lat, job?.lng);
+    if (jobCity && !picked.includes(jobCity)) return false;
+  }
+  // Legacy radius (optional): if a driver still has one set, respect it too.
+  if (driver?.home_radius_mi && driver.home_lat != null && job?.lat != null) {
+    const d = milesBetween({ lat: driver.home_lat, lng: driver.home_lng }, { lat: job.lat, lng: job.lng });
+    if (d != null && d > driver.home_radius_mi) return false;
+  }
+  return true;
 }
-const ZONE_COLS = "id, home_lat, home_lng, home_radius_mi, is_online, area_alerts";
+const ZONE_COLS = "id, home_lat, home_lng, home_radius_mi, service_cities, is_online, area_alerts";
 // Drivers to alert about a job, filtered to those whose home zone covers it.
 //   online: true  -> only drivers currently toggled online (the loud, live pool)
 //   online: false -> any active driver regardless of online state

@@ -25,6 +25,7 @@ import { loadConnectAndInitialize } from "@stripe/connect-js/pure";
 import { ConnectComponentsProvider, ConnectAccountOnboarding, ConnectNotificationBanner } from "@stripe/react-connect-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { snowDepthNow, nextStorm, refreshConditions, fetchSnowForecast } from "./lib/weather.js";
+import { CITIES, cityById, cityForPoint } from "./lib/cities.js";
 import { deliverExternal } from "./lib/notify.js";
 import { surgePct as marketSurgePct, surgeLabel as marketSurgeLabel, SURGE, refreshMarket } from "./lib/market.js";
 import Landing from "./Landing.jsx";
@@ -581,7 +582,8 @@ function reducer(s, a) {
           driverOnboarded: !!a.isDriver,
           driver: { ...s.driver, id: a.userId, name: d.name || a.profile?.name || "",
             truck: d.truck || "", tools: d.tools || [], rating: d.rating ?? null, reviews: d.reviews || 0, jobs: d.jobs ?? 0, lng: null, lat: null,
-            lateCancels: d.lateCancels || 0, home: d.home || null, homeRadius: d.homeRadius ?? null } };
+            lateCancels: d.lateCancels || 0, home: d.home || null, homeRadius: d.homeRadius ?? null,
+            serviceCities: Array.isArray(d.serviceCities) ? d.serviceCities : [], areaAlerts: d.areaAlerts !== false, rigPhoto: d.rigPhoto || null } };
       }
       const props = a.properties || [];
       return { ...s, ...real, userId: a.userId, role: "rider", profile: a.profile || s.profile,
@@ -5318,64 +5320,44 @@ const ZONE_OPTIONS = [5, 10, 15, 25, null];
 function HomeZoneSheet({ onClose }) {
   const { state, dispatch } = useStore();
   const d = state.driver;
-  const [home, setHome] = useState(d.home || null);
-  const [radius, setRadius] = useState(d.homeRadius ?? 15);
   const [areaAlerts, setAreaAlerts] = useState(d.areaAlerts !== false);
+  const [cities, setCities] = useState(Array.isArray(d.serviceCities) ? d.serviceCities : []);
   const [busy, setBusy] = useState(false);
-  const [locErr, setLocErr] = useState(null);
-  const locate = () => {
-    setLocErr(null);
-    if (typeof navigator === "undefined" || !navigator.geolocation) { setLocErr("This phone can't share its location. Pick a zone size below and we'll use Duluth's center."); return; }
-    // Geolocation only works on HTTPS. If the page loaded insecurely the browser
-    // blocks it WITHOUT ever prompting — so tell the driver that, don't just say "denied".
-    if (typeof window !== "undefined" && !window.isSecureContext) {
-      setLocErr("Your browser is blocking location because this page didn't open securely. Open driftplowing.com directly in Safari or Chrome (not from inside another app), then try again.");
-      return;
-    }
-    setBusy(true);
-    navigator.geolocation.getCurrentPosition(
-      (p) => { setHome({ lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }); setBusy(false); setLocErr(null); },
-      (err) => {
-        setBusy(false);
-        const msg = err?.code === 1
-          ? "Location is turned off for this site. In your browser settings, allow Location for driftplowing.com — or just pick a zone size below and we'll use Duluth's center."
-          : err?.code === 3
-            ? "That took too long. Try once more, or pick a zone size below and we'll use Duluth's center."
-            : "Couldn't get your location. Pick a zone size below and we'll use Duluth's center — you can set it exactly later.";
-        setLocErr(msg);
-      },
-      { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
-  };
+  const toggleCity = (id) => setCities((cs) => cs.includes(id) ? cs.filter((x) => x !== id) : [...cs, id]);
   const save = async () => {
-    const h = home || DULUTH_CENTER;
     setBusy(true);
-    const r = isLive(state) ? await updateMyProfile(state.userId, { home_lat: h.lat, home_lng: h.lng, home_radius_mi: radius, area_alerts: areaAlerts }) : {};
+    const r = isLive(state) ? await updateMyProfile(state.userId, { service_cities: cities, area_alerts: areaAlerts }) : {};
     setBusy(false);
     if (r?.error) { dispatch({ type: "TOAST", msg: `Couldn't save — ${r.error.message}` }); return; }
-    dispatch({ type: "DRIVER_PATCH", patch: { home: h, homeRadius: radius, areaAlerts } });
-    dispatch({ type: "TOAST", msg: radius ? `Saved — you'll get jobs within ${radius} miles` : "Saved — you'll get jobs anywhere we serve" });
+    dispatch({ type: "DRIVER_PATCH", patch: { serviceCities: cities, areaAlerts } });
+    dispatch({ type: "TOAST", msg: cities.length ? `Saved — jobs in ${cities.length} ${cities.length === 1 ? "city" : "cities"}` : "Saved — jobs from every city we serve" });
     onClose();
   };
   return (
     <Sheet onClose={onClose}>
-      <h3 style={{ ...H(24), margin: "0 0 4px" }}>Your home zone</h3>
-      <p style={{ ...sub, fontSize: 14, marginBottom: 14 }}>Where you start from and how far you'll go. You'll only get job alerts inside it, so no pings for jobs across town.</p>
-      {MAP_ENABLED && <div style={{ borderRadius: 16, overflow: "hidden", marginBottom: 12 }}>
-        <LiveMap center={home || DULUTH_CENTER} height={170} interactive={false}
-          markers={[{ ...(home || DULUTH_CENTER), kind: "truck", size: 30 }]} /></div>}
-      <button onClick={locate} disabled={busy} style={{ ...miniBtn, width: "100%", minHeight: 50, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, fontSize: 15 }}>
-        <Icon e="target" s={17} /> {home ? "Update to where I am now" : "Use where I am now"}</button>
-      <div style={{ font: `400 12.5px ${FB}`, color: locErr ? C.danger : C.mistDim, margin: "7px 2px 14px" }}>
-        {locErr || (home ? `Set at ${home.lat.toFixed(3)}, ${home.lng.toFixed(3)}. Do this from home or where you park the truck.` : "Do this from home or where you park the truck. Skip it and we'll use Duluth's center.")}</div>
-      <Eyebrow>How far will you drive?</Eyebrow>
-      <div role="radiogroup" style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 6, margin: "8px 0 18px" }}>
-        {ZONE_OPTIONS.map((r) => {
-          const on = radius === r;
-          return <button key={String(r)} role="radio" aria-checked={on} onClick={() => setRadius(r)} style={{ minHeight: 50, borderRadius: 12, cursor: "pointer",
-            font: `700 15px ${FB}`, color: on ? C.push : C.ice, background: on ? C.push + "16" : C.night2,
-            border: `1.5px solid ${on ? C.push : "transparent"}` }}>{r ? `${r} mi` : "Any"}</button>;
+      <h3 style={{ ...H(24), margin: "0 0 4px" }}>Where do you want jobs?</h3>
+      <p style={{ ...sub, fontSize: 14, marginBottom: 14 }}>Pick the cities you'll plow. You'll only get alerts for jobs in those cities. Leave them all off and you'll hear about jobs everywhere we serve.</p>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 16 }}>
+        {CITIES.map((c) => {
+          const on = cities.includes(c.id);
+          return (
+            <button key={c.id} onClick={() => toggleCity(c.id)} aria-pressed={on} style={{ display: "flex", alignItems: "center", gap: 9,
+              minHeight: 52, padding: "0 13px", borderRadius: 13, cursor: "pointer", textAlign: "left",
+              background: on ? C.push + "16" : C.night2, border: `1.5px solid ${on ? C.push : C.line}`, WebkitTapHighlightColor: "transparent" }}>
+              <span style={{ width: 22, height: 22, borderRadius: 7, flexShrink: 0, display: "grid", placeItems: "center",
+                background: on ? C.push : "transparent", border: `1.5px solid ${on ? C.push : C.mistDim}`, color: C.onPush }}>
+                {on && <Icon e="check" s={13} strokeWidth={2.6} />}</span>
+              <span style={{ minWidth: 0 }}>
+                <span style={{ display: "block", font: `700 14.5px ${FB}`, color: on ? C.ice : C.ice }}>{c.name}</span>
+                <span style={{ display: "block", font: `500 11.5px ${FB}`, color: C.mistDim }}>{c.st}</span>
+              </span>
+            </button>
+          );
         })}
       </div>
+      <div style={{ font: `500 12.5px/1.4 ${FB}`, color: C.mistDim, margin: "0 2px 16px", textAlign: "center" }}>
+        {cities.length === 0 ? "All cities — you'll hear about every job we serve."
+          : `${cities.length} ${cities.length === 1 ? "city" : "cities"} selected.`}</div>
       <button onClick={() => setAreaAlerts(v => !v)}
         style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12,
           padding: "13px 14px", borderRadius: 14, background: C.night2, border: `1px solid ${C.line}`, cursor: "pointer", marginBottom: 16, textAlign: "left" }}>
@@ -5384,20 +5366,25 @@ function HomeZoneSheet({ onClose }) {
             display: "grid", placeItems: "center", flexShrink: 0 }}><Icon e="bell" s={19} /></div>
           <div style={{ minWidth: 0 }}><div style={{ font: `700 14px ${FB}`, color: C.ice }}>Alert me even when I'm off</div>
             <div style={{ font: `500 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>
-              {areaAlerts ? "We'll buzz your phone when a job pops up in your zone — no need to be online" : "You'll only hear about jobs while you're toggled online"}</div></div>
+              {areaAlerts ? "We'll buzz your phone when a job pops up in your cities — no need to be online" : "You'll only hear about jobs while you're toggled online"}</div></div>
         </div>
         <Toggle on={areaAlerts} />
       </button>
-      <Btn full kind="good" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save home zone"}</Btn>
+      <Btn full kind="good" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save my cities"}</Btn>
     </Sheet>
   );
 }
-const zoneText = (d) => d.homeRadius ? `Jobs within ${d.homeRadius} mi of ${d.home ? "home" : "Duluth"}` : d.home ? "Any distance" : "Not set — you get every job";
-// Is a job inside this driver's zone? (no zone, or no pin = yes)
+const zoneText = (d) => {
+  const n = (d.serviceCities || []).length;
+  return n === 0 ? "Every city we serve" : n === 1 ? cityById(d.serviceCities[0])?.name || "1 city" : `${n} cities`;
+};
+// Is a job in one of this driver's chosen cities? (no cities picked = every job)
 function inMyZone(driver, job) {
-  if (!driver?.homeRadius || !driver.home) return true;
-  const mi = milesBetween(driver.home, jobLL(job));
-  return mi == null || mi <= driver.homeRadius;
+  const picked = driver?.serviceCities || [];
+  if (!picked.length) return true;
+  const ll = jobLL(job);
+  const city = ll ? cityForPoint(ll.lat, ll.lng) : null;
+  return !city || picked.includes(city);
 }
 
 // Level badge + what it takes to reach the next one.
@@ -6150,13 +6137,13 @@ function DriverSetupChecklist({ onGoAccount }) {
 
   const hasEquipment = !!(d.truck && d.truck.trim()) || (Array.isArray(d.tools) && d.tools.length > 0);
   const hasPayout = !!d.payoutHandle && (d.payoutMethod || "bank") !== "bank";
-  const hasZone = !!(d.home && (d.homeRadius || d.home_radius_mi));
+  const hasZone = Array.isArray(d.serviceCities) && d.serviceCities.length > 0;
   const items = [
     { k: "pay", done: hasPayout, label: "Set how you get paid", sub: hasPayout ? payoutMethodDef(d.payoutMethod).label : "Venmo, Cash App, Apple Cash or PayPal", go: onGoAccount },
     { k: "gear", done: hasEquipment, label: "Add your truck & tools", sub: hasEquipment ? (d.truck || `${(d.tools || []).length} tools`) : "So you only get jobs you're equipped for", go: onGoAccount },
     { k: "alerts", done: pushOn, label: "Turn on job alerts", sub: pushOn ? "You'll hear new jobs" : "Don't miss jobs while you're online", go: async () => {
         setBusy(true); try { const ok = await enablePush(); setPushOn(ok); dispatch({ type: "TOAST", msg: ok ? "Alerts on — you'll hear new jobs" : "Allow notifications in your browser to turn these on" }); } catch { /* denied */ } setBusy(false); } },
-    { k: "zone", done: hasZone, label: "Set your home area", sub: hasZone ? "Jobs near you ring first" : "Pick where you want jobs", go: onGoAccount },
+    { k: "zone", done: hasZone, label: "Pick your cities", sub: hasZone ? zoneText(d) : "Choose where you want jobs (optional)", go: onGoAccount },
   ];
   const doneCount = items.filter(i => i.done).length;
   if (doneCount === items.length) return null;   // fully set up — hide it
