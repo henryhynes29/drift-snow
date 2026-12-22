@@ -8558,14 +8558,14 @@ function FloatingBugButton() {
   return (
     <>
       <button onClick={() => setOpen(true)} aria-label="Report a bug"
-        style={{ position: "fixed", right: 0, top: "38%", zIndex: 40, display: "flex", alignItems: "center", gap: 6,
-          padding: "7px 10px 7px 11px", border: `1px solid ${C.line}`, borderRight: "none",
-          borderRadius: "12px 0 0 12px", background: C.glassStrong, backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
-          color: C.mist, font: `600 11px ${FB}`, cursor: "pointer", opacity: 0.62, boxShadow: E.low,
+        style={{ position: "fixed", right: 0, top: "calc(env(safe-area-inset-top) + 74px)", zIndex: 25, display: "flex", alignItems: "center", gap: 5,
+          padding: "5px 9px 5px 10px", border: `1px solid ${C.line}`, borderRight: "none",
+          borderRadius: "11px 0 0 11px", background: C.glassStrong, backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+          color: C.mistDim, font: `600 10.5px ${FB}`, cursor: "pointer", opacity: 0.5, boxShadow: E.low,
           WebkitTapHighlightColor: "transparent", transition: "opacity .15s" }}
         onMouseEnter={(e) => (e.currentTarget.style.opacity = "1")}
-        onMouseLeave={(e) => (e.currentTarget.style.opacity = "0.62")}>
-        <Icon e="cone" s={13} /> Bug?
+        onMouseLeave={(e) => (e.currentTarget.style.opacity = "0.5")}>
+        <Icon e="cone" s={12} /> Bug?
       </button>
       {open && <ReportBugSheet onClose={() => setOpen(false)} onDone={() => setOpen(false)} />}
     </>
