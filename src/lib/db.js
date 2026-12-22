@@ -267,7 +267,7 @@ export async function claimRescue(jobId) {
 
 export async function getProfile(userId) {
   if (!supabaseEnabled || !isUuid(userId)) return { data: null };
-  return supabase.from("public_profiles").select("id, name, truck, tools, rating, ratings_count, jobs_count, tier").eq("id", userId).maybeSingle();
+  return supabase.from("public_profiles").select("id, name, truck, tools, rating, ratings_count, jobs_count, tier, rig_photo").eq("id", userId).maybeSingle();
 }
 // Profile row -> the driver card the customer sees.
 export function profileToDriver(p) {
@@ -275,6 +275,7 @@ export function profileToDriver(p) {
   return { id: p.id, name: p.name || "Your driver", truck: p.truck || "Plow truck",
     tools: p.tools || [], rating: p.rating == null ? null : Number(p.rating).toFixed(1), reviews: p.ratings_count || 0, jobs: p.jobs_count || 0, tier: p.tier || "",
     lateCancels: p.late_cancels || 0, home: p.home_lat != null ? { lat: p.home_lat, lng: p.home_lng } : null, homeRadius: p.home_radius_mi ?? null, areaAlerts: p.area_alerts !== false,
+    rigPhoto: p.rig_photo || null,
     payoutMethod: p.payout_method || "bank", payoutHandle: p.payout_handle || "" };
 }
 
@@ -517,7 +518,7 @@ export async function listFavorites(userId) {
   const { data } = await supabase.from("favorite_drivers").select("driver_id, created_at").eq("customer_id", userId);
   const ids = (data || []).map((f) => f.driver_id);
   if (!ids.length) return [];
-  const { data: ps } = await supabase.from("public_profiles").select("id, name, truck, tools, rating, ratings_count, jobs_count, tier").in("id", ids);
+  const { data: ps } = await supabase.from("public_profiles").select("id, name, truck, tools, rating, ratings_count, jobs_count, tier, rig_photo").in("id", ids);
   return (ps || []).map(profileToDriver);
 }
 export async function addFavorite(userId, driverId) {

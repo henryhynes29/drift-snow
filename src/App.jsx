@@ -5325,11 +5325,25 @@ function HomeZoneSheet({ onClose }) {
   const [locErr, setLocErr] = useState(null);
   const locate = () => {
     setLocErr(null);
-    if (!navigator.geolocation) { setLocErr("This phone can't share its location."); return; }
+    if (typeof navigator === "undefined" || !navigator.geolocation) { setLocErr("This phone can't share its location. Pick a zone size below and we'll use Duluth's center."); return; }
+    // Geolocation only works on HTTPS. If the page loaded insecurely the browser
+    // blocks it WITHOUT ever prompting — so tell the driver that, don't just say "denied".
+    if (typeof window !== "undefined" && !window.isSecureContext) {
+      setLocErr("Your browser is blocking location because this page didn't open securely. Open driftplowing.com directly in Safari or Chrome (not from inside another app), then try again.");
+      return;
+    }
     setBusy(true);
     navigator.geolocation.getCurrentPosition(
-      (p) => { setHome({ lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }); setBusy(false); },
-      () => { setLocErr("Couldn't get your location. Allow location for DRIFT, or use Duluth's center."); setBusy(false); },
+      (p) => { setHome({ lat: +p.coords.latitude.toFixed(5), lng: +p.coords.longitude.toFixed(5) }); setBusy(false); setLocErr(null); },
+      (err) => {
+        setBusy(false);
+        const msg = err?.code === 1
+          ? "Location is turned off for this site. In your browser settings, allow Location for driftplowing.com — or just pick a zone size below and we'll use Duluth's center."
+          : err?.code === 3
+            ? "That took too long. Try once more, or pick a zone size below and we'll use Duluth's center."
+            : "Couldn't get your location. Pick a zone size below and we'll use Duluth's center — you can set it exactly later.";
+        setLocErr(msg);
+      },
       { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
   };
   const save = async () => {

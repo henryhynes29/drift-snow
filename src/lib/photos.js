@@ -65,6 +65,21 @@ export async function signedUrl(bucket, path) {
   return data?.signedUrl || null;
 }
 
+// Driver: upload a photo of themselves or their rig, shown to customers when the
+// driver is on the way. One current photo per driver (new file each time so signed
+// URLs don't serve a stale cached image). Stores the path on the profile.
+// driver-rigs/<user id>/rig-<time>.jpg
+export async function uploadRigPhoto(userId, file) {
+  if (!supabaseEnabled || !userId) throw new Error("Photo upload isn't set up");
+  const blob = await compressImage(file, 1400, 0.82);
+  const path = `${userId}/rig-${Date.now()}.${extFor(blob)}`;
+  const up = await supabase.storage.from("driver-rigs").upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: false });
+  if (up.error) throw new Error(up.error.message);
+  const { error } = await supabase.from("profiles").update({ rig_photo: path }).eq("id", userId);
+  if (error) throw new Error(error.message);
+  return path;
+}
+
 // Customer: a photo of a problem with a finished job. issue-photos/<user id>/<job id>/<time>.jpg
 export async function uploadIssuePhoto(userId, jobId, file) {
   if (!supabaseEnabled || !userId) throw new Error("Photo upload isn't set up");
