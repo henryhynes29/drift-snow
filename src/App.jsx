@@ -8216,7 +8216,6 @@ function Shell({ startEntered = false }) {
   const [bypass, setBypass] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [persistWarnDismissed, setPersistWarnDismissed] = useState(false);
-  const showPersistWarn = supabaseEnabled && !inSetup && !persistWarnDismissed && !storagePersists();
   const [legalDoc, setLegalDoc] = useState(null); // landing-page footer → document reader
   const [signinIntent, setSigninIntent] = useState(SIGNIN_INTENT); // open on the sign-in screen
   const [entered, setEntered] = useState(DRIVE_INTENT || SIGNIN_INTENT || startEntered); // false = show the marketing homepage first
@@ -8424,6 +8423,7 @@ function Shell({ startEntered = false }) {
   const onboarding = state.role === "rider" && !state.onboarded;
   const driverSetup = state.role === "driver" && !state.driverOnboarded;
   const inSetup = onboarding || driverSetup;
+  const showPersistWarn = supabaseEnabled && !inSetup && !persistWarnDismissed && !storagePersists();
 
   // DEV ONLY — floating "Skip" that clears the auth gate + both onboarding flows. Remove before production.
   // Demo bypass removed — no Skip/explore-demo entry points in any build.
