@@ -25,7 +25,13 @@ export const supabase = supabaseEnabled
           }
         })(),
         detectSessionInUrl: true,
-        flowType: "pkce",
+        // Implicit flow puts the session in the URL hash directly, so email
+        // sign-in / password-reset links work even when the link opens in a
+        // DIFFERENT browser than the one that requested it (the common real-world
+        // case — Mail's in-app browser, Safari vs Chrome, etc.). PKCE needs a
+        // code-verifier stored in the SAME browser, which silently fails and
+        // dumps the user on the homepage.
+        flowType: "implicit",
       },
     })
   : null;
