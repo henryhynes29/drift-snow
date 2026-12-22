@@ -27,6 +27,26 @@
       @font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:500;font-display:swap;src:url(/fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2")}
     </style>
 
+    <!-- Meta (Facebook) Pixel — replace YOUR_PIXEL_ID with the ID from Meta Events Manager.
+         Fires PageView here; custom events (InitiateCheckout on map start, Purchase on booking)
+         fire from the app via window.fbq. Remove this block if not running Meta ads. -->
+    <script>
+      !function(f,b,e,v,n,t,s)
+      {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+      n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+      if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+      n.queue=[];t=b.createElement(e);t.async=!0;
+      t.src=v;s=b.getElementsByTagName(e)[0];
+      s.parentNode.insertBefore(t,s)}(window, document,'script',
+      'https://connect.facebook.net/en_US/fbevents.js');
+      window.__FB_PIXEL_ID='YOUR_PIXEL_ID';
+      if(window.__FB_PIXEL_ID && window.__FB_PIXEL_ID!=='YOUR_PIXEL_ID'){
+        fbq('init', window.__FB_PIXEL_ID);
+        fbq('track', 'PageView');
+      }
+    </script>
+    <!-- End Meta Pixel -->
+
     <!-- Primary SEO -->
     <title>DRIFT | Snow Plowing in Duluth, Superior &amp; Hermantown</title>
     <meta name="description" content="On-demand snow plowing in Duluth, Superior and Hermantown. Map your driveway, get a recommended price, track your plow live and pay per storm. No contract." />

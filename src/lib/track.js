@@ -22,6 +22,17 @@ export function setTrackUser(userId, role) {
 }
 
 // visit · active · map_start · map_done · online
+// Meta (Facebook) Pixel conversion events. Separate from track() because ad
+// optimization needs EVERY occurrence (no per-day dedupe), and it fires even
+// when Supabase analytics are off. No-op if the pixel isn't installed.
+export function fbTrack(event, params) {
+  try {
+    if (typeof window === "undefined" || typeof window.fbq !== "function") return;
+    if (!window.__FB_PIXEL_ID || window.__FB_PIXEL_ID === "YOUR_PIXEL_ID") return;
+    window.fbq("track", event, params || {});
+  } catch { /* never break the app */ }
+}
+
 export function track(name) {
   if (!supabaseEnabled || typeof window === "undefined" || isOwnerPage()) return;
   try {

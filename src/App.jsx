@@ -20,7 +20,7 @@ import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILI
 import { uploadJobPhoto, uploadDriverDoc, myDriverDocs, signedUrl, uploadIssuePhoto, uploadRigPhoto } from "./lib/photos.js";
 import { unlockRinger, startRing, stopRing, keepAwake, isStandalone, isIOS, canPromptInstall, promptInstall,
   onInstallChange, pushSupported, enablePush, pushEnabled, localAlert } from "./lib/alerts.js";
-import { track, setTrackUser, logError, reportBug } from "./lib/track.js";
+import { track, setTrackUser, logError, reportBug, fbTrack } from "./lib/track.js";
 import { loadConnectAndInitialize } from "@stripe/connect-js/pure";
 import { ConnectComponentsProvider, ConnectAccountOnboarding, ConnectNotificationBanner } from "@stripe/react-connect-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
@@ -1700,7 +1700,7 @@ function Onboarding() {
 
   const go = (n) => setStep(n);
   const setV = (k, v) => setValid((s) => ({ ...s, [k]: v }));
-  useEffect(() => { track("map_start"); }, []);
+  useEffect(() => { track("map_start"); fbTrack("InitiateCheckout"); }, []);
 
   const finish = () => {
     const fp = state.userId ? state.profile : profile; // signed-in users reuse their account details
@@ -2180,6 +2180,9 @@ function RiderHome({ go }) {
   const request = () => {
     const order = buildOrder();
     if (order.quote?.promoCode) markPromoUsed(); // first-plow promo spent on this booking
+    // Meta conversion: a real booking. Value = what the customer pays, so ad
+    // optimization and ROAS are measured against actual dollars.
+    fbTrack("Purchase", { value: Number(q.riderTotal) || 0, currency: "USD", content_type: order.jobType });
     dispatch({ type: "REQUEST", order });
     // With payments on, the card sheet explains the next step instead.
     if (!(isLive(state) && STRIPE_ENABLED)) dispatch({ type: "TOAST", msg: schedAt ? `Scheduled for ${schedAt.label}` : `Offer sent — finding a nearby ${q.tool.toLowerCase()}` });
