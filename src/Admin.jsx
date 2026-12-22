@@ -321,7 +321,7 @@ function Errors() {
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap" }}>
             <div style={{ flex: 1, minWidth: 220 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4 }}>
-                <Chip tone={g.kind === "server" ? "bad" : "warn"}>{g.kind === "server" ? "Server" : "App"}</Chip>
+                <Chip tone={g.kind === "server" ? "bad" : g.kind === "user_report" ? "good" : "warn"}>{g.kind === "server" ? "Server" : g.kind === "user_report" ? "User report" : "App"}</Chip>
                 <span style={{ font: `500 12.5px ${FB}`, color: C.mistDim }}>{g.count}× · {g.users} {g.users === 1 ? "person" : "people"} · last {date(g.lastAt)}</span>
               </div>
               <div style={{ font: `500 14px/1.4 ${FM}`, color: C.ice, wordBreak: "break-word" }}>{g.message}</div>

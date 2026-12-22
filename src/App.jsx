@@ -20,7 +20,7 @@ import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILI
 import { uploadJobPhoto, uploadDriverDoc, myDriverDocs, signedUrl, uploadIssuePhoto } from "./lib/photos.js";
 import { unlockRinger, startRing, stopRing, keepAwake, isStandalone, isIOS, canPromptInstall, promptInstall,
   onInstallChange, pushSupported, enablePush, pushEnabled, localAlert } from "./lib/alerts.js";
-import { track, setTrackUser, logError } from "./lib/track.js";
+import { track, setTrackUser, logError, reportBug } from "./lib/track.js";
 import { loadConnectAndInitialize } from "@stripe/connect-js/pure";
 import { ConnectComponentsProvider, ConnectAccountOnboarding, ConnectNotificationBanner } from "@stripe/react-connect-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
@@ -4231,8 +4231,11 @@ function HelpSupportSheet({ onClose }) {
   const [mode, setMode] = useState(null);        // null | "problem" | "safety"
   const [pickJob, setPickJob] = useState(false);
   const [reportJob, setReportJob] = useState(null);
+  const [bug, setBug] = useState(false);
   // Reportable jobs: finished within 48h (same window the server enforces).
   const jobs = (state.history || []).filter((h) => within48h(h.completedAt));
+
+  if (bug) return <ReportBugSheet onClose={() => setBug(false)} onDone={onClose} />;
 
   if (reportJob) return <ReportJobSheet jobId={reportJob} mode={mode} onClose={(sent) => { setReportJob(null); if (sent) onClose(); }} />;
 
@@ -4288,9 +4291,60 @@ function HelpSupportSheet({ onClose }) {
           </div>
           <Icon e="chevronright" s={16} color={C.mistDim} />
         </button>
+        <button onClick={() => setBug(true)} style={{ display: "flex", gap: 13, alignItems: "center", textAlign: "left",
+          padding: "15px 16px", borderRadius: 16, cursor: "pointer", background: C.night2, border: `1px solid ${C.line}` }}>
+          <div style={{ width: 42, height: 42, borderRadius: 12, background: C.push + "1E", color: C.push, display: "grid", placeItems: "center", flexShrink: 0 }}>
+            <Icon e="cone" s={20} /></div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ font: `700 15.5px ${FB}`, color: C.ice }}>Report a bug</div>
+            <div style={{ font: `500 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>Something in the app broke, looks wrong, or won't work — tell us what happened.</div>
+          </div>
+          <Icon e="chevronright" s={16} color={C.mistDim} />
+        </button>
       </div>
       <p style={{ font: `400 12.5px/1.5 ${FB}`, color: C.mistDim, textAlign: "center", margin: "16px 6px 0" }}>
         Anything else? Email <a href="mailto:driftplowing@gmail.com" style={{ color: C.amber }}>driftplowing@gmail.com</a>.</p>
+    </Sheet>
+  );
+}
+
+// ---- Report a bug: free-text, writes to app_errors (kind: user_report) ----
+function ReportBugSheet({ onClose, onDone }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const submit = async () => {
+    if (busy || text.trim().length < 3) return;
+    setBusy(true);
+    const ok = await reportBug(text.trim(), "help-sheet");
+    setBusy(false);
+    if (ok) { setSent(true); setTimeout(() => onDone(), 1400); }
+    else { setSent("err"); }
+  };
+  if (sent === true) return (
+    <Sheet onClose={onDone}>
+      <div style={{ textAlign: "center", padding: "20px 8px 8px" }}>
+        <div style={{ width: 56, height: 56, borderRadius: 16, background: C.good + "1E", color: C.good,
+          display: "grid", placeItems: "center", margin: "0 auto 14px" }}><Icon e="check" s={28} /></div>
+        <h3 style={{ ...H(22), margin: "0 0 6px" }}>Got it — thank you</h3>
+        <p style={{ ...sub, margin: 0 }}>We'll take a look. If it's urgent, text Henry and we'll jump on it.</p>
+      </div>
+    </Sheet>
+  );
+  return (
+    <Sheet onClose={onClose}>
+      <h3 style={{ ...H(24), margin: "0 0 4px" }}>Report a bug</h3>
+      <p style={{ ...sub, margin: "0 0 14px" }}>What happened? The more specific, the faster we can fix it — what you tapped, what you expected, what you saw instead.</p>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} autoFocus rows={5}
+        placeholder="e.g. I tried to book a plow and the Pay button did nothing / the map wouldn't load my address / I got logged out…"
+        style={{ width: "100%", boxSizing: "border-box", resize: "vertical", padding: "13px 14px", borderRadius: 14,
+          background: C.night2, border: `1px solid ${C.line}`, color: C.ice, font: `500 15px/1.5 ${FB}`, outline: "none" }} />
+      {sent === "err" && <p style={{ font: `600 13px ${FB}`, color: C.danger, margin: "10px 2px 0" }}>
+        Couldn't send that — check your connection and try again, or email driftplowing@gmail.com.</p>}
+      <Btn full onClick={submit} disabled={busy || text.trim().length < 3} style={{ marginTop: 14 }}>
+        {busy ? "Sending…" : "Send report"}</Btn>
+      <p style={{ font: `400 12px/1.5 ${FB}`, color: C.mistDim, textAlign: "center", margin: "12px 6px 0" }}>
+        We can see what screen you're on and your account, so you don't need to include that.</p>
     </Sheet>
   );
 }
