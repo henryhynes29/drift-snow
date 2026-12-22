@@ -2034,6 +2034,7 @@ function RiderHome({ go }) {
   const [jobType, setJobType] = useState("driveway");
   const [showSched, setShowSched] = useState(false);
   const [schedAt, setSchedAt] = useState(null); // { when, label } — null = as soon as possible
+  const [confirmBook, setConfirmBook] = useState(false); // final "here's what happens" step
   const [adjust, setAdjust] = useState(false);     // price / schedule drawer
   const [depthOpen, setDepthOpen] = useState(false);
   const [salt, setSalt] = useState(false);
@@ -2179,7 +2180,10 @@ function RiderHome({ go }) {
   // With Stripe on, authorize the card first; otherwise straight to the demo request.
   // Card hold (when payments are on) happens on the tracking screen, after the
   // offer is saved — the server reads the amount from the saved job.
-  const startRequest = () => request();
+  // Final confirm first: make it unmistakable whether a plow is coming NOW or is
+  // scheduled, and that the card is only HELD (not charged) until it's plowed.
+  const startRequest = () => setConfirmBook(true);
+  const doRequest = () => { setConfirmBook(false); request(); };
   useEffect(() => {
     if (!acct || needAccount) return;
     const kind = acct; setAcct(null);
@@ -2578,6 +2582,27 @@ function RiderHome({ go }) {
       </div>
 
       {showSched && <ScheduleSheet price={q.riderTotal} onClose={() => setShowSched(false)} onPick={schedule} />}
+      {confirmBook && (
+        <Sheet onClose={() => setConfirmBook(false)}>
+          <div style={{ width: 48, height: 48, borderRadius: 14, background: (schedAt ? C.amber : C.push) + "1E", color: schedAt ? C.amber : C.push,
+            display: "grid", placeItems: "center", marginBottom: 14 }}><Icon e={schedAt ? "calendar" : "snow"} s={24} /></div>
+          <h3 style={{ ...H(24), margin: "0 0 6px" }}>{schedAt ? "Schedule this plow?" : "Send a plow now?"}</h3>
+          <p style={{ ...sub, margin: "0 0 16px" }}>
+            {schedAt
+              ? <>This is booked for <b style={{ color: C.ice }}>{schedAt.label}</b>. A driver comes during that window — <b style={{ color: C.ice }}>not right now</b>. You'll see it in your plows once a driver claims it.</>
+              : <>A nearby driver gets this the moment you send it and heads over — usually within minutes. If you meant a specific day instead, close this and tap <b style={{ color: C.ice }}>"Schedule for later."</b></>}
+          </p>
+          <div style={{ display: "flex", gap: 11, alignItems: "flex-start", padding: "13px 14px", borderRadius: 14,
+            background: C.night2, border: `1px solid ${C.line}`, marginBottom: 18 }}>
+            <span style={{ color: C.good, flexShrink: 0, marginTop: 1 }}><Icon e="lock" s={17} /></span>
+            <span style={{ font: `500 13px/1.45 ${FB}`, color: C.ice }}>
+              We place a <b>hold</b> of ${q.riderTotal} on your card now — you're <b>not charged</b> until your {jt.label.toLowerCase()} is actually done. No plow, no charge.</span>
+          </div>
+          <Btn full kind={schedAt ? "primary" : "good"} onClick={doRequest} style={{ minHeight: 52 }}>
+            {schedAt ? `Yes — schedule for ${schedAt.label}` : "Yes — send a plow now"}</Btn>
+          <Btn full kind="ghost" onClick={() => setConfirmBook(false)} style={{ marginTop: 9 }}>Go back</Btn>
+        </Sheet>
+      )}
       {prop && !needsOutline && !needsHazards && !sendVisible && !showSched && (
         <div style={{ position: "fixed", left: 0, right: 0, bottom: "calc(65px + env(safe-area-inset-bottom))", zIndex: 19,
           background: C.glassStrong, backdropFilter: "saturate(180%) blur(18px)", WebkitBackdropFilter: "saturate(180%) blur(18px)",
