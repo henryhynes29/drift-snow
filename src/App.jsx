@@ -5337,35 +5337,44 @@ function JobsPreview({ onSetup, onBack }) {
   );
 }
 
-// Storm mode: the night before / day of a storm, show the work that's waiting.
+// Scheduled-jobs card: plows customers booked for a future window that any driver
+// can claim NOW to line up their route ahead of the storm. No fake weather, and
+// when nothing's open yet it says so instead of a wall of zeros.
 function DriverStormCard({ onRoute }) {
   const { state } = useStore();
   const LIVE = isLive(state);
   const m = useMarket();
-  const [f, setF] = useState(LIVE ? null : { next24: 5, next12: 2, range24: '4–6"' });
   const [hide, setHide] = useState(false);
-  useEffect(() => { if (LIVE) fetchSnowForecast().then(setF); }, [LIVE]);
-  if (hide || !f || !(f.next24 >= 1)) return null;
-  const sched = m?.openScheduled || 0, now = m?.openNow || 0;
+  if (hide) return null;
+  const sched = m?.openScheduled || 0, now = m?.openNow || 0, pay = m?.openPay || 0;
+  const anything = sched > 0 || now > 0;
   return (
     <div style={{ marginBottom: 14, borderRadius: 18, padding: "16px 16px 14px", position: "relative", overflow: "hidden",
-      background: `linear-gradient(160deg, ${C.plow}26, ${C.slate} 60%)`, border: `1px solid ${C.plow}66` }}>
+      background: `linear-gradient(160deg, ${C.plow}22, ${C.slate} 60%)`, border: `1px solid ${C.plow}55` }}>
       <button onClick={() => setHide(true)} aria-label="Dismiss" style={{ position: "absolute", top: 8, right: 8, background: "none", border: "none",
         color: C.mistDim, cursor: "pointer", padding: 6 }}><Icon e="close" s={15} /></button>
-      <div style={{ font: `500 12px ${FM}`, letterSpacing: ".08em", textTransform: "uppercase", color: C.plow }}>Storm mode</div>
-      <div style={{ ...H(26), color: C.ice, marginTop: 6 }}>
-        {f.range24 || `${f.next24}"`} {f.next12 >= 1 ? "in the next 12 hours" : "in the next 24 hours"}</div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, margin: "12px 0 14px" }}>
-        {[[sched, "scheduled plows open"], [now, "need a plow now"], [m ? `$${(m.openPay || 0).toLocaleString()}` : null, "waiting to be earned"]].map(([v, l]) => (
-          <div key={l}><div style={{ font: `800 28px/1 ${FD}`, color: C.ice }}>{v ?? "—"}</div>
-            <div style={{ font: `400 12.5px/1.3 ${FB}`, color: C.mist, marginTop: 4 }}>{l}</div></div>
-        ))}
-      </div>
-      <button onClick={onRoute} style={{ width: "100%", minHeight: 52, borderRadius: 14, border: "none", cursor: "pointer",
-        background: C.plow, color: "#fff", font: `700 16px ${FB}`, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-        <Icon e="map" s={17} /> {sched ? "Build your route for tonight" : "Open your route"}</button>
-      <div style={{ font: `400 12.5px/1.4 ${FB}`, color: C.mist, marginTop: 9, textAlign: "center" }}>
-        Then go online when it starts to pile up. More customers book once it's falling.</div>
+      <div style={{ font: `500 12px ${FM}`, letterSpacing: ".08em", textTransform: "uppercase", color: C.plow }}>Scheduled jobs</div>
+
+      {anything ? <>
+        <div style={{ ...H(23), color: C.ice, marginTop: 6 }}>
+          {sched > 0 ? `${sched} plow${sched === 1 ? "" : "s"} booked ahead — claim them now` : `${now} customer${now === 1 ? "" : "s"} need a plow now`}</div>
+        <p style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, margin: "6px 0 0" }}>
+          These are jobs customers scheduled for a set time. Grab the ones you want and they're on your route — do them in their window.</p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, margin: "14px 0 14px" }}>
+          {[[sched, "booked ahead"], [now, "need one now"], [`$${pay.toLocaleString()}`, "up for grabs"]].map(([v, l]) => (
+            <div key={l}><div style={{ font: `800 26px/1 ${FD}`, color: C.ice }}>{v}</div>
+              <div style={{ font: `400 12px/1.3 ${FB}`, color: C.mist, marginTop: 4 }}>{l}</div></div>
+          ))}
+        </div>
+      </> : <>
+        <div style={{ ...H(22), color: C.ice, marginTop: 6 }}>No jobs on the board yet</div>
+        <p style={{ font: `400 13px/1.45 ${FB}`, color: C.mist, margin: "6px 0 14px" }}>
+          When customers schedule plows ahead of a storm, they show up here to claim. Check back when snow's in the forecast — or go online to catch live requests.</p>
+      </>}
+
+      <button onClick={onRoute} style={{ width: "100%", minHeight: 50, borderRadius: 14, border: "none", cursor: "pointer",
+        background: C.plow, color: "#fff", font: `700 15.5px ${FB}`, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+        <Icon e="map" s={17} /> {sched > 0 ? "See the scheduled board" : "Open your route"}</button>
     </div>
   );
 }
