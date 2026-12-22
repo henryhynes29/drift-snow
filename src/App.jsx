@@ -6014,6 +6014,10 @@ function JobRow({ job, here, onClick, right, sub, num }) {
   const dr = driveEstimate(here, jobLL(job));
   const jt = JOB_TYPES[job.jobType || "driveway"];
   const sqft = job.property?.sqft || job.quote?.sqft;
+  // Hide the exact address until the driver has accepted this job (anti-cut-out).
+  const preAccept = !["accepted", "enroute", "plowing", "arrived_done"].includes(job.state);
+  const ll = jobLL(job);
+  const area = preAccept ? ((ll && cityById(cityForPoint(ll.lat, ll.lng))?.name) || "Nearby area") : (job.property?.addr || job.address || "Nearby");
   const bits = [sub, dr ? miText(dr.mi) : null, jt.basis === "area" && sqft ? `${sqft.toLocaleString()} sq ft` : jt.label,
     job.quote?.depthMult > 1 ? `${job.quote.depthLabel} snow` : null].filter(Boolean);
   return (
@@ -6024,8 +6028,8 @@ function JobRow({ job, here, onClick, right, sub, num }) {
       <div style={{ font: `800 26px/1 ${FD}`, color: C.ice, minWidth: 58 }}>${pay}</div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ font: `600 14.5px ${FB}`, color: C.ice, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {job.property?.addr || job.address || "Nearby"}</div>
-        <div style={{ font: `400 12.5px ${FB}`, color: C.mist, marginTop: 3 }}>{bits.join(" · ")}</div>
+          {area}</div>
+        <div style={{ font: `400 12.5px ${FB}`, color: C.mist, marginTop: 3 }}>{bits.join(" · ")}{preAccept ? " · address after you accept" : ""}</div>
       </div>
       {right !== undefined ? right : <Icon e="chevronright" s={16} color={C.mistDim} />}
     </div>
