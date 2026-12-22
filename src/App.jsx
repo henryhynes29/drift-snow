@@ -2659,6 +2659,10 @@ function RiderHome({ go }) {
 function CheckoutAccount({ onClose }) {
   const { state } = useStore();
   const auth = useAuth();
+  // Returning customer: we still have their name + email from a prior booking,
+  // but their session dropped (closed app, in-app browser, expired token). Treat
+  // it as "welcome back, confirm it's you" instead of "create an account".
+  const returning = !!(state.profile?.email && state.profile?.name);
   const [mode, setMode] = useState("email");      // email | code | password
   const [name, setName] = useState(state.profile?.name || "");
   const [email, setEmail] = useState(state.profile?.email || "");
@@ -2700,7 +2704,16 @@ function CheckoutAccount({ onClose }) {
   const linkBtn = { background: "none", border: "none", cursor: "pointer", font: `600 14px ${FB}`, color: C.amber, padding: "10px 4px" };
   return (
     <Sheet onClose={onClose}>
-      {mode === "email" && <>
+      {mode === "email" && (returning ? <>
+        <h3 style={{ ...H(26), margin: "0 0 6px" }}>Welcome back, {name.split(" ")[0]}</h3>
+        <p style={{ ...sub, margin: "0 0 16px" }}>Just confirming it's you before we send your plow. We'll email a quick code to <b style={{ color: C.ice }}>{email}</b>.</p>
+        {err && <p style={{ font: `500 14px ${FB}`, color: C.danger, margin: "0 2px 10px" }}>{err}</p>}
+        <Btn full onClick={send} disabled={busy}>{busy ? "Sending…" : "Send my code"}</Btn>
+        <div style={{ display: "flex", justifyContent: "center", gap: 14, marginTop: 4 }}>
+          <button onClick={() => { setErr(""); setMode("password"); }} style={linkBtn}>Use my password</button>
+          <button onClick={() => { setErr(""); setName(""); setEmail(""); }} style={{ ...linkBtn, color: C.mist }}>Not you?</button>
+        </div>
+      </> : <>
         <h3 style={{ ...H(26), margin: "0 0 6px" }}>Last step: your account</h3>
         <p style={{ ...sub, margin: "0 0 16px" }}>So we can text you when your plow is coming and email your receipt. No password — we'll email you a code.</p>
         <div style={{ display: "grid", gap: 10 }}>
@@ -2711,7 +2724,7 @@ function CheckoutAccount({ onClose }) {
         {err && <p style={{ font: `500 14px ${FB}`, color: C.danger, margin: "10px 2px 0" }}>{err}</p>}
         <div style={{ marginTop: 14 }}><Btn full onClick={send} disabled={busy}>{busy ? "Sending…" : "Email me a code"}</Btn></div>
         <div style={{ textAlign: "center" }}><button onClick={() => { setErr(""); setMode("password"); }} style={linkBtn}>I have a password</button></div>
-      </>}
+      </>)}
       {mode === "code" && <>
         <h3 style={{ ...H(26), margin: "0 0 6px" }}>Check your email</h3>
         <p style={{ ...sub, margin: "0 0 16px" }}>We sent a code to <b style={{ color: C.ice }}>{email.trim()}</b>. It can take a minute — check spam too.</p>
@@ -8348,6 +8361,22 @@ function Shell({ startEntered = false }) {
     if (driverLink && state.driverOnboarded && state.role !== "driver") dispatch({ type: "ROLE", role: "driver" });
     if (link.go === "drive" || link.go === "book") consumeLink("go");
   }, [state.userId, link.route, link.offer, link.go]);
+
+  // Returning-but-logged-out: if there's no session yet but we saved this person's
+  // name/email from a prior booking, seed it back so checkout greets them with
+  // "Welcome back" + one-tap code instead of a cold "create your account" form.
+  const guestRestored = useRef(false);
+  useEffect(() => {
+    if (guestRestored.current || !supabaseEnabled || state.userId || state.profile?.email) return;
+    guestRestored.current = true;
+    try {
+      const g = JSON.parse(localStorage.getItem("drift.guest") || "null");
+      const p = g?.profile;
+      if (p && (p.email || p.name) && Date.now() - (g.at || 0) < 60 * 864e5) {
+        dispatch({ type: "SET_PROFILE", patch: { name: p.name || "", email: p.email || "", phone: p.phone || "" } });
+      }
+    } catch { /* ignore */ }
+  }, [state.userId, state.profile?.email]);
 
   // Guests: keep their mapped driveway on this phone until they make an account at
   // checkout (also covers tapping the sign-in link from the email in a new tab).
