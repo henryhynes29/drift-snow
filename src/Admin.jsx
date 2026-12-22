@@ -729,7 +729,7 @@ function Drivers() {
         ["Truck", (r) => r.truck || "—"],
         ["License", (r) => <Chip tone={docTone(r.license)}>{r.license}</Chip>],
         ["Registration", (r) => <Chip tone={docTone(r.registration)}>{r.registration}</Chip>],
-        ["Payouts", (r) => <Chip tone={r.payouts_ready ? "good" : "warn"}>{r.payouts_ready ? "set up" : "not set up"}</Chip>],
+        ["Payouts", (r) => { const ok = r.payouts_ready || (r.payout_method && r.payout_method !== "bank" && r.payout_handle); return <Chip tone={ok ? "good" : "warn"}>{ok ? "set up" : "not set up"}</Chip>; }],
         ["Alerts", (r) => r.notificationsOn
           ? <Chip tone="good">on{r.deviceCount > 1 ? ` · ${r.deviceCount}` : ""}</Chip>
           : <Chip tone="warn">off</Chip>],

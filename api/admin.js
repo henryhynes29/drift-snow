@@ -61,7 +61,7 @@ const ACTIONS = {
   // ---------- headline numbers ----------
   async summary() {
     const [profiles, jobs, openIssues] = await Promise.all([
-      all("profiles", "id, role, is_driver, is_online, suspended, payouts_ready, created_at"),
+      all("profiles", "id, role, is_driver, is_online, suspended, payouts_ready, payout_method, payout_handle, created_at"),
       all("jobs", "id, status, payment_status, payout_status, price, driver_pay, platform_fee, tip, refunded_amount, driver_clawback, created_at, completed_at"),
       all("job_issues", "id", (q) => q.eq("status", "open")).catch(() => []),
     ]);
@@ -97,7 +97,9 @@ const ACTIONS = {
       people: {
         drivers: drivers.length,
         driversOnline: drivers.filter((d) => d.is_online).length,
-        driversPayoutsReady: drivers.filter((d) => d.payouts_ready).length,
+        // A driver can get paid if they set a manual method (Venmo/Cash App/etc. —
+        // anything but the unset default "bank") OR cleared the old Stripe flow.
+        driversPayoutsReady: drivers.filter((d) => d.payouts_ready || (d.payout_method && d.payout_method !== "bank" && d.payout_handle)).length,
         driversSuspended: drivers.filter((d) => d.suspended).length,
         customers: customers.length,
         newLast7: profiles.filter((p) => since(p, 7)).length,
@@ -265,7 +267,7 @@ const ACTIONS = {
   // ---------- drivers ----------
   async drivers() {
     const [drivers, jobs, docs, subs] = await Promise.all([
-      all("profiles", "id, name, email, phone, truck, tools, rating, ratings_count, jobs_count, late_cancels, is_online, suspended, payouts_ready, stripe_account_id, ref_source, home_radius_mi, created_at", (q) => q.eq("is_driver", true).order("created_at", { ascending: false })),
+      all("profiles", "id, name, email, phone, truck, tools, rating, ratings_count, jobs_count, late_cancels, is_online, suspended, payouts_ready, payout_method, payout_handle, stripe_account_id, ref_source, home_radius_mi, created_at", (q) => q.eq("is_driver", true).order("created_at", { ascending: false })),
       all("jobs", "driver_id, status, driver_pay, tip, payment_status", (q) => q.not("driver_id", "is", null)),
       all("driver_documents", "user_id, kind, status, uploaded_at", (q) => q.order("uploaded_at", { ascending: false })),
       // A push_subscriptions row = this user turned on job alerts on a device.
