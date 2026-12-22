@@ -17,7 +17,7 @@ import { recordLegalAcceptance, loadProperties, replaceProperties, rateJob, push
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
   schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, deleteMyAccount } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
-import { uploadJobPhoto, uploadDriverDoc, myDriverDocs, signedUrl, uploadIssuePhoto } from "./lib/photos.js";
+import { uploadJobPhoto, uploadDriverDoc, myDriverDocs, signedUrl, uploadIssuePhoto, uploadRigPhoto } from "./lib/photos.js";
 import { unlockRinger, startRing, stopRing, keepAwake, isStandalone, isIOS, canPromptInstall, promptInstall,
   onInstallChange, pushSupported, enablePush, pushEnabled, localAlert } from "./lib/alerts.js";
 import { track, setTrackUser, logError, reportBug } from "./lib/track.js";
@@ -938,6 +938,15 @@ function Avatar({ name, size = 44, color = C.amber }) {
   return <div style={{ width: size, height: size, borderRadius: size * .32, flexShrink: 0,
     background: color, display: "grid", placeItems: "center",
     font: `800 ${size * .36}px ${FD}`, textTransform: "uppercase", color: C.onAmber, boxShadow: E.low }}>{init}</div>;
+}
+
+// Driver avatar that shows their rig/selfie photo when they've added one, else initials.
+function RigAvatar({ name, rigPhoto, size = 48 }) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => { let on = true; if (rigPhoto) signedUrl("driver-rigs", rigPhoto).then((u) => on && setUrl(u)).catch(() => {}); return () => { on = false; }; }, [rigPhoto]);
+  if (!rigPhoto || !url) return <Avatar name={name} size={size} />;
+  return <img src={url} alt={name || "Your driver"} style={{ width: size, height: size, borderRadius: size * .32,
+    objectFit: "cover", flexShrink: 0, boxShadow: E.low }} />;
 }
 
 // segmented control (iOS-style)
@@ -3296,7 +3305,7 @@ function RiderTracking() {
       {!finding && (
         <div style={{ marginTop: 16, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 18, padding: "12px 12px 12px 14px",
           display: "flex", gap: 12, alignItems: "center", animation: `slideUp .4s ${EASE}` }}>
-          <Avatar name={d.name} size={48} />
+          <RigAvatar name={d.name} rigPhoto={d.rigPhoto} size={48} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ font: `600 16px ${FB}`, color: C.ice }}>{d.name}</div>
             <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3, font: `400 13.5px ${FB}`, color: C.mist, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -3338,6 +3347,16 @@ function RiderTracking() {
             tracking={!LIVE} driverPos={pos} showRoute={!finding && !LIVE} height={1.3} />
         )}
       </div>
+      )}
+
+      {/* Accepted, but the driver's live location isn't coming through yet. */}
+      {!finding && LIVE && !driverLL && ["accepted", "enroute"].includes(o.state) && (
+        <div style={{ display: "flex", gap: 9, alignItems: "flex-start", marginTop: 10, padding: "11px 13px",
+          borderRadius: 13, background: C.night2, border: `1px solid ${C.line}` }}>
+          <span style={{ color: C.plow, flexShrink: 0, marginTop: 1 }}><Icon e="truck" s={16} /></span>
+          <span style={{ font: `500 13px/1.45 ${FB}`, color: C.mist }}>
+            {d.name?.split(" ")[0] || "Your driver"} accepted and is on the way. The live truck appears here once they start driving.</span>
+        </div>
       )}
 
       {/* proof lands here while they watch — before/after, in-screen (not just on the receipt) */}
@@ -4576,6 +4595,23 @@ function ProfileSheet({ onClose, driver }) {
   const [truck, setTruck] = useState(state.driver.truck || "");
   const [tools, setTools] = useState(state.driver.tools || []);
   const [busy, setBusy] = useState(false);
+  const [rigPhoto, setRigPhoto] = useState(state.driver.rigPhoto || null);
+  const [rigUrl, setRigUrl] = useState(null);
+  const [rigBusy, setRigBusy] = useState(false);
+  const rigInput = useRef(null);
+  useEffect(() => { if (rigPhoto && isLive(state)) signedUrl("driver-rigs", rigPhoto).then(setRigUrl).catch(() => {}); }, [rigPhoto]);
+  const pickRig = async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    setRigBusy(true);
+    try {
+      const path = await uploadRigPhoto(state.userId, f);
+      setRigPhoto(path);
+      dispatch({ type: "DRIVER_PATCH", patch: { rigPhoto: path } });
+      dispatch({ type: "TOAST", msg: "Photo updated — customers will see it when you're on the way" });
+    } catch (err) { dispatch({ type: "TOAST", msg: `Couldn't upload — ${err.message}` }); }
+    setRigBusy(false);
+    if (rigInput.current) rigInput.current.value = "";
+  };
   const save = async () => {
     setBusy(true);
     const patch = { name: name.trim(), phone: phone.trim(), ...(driver ? { truck: truck.trim(), tools } : {}) };
@@ -4603,6 +4639,25 @@ function ProfileSheet({ onClose, driver }) {
       {driver && <>
         <label style={label}>Truck</label>
         <input value={truck} onChange={(e) => setTruck(e.target.value)} style={input} placeholder="F-350 · 9ft V-Plow" />
+        <label style={label}>Photo of you or your rig</label>
+        <p style={{ font: `400 12.5px/1.4 ${FB}`, color: C.mistDim, margin: "0 0 8px" }}>Customers see this when you're on the way — it helps them know which truck is theirs. Optional.</p>
+        {isLive(state) ? (
+          <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <div style={{ width: 72, height: 72, borderRadius: 14, overflow: "hidden", flexShrink: 0,
+              background: C.night2, border: `1px solid ${C.line}`, display: "grid", placeItems: "center" }}>
+              {rigUrl ? <img src={rigUrl} alt="Your rig" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                : <Icon e="truck" s={26} color={C.mistDim} />}
+            </div>
+            <div style={{ flex: 1 }}>
+              <input ref={rigInput} type="file" accept="image/*" capture="environment" onChange={pickRig} style={{ display: "none" }} />
+              <button onClick={() => rigInput.current?.click()} disabled={rigBusy}
+                style={{ ...miniBtn, minHeight: 44, padding: "0 16px", display: "inline-flex", alignItems: "center", gap: 8, fontSize: 14 }}>
+                <Icon e="camera" s={16} /> {rigBusy ? "Uploading…" : rigPhoto ? "Change photo" : "Add a photo"}</button>
+            </div>
+          </div>
+        ) : (
+          <div style={{ ...input, color: C.mist, fontSize: 13 }}>Photo upload turns on once the app is live.</div>
+        )}
         <label style={label}>Equipment</label>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {TOOL_OPTIONS.map((t) => { const on = tools.includes(t.id); return (
@@ -6743,11 +6798,13 @@ function DriverActiveJob() {
 
   // Real GPS: while a job is active, stream the driver's true location to the map
   // and (when Supabase is on) push it so the customer can watch the truck live.
+  const [gpsBlocked, setGpsBlocked] = useState(false);
   useEffect(() => {
     const active = ["accepted", "enroute", "plowing"].includes(o.state);
-    if (!active || typeof navigator === "undefined" || !navigator.geolocation) return;
+    if (!active || typeof navigator === "undefined" || !navigator.geolocation) { if (active) setGpsBlocked(true); return; }
     const id = navigator.geolocation.watchPosition(
       (p) => {
+        setGpsBlocked(false);
         const loc = { lng: p.coords.longitude, lat: p.coords.latitude, heading: p.coords.heading || 0 };
         setGps(loc);
         if (!(p.coords.accuracy > 100)) { addJobMiles(o.jobId, lastFix.current, loc); lastFix.current = loc; } // miles for the tax log
@@ -6755,7 +6812,9 @@ function DriverActiveJob() {
           pushDriverLocation(state.userId, loc.lng, loc.lat, loc.heading);
         }
       },
-      () => { /* permission denied / unavailable — keep the simulated route */ },
+      // Permission denied / unavailable: the customer can't see the truck move and
+      // the driver can't finish on-site. Flag it loudly so the driver can fix it.
+      (err) => { if (err?.code === 1 || err?.code === 2) setGpsBlocked(true); },
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
     );
     return () => navigator.geolocation.clearWatch(id);
@@ -6896,6 +6955,24 @@ function DriverActiveJob() {
         </div>
         <div style={{ font: `800 24px ${FD}`, textTransform: "uppercase", color: C.push }}>${dPay}</div>
       </div>
+
+      {LIVE && gpsBlocked && (
+        <div style={{ display: "flex", gap: 11, alignItems: "flex-start", padding: "13px 14px", borderRadius: 14,
+          background: C.danger + "14", border: `1px solid ${C.danger}55`, marginBottom: 12 }}>
+          <span style={{ color: C.danger, flexShrink: 0, marginTop: 1 }}><Icon e="nosignal" s={18} /></span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ font: `700 14px ${FB}`, color: C.ice }}>Location is off — turn it on</div>
+            <div style={{ font: `500 13px/1.45 ${FB}`, color: C.mist, marginTop: 2 }}>
+              Your customer can't see your truck moving, and you can't check in or finish the job without it. Allow Location for driftplowing.com in your browser settings, then tap below.</div>
+            <button onClick={() => { setGpsBlocked(false); navigator.geolocation?.getCurrentPosition(
+              (p) => { setGps({ lng: p.coords.longitude, lat: p.coords.latitude, heading: p.coords.heading || 0 }); dispatch({ type: "TOAST", msg: "Location on — you're broadcasting now" }); },
+              () => { setGpsBlocked(true); dispatch({ type: "TOAST", msg: "Still blocked — check your browser's location setting" }); },
+              { enableHighAccuracy: true, timeout: 15000 }); }}
+              style={{ ...miniBtn, minHeight: 40, padding: "0 14px", marginTop: 9, display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13.5 }}>
+              <Icon e="target" s={15} /> Try again</button>
+          </div>
+        </div>
+      )}
 
       {MAP_ENABLED && jobCenter ? (
         <LiveMap center={jobCenter} height={220}
