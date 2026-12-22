@@ -2680,7 +2680,7 @@ function CheckoutAccount({ onClose }) {
   const verify = async () => {
     setErr("");
     const t = code.replace(/\D/g, "");
-    if (t.length < 6) { setErr("Enter the 6-digit code from your email."); return; }
+    if (t.length < 6) { setErr("Enter the code from your email."); return; }
     setBusy(true);
     const r = await auth.verifyEmailCode(email.trim(), t);
     setBusy(false);
@@ -2714,10 +2714,10 @@ function CheckoutAccount({ onClose }) {
       </>}
       {mode === "code" && <>
         <h3 style={{ ...H(26), margin: "0 0 6px" }}>Check your email</h3>
-        <p style={{ ...sub, margin: "0 0 16px" }}>We sent a 6-digit code to <b style={{ color: C.ice }}>{email.trim()}</b>. It can take a minute — check spam too.</p>
+        <p style={{ ...sub, margin: "0 0 16px" }}>We sent a code to <b style={{ color: C.ice }}>{email.trim()}</b>. It can take a minute — check spam too.</p>
         <input style={{ ...input, font: `600 26px ${FM}`, letterSpacing: ".4em", textAlign: "center" }} value={code}
-          onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code"
-          placeholder="••••••" aria-label="6-digit code" autoFocus onKeyDown={(e) => { if (e.key === "Enter") verify(); }} />
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 10))} inputMode="numeric" autoComplete="one-time-code"
+          placeholder="••••••" aria-label="code from your email" autoFocus onKeyDown={(e) => { if (e.key === "Enter") verify(); }} />
         {err && <p style={{ font: `500 14px ${FB}`, color: C.danger, margin: "10px 2px 0" }}>{err}</p>}
         <div style={{ marginTop: 14 }}><Btn full onClick={verify} disabled={busy || code.length < 6}>{busy ? "Checking…" : "Continue to booking"}</Btn></div>
         <div style={{ display: "flex", justifyContent: "space-between" }}>
@@ -7993,7 +7993,7 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
         const r = await auth.sendEmailCode({ email: email.trim() });
         setBusy(false);
         if (r?.error) { setErr(/rate|seconds/i.test(r.error.message || "") ? "Wait a minute, then send a new code." : r.error.message || "Couldn't send the code."); return; }
-        setCodeSent(true); setInfo(`We sent a 6-digit code to ${email.trim()}. Check spam too.`);
+        setCodeSent(true); setInfo(`We sent a code to ${email.trim()}. Check spam too.`);
         return;
       }
       const r = await auth.verifyEmailCode(email.trim(), code.replace(/\D/g, ""));
@@ -8049,7 +8049,7 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
               : <>Welcome <span style={{ color: C.amber }}>back</span></>}</h1>
           <div style={{ font: `400 16px/1.5 ${FB}`, color: C.mist }}>
             {subtitle && mode !== "forgot" && mode !== "signup" ? subtitle : mode === "forgot" ? "Enter your email and we'll send you a link to set a new one."
-              : mode === "code" ? "We'll email you a 6-digit code. No password needed."
+              : mode === "code" ? "We'll email you a code. No password needed."
               : mode === "signup" ? (role === "driver" ? "Create your account, then see open jobs and what they pay before any paperwork." : "It takes about a minute.") : "Sign in to your DRIFT account."}</div>
         </div>
 
@@ -8070,8 +8070,8 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
           {mode === "signup" && field({ value: name, onChange: (e) => setName(e.target.value), placeholder: "Full name" })}
           {field({ value: email, onChange: (e) => setEmail(e.target.value), placeholder: "Email", type: "email", inputMode: "email", autoComplete: "email",
             onKeyDown: (e) => { if (e.key === "Enter" && mode === "code") submit(); } })}
-          {mode === "code" && codeSent && field({ value: code, onChange: (e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6)), placeholder: "6-digit code",
-            inputMode: "numeric", autoComplete: "one-time-code", "aria-label": "6-digit code", autoFocus: true, onKeyDown: (e) => { if (e.key === "Enter") submit(); } })}
+          {mode === "code" && codeSent && field({ value: code, onChange: (e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 10)), placeholder: "Code from your email",
+            inputMode: "numeric", autoComplete: "one-time-code", "aria-label": "code from your email", autoFocus: true, onKeyDown: (e) => { if (e.key === "Enter") submit(); } })}
           {mode !== "forgot" && mode !== "code" && field({ value: password, onChange: (e) => setPassword(e.target.value), placeholder: "Password", type: "password",
             autoComplete: mode === "signup" ? "new-password" : "current-password",
             onKeyDown: (e) => { if (e.key === "Enter") submit(); } })}
