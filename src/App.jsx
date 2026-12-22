@@ -2417,12 +2417,33 @@ function RiderHome({ go }) {
                   </div>
                 )}
 
+                {/* when: a clear, always-visible choice between now and scheduled */}
+                {!needsHazards && (
+                  <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                    <button onClick={() => setSchedAt(null)} aria-pressed={!schedAt} style={{ textAlign: "left", cursor: "pointer",
+                      padding: "12px 13px", borderRadius: 14, background: !schedAt ? C.push + "16" : C.night2,
+                      border: `1.5px solid ${!schedAt ? C.push : C.line}`, WebkitTapHighlightColor: "transparent" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 7, font: `700 14.5px ${FB}`, color: !schedAt ? C.ice : C.mist }}>
+                        <Icon e="snow" s={16} color={!schedAt ? C.push : C.mist} /> Plow now</div>
+                      <div style={{ font: `500 11.5px/1.35 ${FB}`, color: C.mistDim, marginTop: 3 }}>A driver comes today, within minutes</div>
+                    </button>
+                    <button onClick={() => setShowSched(true)} aria-pressed={!!schedAt} style={{ textAlign: "left", cursor: "pointer",
+                      padding: "12px 13px", borderRadius: 14, background: schedAt ? C.amber + "16" : C.night2,
+                      border: `1.5px solid ${schedAt ? C.amber : C.line}`, WebkitTapHighlightColor: "transparent" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 7, font: `700 14.5px ${FB}`, color: schedAt ? C.ice : C.mist }}>
+                        <Icon e="calendar" s={16} color={schedAt ? C.amber : C.mist} /> Schedule</div>
+                      <div style={{ font: `500 11.5px/1.35 ${FB}`, color: C.mistDim, marginTop: 3 }}>
+                        {schedAt ? schedAt.label : "Pick a day & time ahead of the storm"}</div>
+                    </button>
+                  </div>
+                )}
+
                 {/* the one button */}
-                <div style={{ marginTop: 16 }}>
+                <div style={{ marginTop: 12 }}>
                   {needsHazards
                     ? <Btn full onClick={markHazards}>Mark hazards to book · 1 min</Btn>
-                    : <Btn full onClick={guard(startRequest)} id="send-offer" style={{ minHeight: 58, fontSize: 17 }}>
-                        {schedAt ? `Schedule plow · $${animPrice}` : jobType === "sidewalk" ? `Clear my sidewalk · $${animPrice}` : `Plow my driveway · $${animPrice}`}</Btn>}
+                    : <Btn full onClick={guard(startRequest)} id="send-offer" kind={schedAt ? "primary" : "good"} style={{ minHeight: 58, fontSize: 17 }}>
+                        {schedAt ? `Schedule for ${schedAt.label} · $${animPrice}` : jobType === "sidewalk" ? `Send a plow now · $${animPrice}` : `Send a plow now · $${animPrice}`}</Btn>}
                 </div>
 
                 {/* everything else, one tap away */}
@@ -2430,7 +2451,7 @@ function RiderHome({ go }) {
                   <button onClick={() => setAdjust(v => !v)} aria-expanded={adjust} style={{ width: "100%", background: "none", border: "none",
                     cursor: "pointer", padding: "14px 0 2px", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
                     font: `600 14px ${FB}`, color: C.mist, WebkitTapHighlightColor: "transparent" }}>
-                    {adjust ? "Done adjusting" : "Change price or schedule for later"}
+                    {adjust ? "Done adjusting" : "Change your price"}
                     <span style={{ display: "flex", transform: adjust ? "rotate(180deg)" : "none", transition: "transform .2s" }}><Icon e="chevrondown" s={14} /></span>
                   </button>
                 )}
@@ -2512,12 +2533,6 @@ function RiderHome({ go }) {
                           Prices under ${qRec.standardOffer + CALLOUT_FEE + DRIFT_FEE} can take longer to get picked up — drivers choose which jobs to accept, especially mid-storm.</span>
                       </div>
                     )}
-
-                    {/* schedule */}
-                    <button onClick={() => (schedAt ? setSchedAt(null) : setShowSched(true))} aria-label={schedAt ? "Book now instead" : "Schedule for later"}
-                      style={{ ...miniBtn, width: "100%", minHeight: 48, marginTop: 12, justifyContent: "center", gap: 8, fontSize: 14.5,
-                        ...(schedAt ? { color: C.amber, borderColor: C.amber } : {}) }}>
-                      <Icon e={schedAt ? "close" : "calendar"} s={16} /> {schedAt ? `Scheduled ${schedAt.label} — book now instead` : "Schedule for later (pick a 2-hour window)"}</button>
 
                     {/* what's in the total */}
                     <div style={{ marginTop: 14, padding: "12px 14px", borderRadius: 14, background: C.night2 }}>
@@ -2621,10 +2636,10 @@ function RiderHome({ go }) {
           <div style={{ maxWidth: 440, margin: "0 auto", padding: "10px 20px", display: "flex", alignItems: "center", gap: 12 }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ font: `800 26px/1 ${FD}`, color: C.ice }}>${q.riderTotal}</div>
-              <div style={{ font: `400 13px ${FB}`, color: C.mist, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {schedAt ? schedAt.label : jt.label}{q.depthMult > 1 ? ` · ${q.depthLabel}` : ""}</div>
+              <div style={{ font: `400 13px ${FB}`, color: schedAt ? C.amber : C.push, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                {schedAt ? `Scheduled · ${schedAt.label}` : "Plowing now"}{q.depthMult > 1 ? ` · ${q.depthLabel}` : ""}</div>
             </div>
-            <Btn full onClick={guard(startRequest)} style={{ minHeight: 50 }}>{schedAt ? "Schedule plow" : "Book now"}</Btn>
+            <Btn full onClick={guard(startRequest)} kind={schedAt ? "primary" : "good"} style={{ minHeight: 50 }}>{schedAt ? "Schedule it" : "Send a plow now"}</Btn>
           </div>
         </div>
       )}
