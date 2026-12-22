@@ -2752,7 +2752,13 @@ function ScheduleSheet({ onClose, onPick, price }) {
     <Sheet onClose={onClose}>
       <Eyebrow>Schedule a plow</Eyebrow>
       <h2 style={{ ...H(26), margin: "8px 0 4px" }}>When should we come?</h2>
-      <p style={{ ...sub, marginBottom: 14 }}>Pick a 2-hour window. Your card is held now and charged only after it's plowed.</p>
+      <p style={{ ...sub, marginBottom: 12 }}>Pick a 2-hour window. Your card is held now and charged only after it's plowed.</p>
+      <div style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "12px 14px", borderRadius: 14,
+        background: C.push + "12", border: `1px solid ${C.push}33`, marginBottom: 16 }}>
+        <span style={{ color: C.push, flexShrink: 0, marginTop: 1 }}><Icon e="snowflake" s={17} /></span>
+        <div style={{ font: `500 13px/1.45 ${FB}`, color: C.ice }}>
+          <b>Booking ahead is the smart move.</b> When a storm hits, everyone orders at once and drivers fill up fast. Lock one in now and yours is set for after the snow falls — no scrambling, no waiting.</div>
+      </div>
       <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4, marginBottom: 14, WebkitOverflowScrolling: "touch" }}>
         {days.map((d, i) => {
           const any = SCHED_WINDOWS.some((h) => ok(i, h)), on = day === i;

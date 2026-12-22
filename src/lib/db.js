@@ -133,6 +133,15 @@ export async function createJobFromOrder(order, customerId) {
     eta_minutes: order?.eta ?? null,
     scheduled_for: order?.scheduledFor ? new Date(order.scheduledFor).toISOString() : null,
   };
+  // A scheduled booking is NOT a live job — it must be born 'scheduled' (with a
+  // window), so it goes to the scheduled route board, never the live open-jobs
+  // feed, and drivers see "tomorrow 1–3", not "plow now".
+  if (order?.scheduledFor) {
+    row.status = "scheduled";
+    row.window_end = order?.windowEnd
+      ? new Date(order.windowEnd).toISOString()
+      : new Date(new Date(order.scheduledFor).getTime() + 2 * 3600 * 1000).toISOString();
+  }
   try { return await supabase.from("jobs").insert(row).select().single(); }
   catch (e) { return { error: e }; }
 }
