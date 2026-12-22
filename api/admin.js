@@ -434,6 +434,47 @@ const ACTIONS = {
     return { sent, recipients: ids.length, reachable: reachable.length };
   },
 
+  // ---------- owner cancels a job (pending/scheduled/accepted/enroute) ----------
+  // Sets it cancelled, releases any card hold (so the customer isn't charged), and
+  // notifies both sides. The escape hatch so you never have to touch SQL to kill a
+  // stuck job. Does NOT charge anyone.
+  async "cancel-job"({ jobId, note }, user) {
+    if (!jobId) throw new HttpError(400, "Missing jobId");
+    const { data: job, error } = await admin.from("jobs")
+      .select("id, status, customer_id, driver_id, payment_status, payment_intent_id, address, scheduled_for")
+      .eq("id", jobId).maybeSingle();
+    if (error) throw new HttpError(500, error.message);
+    if (!job) throw new HttpError(404, "Job not found");
+    if (["completed", "cancelled", "expired"].includes(job.status)) {
+      return { ok: true, already: job.status, note: `Job was already ${job.status}.` };
+    }
+    // Release the card hold if one is live (never charge on an owner cancel).
+    let holdReleased = false;
+    if (stripe && job.payment_status === "authorized" && job.payment_intent_id) {
+      try {
+        const pi = await stripe.paymentIntents.retrieve(job.payment_intent_id);
+        if (["requires_payment_method", "requires_capture", "requires_confirmation", "requires_action"].includes(pi.status)) {
+          await stripe.paymentIntents.cancel(pi.id, { cancellation_reason: "abandoned" }, { idempotencyKey: `admincancel-${job.id}` });
+          holdReleased = true;
+        }
+      } catch (e) { console.error("[cancel-job] release hold", e.message); }
+    }
+    const { error: upErr } = await admin.from("jobs").update({
+      status: "cancelled", cancelled_at: new Date().toISOString(),
+      payment_status: holdReleased ? "canceled" : job.payment_status,
+      payout_hold_reason: note ? `owner cancel: ${String(note).slice(0, 120)}` : "owner cancel",
+    }).eq("id", job.id);
+    if (upErr) throw new HttpError(500, upErr.message);
+    // Tell the people involved.
+    try {
+      if (job.customer_id) await pushTo([job.customer_id], { title: "Your plow was cancelled",
+        body: "We cancelled this request — you weren't charged. Reach out if you still need a plow.", tag: `job-${job.id}`, url: "/" });
+      if (job.driver_id) await pushTo([job.driver_id], { title: "A job was cancelled",
+        body: `${job.address || "A job"} was cancelled by DRIFT. It's off your route.`, tag: `job-${job.id}`, url: "/?driver=1" });
+    } catch (e) { console.error("[cancel-job] notify", e.message); }
+    return { ok: true, holdReleased };
+  },
+
   // ---------- customers ----------
   async customers() {
     const [people, jobs] = await Promise.all([

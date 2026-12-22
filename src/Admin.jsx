@@ -912,8 +912,20 @@ function Jobs() {
   const [photos, setPhotos] = useState(null);
   const [refund, setRefund] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [cancelling, setCancelling] = useState(null);
   useEffect(() => { api("jobs").then((d) => setRows(d.jobs)).catch((e) => setRows({ error: e.message })); }, []);
   const showPhotos = async (j) => { setPhotos({ loading: true }); try { setPhotos(await api("job-photos", { id: j.id })); } catch (e) { setPhotos({ error: e.message }); } };
+  const cancelJobNow = async (j) => {
+    if (!window.confirm(`Cancel this job for ${j.customer || "the customer"}? The card hold is released — no one is charged. This can't be undone.`)) return;
+    setCancelling(j.id);
+    try {
+      const r = await api("cancel-job", { jobId: j.id });
+      setRows((rs) => rs.map((x) => (x.id === j.id ? { ...x, status: "cancelled", payment_status: r.holdReleased ? "canceled" : x.payment_status } : x)));
+      setNotice(r.already ? `Already ${r.already}.` : r.holdReleased ? "Cancelled — card hold released, no charge." : "Cancelled — no charge.");
+    } catch (e) { setNotice(`Couldn't cancel — ${e.message}`); }
+    setCancelling(null);
+  };
+  const CANCELLABLE = ["requested", "scheduled", "accepted", "enroute", "plowing"];
   if (!rows) return <p style={{ color: C.mist }}>Loading…</p>;
   if (rows.error) return <p style={{ color: C.danger }}>{rows.error}</p>;
   return (
@@ -930,6 +942,10 @@ function Jobs() {
         ["Refund", (j) => ["captured", "refunded"].includes(j.payment_status) && Number(j.price) - Number(j.refunded_amount || 0) >= 1
           ? <button onClick={() => setRefund(j)} style={btn()}>Refund</button> : "—"],
         ["Photos", (j) => j.photoCount ? <button onClick={() => showPhotos(j)} style={btn()}>{j.photoCount} photo{j.photoCount === 1 ? "" : "s"}</button> : "—"],
+        ["Cancel", (j) => CANCELLABLE.includes(j.status)
+          ? <button onClick={() => cancelJobNow(j)} disabled={cancelling === j.id}
+              style={{ ...btn(), color: C.danger, borderColor: C.danger + "66" }}>{cancelling === j.id ? "…" : "Cancel"}</button>
+          : "—"],
       ]} />
       {notice && <div style={{ ...card(), marginTop: 12, borderColor: C.amber, font: `500 14px ${FB}`, color: C.ice }}>{notice}</div>}
       {refund && <RefundSheet job={refund} onClose={() => setRefund(null)} onDone={(job, warning) => {
