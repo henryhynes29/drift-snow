@@ -159,6 +159,7 @@ export function rowToOrder(r, driver) {
     driver: driver || null,
     createdAt: new Date(r.created_at).getTime(),
     expiresAt: r.expires_at ? new Date(r.expires_at).getTime() : null,
+    stale: !!r.stale,
     eta: r.eta_minutes, photos: r.photos || { before: [], after: [] },
     paymentStatus: r.payment_status || "not_required", payoutStatus: r.payout_status || "none",
     exclusiveUntil: r.exclusive_until ? new Date(r.exclusive_until).getTime() : null,
@@ -183,13 +184,25 @@ export async function fetchJob(jobId) {
 
 // The open-job pool a driver sees while online (the database only returns
 // jobs nobody has taken yet that haven't expired, and only to drivers).
+// Open on-demand board. We show jobs that are still in their offer window AND
+// jobs whose window lapsed recently (grace period) but are still unclaimed and
+// unexpired in the DB — so a late-arriving driver can still rescue a job the
+// auto-expiry (cron) hasn't swept yet. A job older than the grace window is
+// treated as abandoned and hidden. Recently-lapsed jobs carry stale:true.
+const OPEN_GRACE_MS = 3 * 60 * 60 * 1000;  // 3h past expiry still rescuable
 export async function listOpenJobs() {
   if (!supabaseEnabled) return { data: [] };
+  const graceFloor = new Date(Date.now() - OPEN_GRACE_MS).toISOString();
   const { data, error } = await supabase.from("jobs").select("*")
     .eq("status", "requested").is("driver_id", null)
-    .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: true }).limit(25);
-  return { data: data || [], error };
+    .gt("expires_at", graceFloor)
+    .order("created_at", { ascending: true }).limit(40);
+  const now = Date.now();
+  const rows = (data || []).map(r => ({
+    ...r,
+    stale: r.expires_at ? new Date(r.expires_at).getTime() < now : false,
+  }));
+  return { data: rows, error };
 }
 
 // Calls back whenever the jobs table changes in a way this driver can see.
@@ -238,6 +251,18 @@ export async function lastCompletedJob(userId) {
 export async function claimJob(jobId) {
   if (!supabaseEnabled || !isUuid(jobId)) return { data: null };
   return supabase.rpc("claim_job", { p_job: jobId });
+}
+// Rescue-claim: for a job whose offer window lapsed recently (grace window) but
+// is still unclaimed. Server (claim_rescue) enforces the same atomic "first tap
+// wins" and the grace limit. Falls back to claim_job if the fn isn't installed.
+export async function claimRescue(jobId) {
+  if (!supabaseEnabled || !isUuid(jobId)) return { data: null };
+  const res = await supabase.rpc("claim_rescue", { p_job: jobId });
+  // If the function doesn't exist yet (patch not run), try the normal path.
+  if (res.error && /function.*claim_rescue|does not exist|not find/i.test(res.error.message || "")) {
+    return supabase.rpc("claim_job", { p_job: jobId });
+  }
+  return res;
 }
 
 export async function getProfile(userId) {

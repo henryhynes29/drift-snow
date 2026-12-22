@@ -13,7 +13,7 @@ function LiveMap(props) {
 import { useAuth } from "./lib/auth.jsx";
 import { supabaseEnabled } from "./lib/supabase.js";
 import { recordLegalAcceptance, loadProperties, replaceProperties, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
-  updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
+  updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
   schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, deleteMyAccount } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
@@ -5962,7 +5962,7 @@ function NearbySheet({ here, onClose, onAdded, queued }) {
   }, []);
   const take = async (j) => {
     setBusy(true);
-    const { data, error } = await claimJob(j.jobId);
+    const { data, error } = await (j.stale ? claimRescue(j.jobId) : claimJob(j.jobId));
     setBusy(false); setOpen(null);
     if (error || !data) { dispatch({ type: "TOAST", msg: error ? error.message : "Another driver already took this one" }); return; }
     dispatch({ type: "TOAST", msg: "Added to your queue" });
@@ -6231,7 +6231,8 @@ function DriverDrive({ onGoAccount }) {
   const acceptLive = async (job) => {
     if (claiming || !job) return;
     setClaiming(true);
-    const { data, error } = await claimJob(job.jobId);
+    // A job past its window (stale) uses the rescue path; fresh jobs use the normal claim.
+    const { data, error } = await (job.stale ? claimRescue(job.jobId) : claimJob(job.jobId));
     seen.current.add(job.jobId); setBrowseJob(null);
     if (error || !data) {
       setClaiming(false);
@@ -6479,8 +6480,8 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
 
         {/* top: label + countdown */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div style={{ font: `600 15px ${FB}`, color: C.amber }}>{order.scheduledFor ? `Scheduled · ${fmtWindowLocal(order.scheduledFor)}`
-            : (order.preferredDriverIds || []).includes(state.userId) ? "Your regular customer · first dibs" : browse ? "Open job" : "New request"}</div>
+          <div style={{ font: `600 15px ${FB}`, color: order.stale ? C.push : C.amber }}>{order.scheduledFor ? `Scheduled · ${fmtWindowLocal(order.scheduledFor)}`
+            : (order.preferredDriverIds || []).includes(state.userId) ? "Your regular customer · first dibs" : order.stale ? "Still waiting · up for grabs" : browse ? "Open job" : "New request"}</div>
           {browse ? <button onClick={() => decline(false)} aria-label="Close" style={{ ...miniBtn, width: 44, height: 44, padding: 0, borderRadius: 14 }}><Icon e="close" s={18} /></button>
           : <div style={{ position: "relative", width: 44, height: 44 }} aria-label={`${secs} seconds left`}>
             <svg width="44" height="44" style={{ transform: "rotate(-90deg)" }}>
@@ -6497,6 +6498,15 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
         <div style={{ font: `600 16px ${FB}`, color: C.ice, marginTop: 8 }}>You take home</div>
         <div style={{ font: `400 14px ${FB}`, color: C.mist, marginTop: 3 }}>
           {jt.label}{q.depthLabel && !NO_DEPTH.includes(order.jobType) ? ` · ${q.depthLabel} snow` : ""}</div>
+
+        {order.stale && (
+          <div style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 14, padding: "11px 13px",
+            background: C.push + "14", border: `1px solid ${C.push}44`, borderRadius: 13 }}>
+            <span style={{ color: C.push, flexShrink: 0, marginTop: 1 }}><Icon e="hourglass" s={17} /></span>
+            <span style={{ font: `500 13px/1.45 ${FB}`, color: C.ice }}>
+              This customer's been waiting past the usual window and still needs a plow. Grab it and you've got the job.</span>
+          </div>
+        )}
 
         {/* distance · area · time — everything needed to decide, before accepting */}
         {(() => {
