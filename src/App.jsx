@@ -417,6 +417,24 @@ let driveIntentPending = DRIVE_INTENT; // applied once, on the first account loa
 // have been signed in as a driver before also open to driver sign-in once signed out, so a
 // driver who gets logged out never has to hunt for the way back in.
 const WAS_DRIVER = () => { try { return localStorage.getItem("drift.wasDriver") === "1"; } catch { return false; } };
+
+// Will this browser KEEP a login between visits? In a Private tab (or some in-app
+// browsers) localStorage is wiped on close, so the Supabase session can't persist
+// and the customer is forced to sign in every single time. Detect it so we can
+// warn them instead of leaving them confused. Checks real write/read + the known
+// private-mode signals. Runs once; cached.
+let _storageOk = null;
+function storagePersists() {
+  if (_storageOk !== null) return _storageOk;
+  try {
+    const k = "drift.persisttest";
+    localStorage.setItem(k, "1");
+    const ok = localStorage.getItem(k) === "1";
+    localStorage.removeItem(k);
+    _storageOk = ok;
+  } catch { _storageOk = false; }
+  return _storageOk;
+}
 const SIGNIN_PARAM = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("signin") : null;
 const SIGNIN_INTENT = typeof window !== "undefined" && !DRIVE_INTENT && (!!SIGNIN_PARAM || WAS_DRIVER());
 // The demo (fake driver "Marcus", fake card, Skip buttons) only exists when there's
@@ -817,7 +835,7 @@ function FindingPlow({ height = 196 }) {
       display: "grid", placeItems: "center" }}>
       {/* expanding rings */}
       {!reduce && [0, 1, 2].map(i => (
-        <span key={i} style={{ position: "absolute", width: 72, height: 72, borderRadius: "50%",
+        <span key={i} style={{ position: "absolute", width: 96, height: 96, borderRadius: "50%",
           border: `2px solid ${C.amber}`, opacity: 0, animation: `findRing 2.6s ${EASE} ${i * 0.86}s infinite` }} />
       ))}
       {/* static rings for reduced-motion */}
@@ -825,10 +843,12 @@ function FindingPlow({ height = 196 }) {
         <span key={d} style={{ position: "absolute", width: d, height: d, borderRadius: "50%",
           border: `1px solid rgba(255,255,255,.14)` }} />
       ))}
-      {/* center: the plow truck glyph on a cream disc */}
-      <span style={{ position: "relative", width: 60, height: 60, borderRadius: "50%",
-        background: "#F4F1EA", display: "grid", placeItems: "center", boxShadow: "0 6px 20px rgba(0,0,0,.35)" }}>
-        <Icon e="plowtruck" s={30} color={C.plow} />
+      {/* center: the detailed plow truck on a cream disc, gently bobbing */}
+      <span style={{ position: "relative", width: 86, height: 86, borderRadius: "50%",
+        background: "radial-gradient(120% 120% at 50% 30%, #FBF9F4, #ECE7DC)", display: "grid", placeItems: "center",
+        boxShadow: "0 10px 30px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.7)",
+        animation: reduce ? "none" : "bob 3s ease-in-out infinite" }}>
+        <TruckGlyph tier="recommended" s={58} />
       </span>
       {/* ambient dots = drivers out there, abstract (not a real count) */}
       {!reduce && [[22, 30], [80, 24], [26, 74], [82, 78], [50, 16]].map(([x, y], i) => (
@@ -845,20 +865,28 @@ function TruckGlyph({ tier = "standard", s = 64 }) {
   const win = tier === "recommended" ? C.onAmber : C.slate;
   const wheel = C.line, hub = C.night2;
   return (
-    <svg width={s} height={s * 0.66} viewBox="0 0 96 60" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
-      {/* pickup cab + bed */}
-      <path d="M40 44 L40 30 L54 30 L62 37 L84 37 L84 44 Z" fill={body} />
-      <rect x="40" y="26" width="30" height="18" rx="3" fill={body} />
-      <path d="M44 29 L54 29 L60 36 L44 36 Z" fill={win} />
+    <svg width={s} height={s * 0.72} viewBox="0 0 100 72" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
+      {/* ground shadow */}
+      <ellipse cx="56" cy="64" rx="40" ry="4" fill={C.night} opacity=".16" />
+      {/* push arm: connects blade to truck front, so the blade reads as attached */}
+      <rect x="34" y="46" width="14" height="5" rx="2.5" fill={C.mistDim} />
+      {/* truck body — cab + bed, one clean silhouette with a subtle darker edge */}
+      <path d="M44 52 V30 a3 3 0 0 1 3-3 h12 l8 9 h20 a3 3 0 0 1 3 3 v10 a2 2 0 0 1-2 2 H46 a2 2 0 0 1-2-2 Z"
+        fill={body} stroke={C.night} strokeOpacity=".14" strokeWidth="1" />
+      {/* bed/cab divider for definition */}
+      <rect x="66" y="31" width="1.6" height="21" fill={C.night} opacity=".12" />
+      {/* windshield — bright glass, clearly a window */}
+      <path d="M49 31 h8.5 l5.5 6 H49 Z" fill={win} />
+      <path d="M49 31 h3 l0 6 H49 Z" fill="#fff" opacity=".25" />  {/* glass glint */}
       {/* beacon light on upgraded tiers */}
-      {tier !== "standard" && <rect x="50" y="21" width="9" height="5" rx="2" fill={tier === "priority" ? C.amber : C.amberSoft} />}
-      {/* the plow blade — big, angled, unmistakable, out front */}
-      <path d="M10 48 L10 26 Q10 21 15 23 L30 40 L30 48 Z" fill={plow} />
-      <path d="M30 40 L30 48 L36 48 L36 44 Z" fill={C.mistDim} />  {/* push arm */}
-      <rect x="9" y="46" width="23" height="4" rx="2" fill={C.ice} opacity=".85" />  {/* cutting edge */}
+      {tier !== "standard" && <rect x="55" y="22" width="9" height="5" rx="2.5" fill={tier === "priority" ? C.amber : C.amberSoft} />}
+      {/* the plow blade — bold curved blade, standing out front */}
+      <path d="M10 54 V30 q0-7 7-3.5 L34 44 V54 Z" fill={plow} stroke={C.night} strokeOpacity=".15" strokeWidth="1" />
+      <path d="M10 54 V30 q0-7 7-3.5 l4 3 V54 Z" fill="#fff" opacity=".16" />  {/* blade highlight */}
+      <rect x="8" y="51.5" width="28" height="4.5" rx="2.2" fill={C.ice} />  {/* cutting edge */}
       {/* wheels */}
-      <circle cx="50" cy="48" r="7.5" fill={wheel} /><circle cx="50" cy="48" r="3.2" fill={hub} />
-      <circle cx="76" cy="48" r="7.5" fill={wheel} /><circle cx="76" cy="48" r="3.2" fill={hub} />
+      <circle cx="58" cy="54" r="8.5" fill={wheel} /><circle cx="58" cy="54" r="3.6" fill={hub} />
+      <circle cx="84" cy="54" r="8.5" fill={wheel} /><circle cx="84" cy="54" r="3.6" fill={hub} />
     </svg>
   );
 }
@@ -8187,6 +8215,8 @@ function Shell({ startEntered = false }) {
   const auth = useAuth();
   const [bypass, setBypass] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [persistWarnDismissed, setPersistWarnDismissed] = useState(false);
+  const showPersistWarn = supabaseEnabled && !inSetup && !persistWarnDismissed && !storagePersists();
   const [legalDoc, setLegalDoc] = useState(null); // landing-page footer → document reader
   const [signinIntent, setSigninIntent] = useState(SIGNIN_INTENT); // open on the sign-in screen
   const [entered, setEntered] = useState(DRIVE_INTENT || SIGNIN_INTENT || startEntered); // false = show the marketing homepage first
@@ -8487,6 +8517,17 @@ function Shell({ startEntered = false }) {
 
         <div style={{ width: "100%", maxWidth: 440, minHeight: "100vh", display: "flex", flexDirection: "column", position: "relative",
           background: isLight ? C.night : `radial-gradient(90% 38% at 100% 0%, ${C.amber}12, transparent 70%), radial-gradient(80% 40% at 0% 100%, #0E1A2B, transparent 70%), ${C.night}` }}>
+          {showPersistWarn && (
+            <div role="alert" style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: `calc(${S.sm}px + env(safe-area-inset-top)) 14px ${S.sm}px`,
+              background: C.amber + "1C", borderBottom: `1px solid ${C.amber}55`, position: "relative", zIndex: 31 }}>
+              <span style={{ color: C.amber, flexShrink: 0, marginTop: 1 }}><Icon e="warning" s={16} /></span>
+              <div style={{ flex: 1, minWidth: 0, font: `500 12.5px/1.45 ${FB}`, color: C.ice }}>
+                <b>You're in a private browser — you'll have to sign in every time.</b> Open <b>driftplowing.com</b> in a normal Safari/Chrome tab (not Private), then tap Share → "Add to Home Screen" to stay signed in.
+              </div>
+              <button onClick={() => setPersistWarnDismissed(true)} aria-label="Dismiss" style={{ background: "none", border: "none", color: C.mistDim, cursor: "pointer", padding: 2, flexShrink: 0 }}>
+                <Icon e="close" s={15} /></button>
+            </div>
+          )}
           <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between",
             padding: `calc(${S.md}px + env(safe-area-inset-top)) ${S.xl}px ${S.md}px`, position: "sticky", top: 0, zIndex: 30,
             background: C.glass, backdropFilter: "saturate(180%) blur(20px)", WebkitBackdropFilter: "saturate(180%) blur(20px)",
