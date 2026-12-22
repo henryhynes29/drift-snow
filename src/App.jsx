@@ -5951,6 +5951,8 @@ function DriverAlertsCard() {
   const [busy, setBusy] = useState(false);
   const [howTo, setHowTo] = useState(false);
   const [testing, setTesting] = useState(false);
+  const testTimer = useRef(null);
+  useEffect(() => () => { clearTimeout(testTimer.current); stopRing(); }, []); // tidy up on unmount
   useEffect(() => onInstallChange(() => bump((x) => x + 1)), []);
   useEffect(() => { pushEnabled().then(setPushOn); }, []);
   const installed = isStandalone();
@@ -5963,9 +5965,11 @@ function DriverAlertsCard() {
   };
   const testRing = () => {
     unlockRinger();
+    // Always clear any pending auto-stop first, so a stale timer can't kill a new ring.
+    clearTimeout(testTimer.current);
     if (testing) { stopRing(); setTesting(false); return; }
     startRing(); setTesting(true);
-    setTimeout(() => { stopRing(); setTesting(false); }, 4000);
+    testTimer.current = setTimeout(() => { stopRing(); setTesting(false); }, 4000);
   };
   const row = { display: "flex", alignItems: "center", gap: 12, padding: "12px 0", borderTop: `1px solid ${C.lineSoft}` };
   const small = { ...miniBtn, minHeight: 36, padding: "0 12px", fontSize: 13, flexShrink: 0 };
@@ -6558,8 +6562,9 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
   useEffect(() => {
     if (browse) return;
     startRing();
-    // Area only in the alert, not the street address (that unlocks on accept).
-    localAlert(`New plow request · $${dPay}`, `${jt.label}${approxArea && approxArea !== "Nearby" ? ` · ${approxArea}` : ""}`);
+    // Ring + a system banner together, even with the app open (force=true), so an
+    // online driver gets both. Area only — never the street address.
+    localAlert(`New plow request · $${dPay}`, `${jt.label}${approxArea && approxArea !== "Nearby" ? ` · ${approxArea}` : ""}`, true);
     return () => stopRing();
   }, []);
 

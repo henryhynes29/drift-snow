@@ -153,9 +153,14 @@ export async function pushEnabled() {
 }
 
 // When the app is open but in the background, show a local alert right away.
-export async function localAlert(title, body) {
+// Fire a local system notification. By default only when the tab is hidden (so
+// we don't double up with what's on screen). Pass force=true to show it even
+// when the app is open and focused — used for a new job offer, so an online
+// driver glancing at their phone gets the banner too, layered with the ring.
+export async function localAlert(title, body, force = false) {
   try {
-    if (pushPermission() !== "granted" || !document.hidden) return;
+    if (pushPermission() !== "granted") return;
+    if (!force && !document.hidden) return;
     const reg = await getReg();
     reg?.showNotification(title, { body, icon: "/icon-192.png", badge: "/icon-192.png", tag: "offer",
       renotify: true, requireInteraction: true, vibrate: [600, 250, 600, 250, 600] });
