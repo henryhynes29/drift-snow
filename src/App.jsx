@@ -8541,10 +8541,34 @@ function Shell({ startEntered = false }) {
             : !state.driverOnboarded ? <DriverOnboarding />
             : <DriverApp />}
           <Toast msg={state.toast} />
+          {!inSetup && <FloatingBugButton />}
           {notifOpen && <NotificationSheet onClose={() => setNotifOpen(false)} />}
         </div>
       </div>
     </StoreCtx.Provider>
+  );
+}
+
+// Small sticky "report a bug" tab on the right edge — present on every screen so a
+// customer or driver can flag something the moment it happens. Deliberately quiet
+// (low opacity at rest) so it's noticeable but never in the way. Writes to the
+// same app_errors / admin Errors tab as the Help-menu bug report.
+function FloatingBugButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button onClick={() => setOpen(true)} aria-label="Report a bug"
+        style={{ position: "fixed", right: 0, top: "38%", zIndex: 40, display: "flex", alignItems: "center", gap: 6,
+          padding: "7px 10px 7px 11px", border: `1px solid ${C.line}`, borderRight: "none",
+          borderRadius: "12px 0 0 12px", background: C.glassStrong, backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)",
+          color: C.mist, font: `600 11px ${FB}`, cursor: "pointer", opacity: 0.62, boxShadow: E.low,
+          WebkitTapHighlightColor: "transparent", transition: "opacity .15s" }}
+        onMouseEnter={(e) => (e.currentTarget.style.opacity = "1")}
+        onMouseLeave={(e) => (e.currentTarget.style.opacity = "0.62")}>
+        <Icon e="cone" s={13} /> Bug?
+      </button>
+      {open && <ReportBugSheet onClose={() => setOpen(false)} onDone={() => setOpen(false)} />}
+    </>
   );
 }
 
