@@ -154,8 +154,12 @@ export function inZone(driver, job) {
   const d = milesBetween({ lat: driver.home_lat, lng: driver.home_lng }, { lat: job.lat, lng: job.lng });
   return d == null || d <= driver.home_radius_mi;
 }
-const ZONE_COLS = "id, home_lat, home_lng, home_radius_mi";
-// Drivers to alert about a job: active (and online, unless anyOnline=false), not the customer, zone covers it.
+const ZONE_COLS = "id, home_lat, home_lng, home_radius_mi, is_online, area_alerts";
+// Drivers to alert about a job, filtered to those whose home zone covers it.
+//   online: true  -> only drivers currently toggled online (the loud, live pool)
+//   online: false -> any active driver regardless of online state
+// Each returned driver carries is_online / area_alerts so callers can split the
+// audience (e.g. online drivers get one message, opted-in offline drivers another).
 export async function driversFor(job, { online = true } = {}) {
   let q = admin.from("profiles").select(ZONE_COLS + ", jobs_count, rating, ratings_count, late_cancels")
     .eq("is_driver", true).eq("suspended", false);
@@ -287,12 +291,65 @@ export async function announceJob(job) {
       ...(job.announced_at ? {} : { announced_at: new Date().toISOString() }) })
       .eq("id", job.id).is("announced_all_at", null).select("id");
     if (!claimed?.length) return 0; // someone else already announced it
-    const drivers = await driversFor(job); // online, and their home zone covers this job
-    const ids = drivers.map((d) => d.id).filter((id) => !favs.includes(id)); // first-dibs drivers already heard
-    return await pushTo(ids, { title: `New plow request · $${pay}`,
+
+    // Everyone whose home zone covers this job — online OR offline. Online
+    // drivers get the live "new request"; opted-in offline drivers get a softer
+    // "job near you" so they know to open the app. First-dibs drivers already heard.
+    const inZoneAll = (await driversFor(job, { online: false })).filter((d) => !favs.includes(d.id));
+    const onlineIds = inZoneAll.filter((d) => d.is_online).map((d) => d.id);
+    const offlineIds = inZoneAll.filter((d) => !d.is_online && d.area_alerts !== false).map((d) => d.id);
+    let n = 0;
+    if (onlineIds.length) n += await pushTo(onlineIds, { title: `New plow request · $${pay}`,
       body: `${kind}${where} — open DRIFT to accept`, tag: `job-${job.id}`, url: `/?offer=${job.id}` });
+    if (offlineIds.length) n += await pushTo(offlineIds, { title: `Plow job near you · $${pay}`,
+      body: `${kind}${where} — a job just came up in your area. Open DRIFT to grab it.`, tag: `job-${job.id}`, url: `/?offer=${job.id}` },
+      { ttl: 1800, urgency: "high" });
+    return n;
   } catch (e) {
     console.error("[alerts]", e.message);
+    return 0;
+  }
+}
+
+// ---------- open-jobs mass blast ----------
+// When 2+ on-demand jobs are sitting unclaimed, ping ALL available drivers —
+// even ones outside their home zone — so the backlog gets cleared. Guarded by a
+// cooldown in app_settings.last_open_blast_at so it can't fire every tick.
+const OPEN_BLAST_COOLDOWN_MS = 30 * 60 * 1000;  // at most once per 30 min
+export async function openJobsBlast() {
+  try {
+    if (!admin || !VAPID_PUBLIC || !VAPID_PRIVATE) return 0;
+    const nowIso = new Date().toISOString();
+    // Unclaimed, still-live on-demand jobs.
+    const { data: open } = await admin.from("jobs").select("id, driver_pay, address, job_type")
+      .eq("status", "requested").is("driver_id", null).gt("expires_at", nowIso);
+    const jobs = open || [];
+    if (jobs.length < 2) return 0;
+
+    // Cooldown check.
+    const { data: s } = await admin.from("app_settings").select("last_open_blast_at").eq("id", 1).maybeSingle();
+    const prev = s?.last_open_blast_at || null;
+    const last = prev ? new Date(prev).getTime() : 0;
+    if (Date.now() - last < OPEN_BLAST_COOLDOWN_MS) return 0;
+    // Claim the cooldown slot first (so two overlapping ticks don't double-blast):
+    // the update only lands if last_open_blast_at still matches what we just read.
+    let claim = admin.from("app_settings").update({ last_open_blast_at: nowIso }).eq("id", 1);
+    claim = prev ? claim.eq("last_open_blast_at", prev) : claim.is("last_open_blast_at", null);
+    const { data: claimed } = await claim.select("id");
+    if (!claimed?.length) return 0;
+
+    // All active drivers who haven't opted out of area alerts — zone ignored on purpose.
+    const { data: drivers } = await admin.from("profiles").select("id, area_alerts")
+      .eq("is_driver", true).eq("suspended", false);
+    const ids = (drivers || []).filter((d) => d.area_alerts !== false).map((d) => d.id);
+    if (!ids.length) return 0;
+
+    const total = jobs.reduce((sum, j) => sum + Math.round(Number(j.driver_pay || 0)), 0);
+    const title = `${jobs.length} open plow jobs right now`;
+    const body = `$${total} in work waiting and not enough drivers on. Open DRIFT to grab one.`;
+    return await pushTo(ids, { title, body, tag: "open-blast", url: "/?route=1" }, { ttl: 1800, urgency: "high" });
+  } catch (e) {
+    console.error("[alerts] openJobsBlast", e.message);
     return 0;
   }
 }

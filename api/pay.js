@@ -17,7 +17,7 @@
 import {
   stripe, admin, HttpError, cents, requireUser, getJob, updateJob, getProfile,
   updateProfile, readJson, send, driverPayoutsReady, payDriverForJob, markAuthorized, announceJob,
-  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, ownerIds, pushTo, logServerError, driversFor, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND,
+  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, ownerIds, pushTo, logServerError, driversFor, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast,
 } from "./_lib.js";
 import { snowCheck, autoPlowCheck } from "./_weather.js";
 
@@ -1117,6 +1117,10 @@ async function tick() {
   // 5. ON-DEMAND jobs still waiting for a driver: nudge to raise at 20 & 35 min,
   //    expire at 45. (The window itself is OFFER_MINUTES / expires_at.)
   try { Object.assign(out, await onDemandNudgeTick(now)); } catch (e) { console.error("[tick] nudge", e.message); }
+
+  // 6. If 2+ jobs are sitting unclaimed, blast all available drivers (zone-wide).
+  //    Self-throttled via app_settings.last_open_blast_at.
+  try { out.blasted = await openJobsBlast(); } catch (e) { console.error("[tick] blast", e.message); }
   return out;
 }
 

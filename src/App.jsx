@@ -5295,6 +5295,7 @@ function HomeZoneSheet({ onClose }) {
   const d = state.driver;
   const [home, setHome] = useState(d.home || null);
   const [radius, setRadius] = useState(d.homeRadius ?? 15);
+  const [areaAlerts, setAreaAlerts] = useState(d.areaAlerts !== false);
   const [busy, setBusy] = useState(false);
   const [locErr, setLocErr] = useState(null);
   const locate = () => {
@@ -5309,10 +5310,10 @@ function HomeZoneSheet({ onClose }) {
   const save = async () => {
     const h = home || DULUTH_CENTER;
     setBusy(true);
-    const r = isLive(state) ? await updateMyProfile(state.userId, { home_lat: h.lat, home_lng: h.lng, home_radius_mi: radius }) : {};
+    const r = isLive(state) ? await updateMyProfile(state.userId, { home_lat: h.lat, home_lng: h.lng, home_radius_mi: radius, area_alerts: areaAlerts }) : {};
     setBusy(false);
     if (r?.error) { dispatch({ type: "TOAST", msg: `Couldn't save — ${r.error.message}` }); return; }
-    dispatch({ type: "DRIVER_PATCH", patch: { home: h, homeRadius: radius } });
+    dispatch({ type: "DRIVER_PATCH", patch: { home: h, homeRadius: radius, areaAlerts } });
     dispatch({ type: "TOAST", msg: radius ? `Saved — you'll get jobs within ${radius} miles` : "Saved — you'll get jobs anywhere we serve" });
     onClose();
   };
@@ -5336,6 +5337,18 @@ function HomeZoneSheet({ onClose }) {
             border: `1.5px solid ${on ? C.push : "transparent"}` }}>{r ? `${r} mi` : "Any"}</button>;
         })}
       </div>
+      <button onClick={() => setAreaAlerts(v => !v)}
+        style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12,
+          padding: "13px 14px", borderRadius: 14, background: C.night2, border: `1px solid ${C.line}`, cursor: "pointer", marginBottom: 16, textAlign: "left" }}>
+        <div style={{ display: "flex", gap: 12, alignItems: "center", minWidth: 0 }}>
+          <div style={{ width: 40, height: 40, borderRadius: 12, background: areaAlerts ? C.push + "1E" : C.night, color: areaAlerts ? C.push : C.mist,
+            display: "grid", placeItems: "center", flexShrink: 0 }}><Icon e="bell" s={19} /></div>
+          <div style={{ minWidth: 0 }}><div style={{ font: `700 14px ${FB}`, color: C.ice }}>Alert me even when I'm off</div>
+            <div style={{ font: `500 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>
+              {areaAlerts ? "We'll buzz your phone when a job pops up in your zone — no need to be online" : "You'll only hear about jobs while you're toggled online"}</div></div>
+        </div>
+        <Toggle on={areaAlerts} />
+      </button>
       <Btn full kind="good" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save home zone"}</Btn>
     </Sheet>
   );
