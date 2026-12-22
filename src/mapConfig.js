@@ -8,7 +8,7 @@ const TOKEN = MAPBOX_TOKEN;
 const HAZARD_FILL = "#FF453A";
 
 // ---- Static Images URL of an outline (thumbnails + driver view) ----
-export function staticMapUrl(features, center, w = 320, h = 190) {
+export function staticMapUrl(features, center, w = 400, h = 300) {
   if (!TOKEN) return null;
   const base = "https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/static";
   if (features && features.length) {

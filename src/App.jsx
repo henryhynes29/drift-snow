@@ -6666,12 +6666,13 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
             <span style={{ color: C.mist, display: "flex" }}><Icon e="pin" s={16} /></span>{prop?.addr || "Nearby"}</div>
         )}
 
-        {/* where + what — the driveway the customer drew (no house number on it) */}
-        <div style={{ marginTop: 16, borderRadius: 18, overflow: "hidden", border: `1px solid ${C.line}` }}>
+        {/* where + what — the driveway the customer drew. Show the WHOLE image
+            (natural ratio, no crop) so the driver sees the full driveway. */}
+        <div style={{ marginTop: 16, borderRadius: 18, overflow: "hidden", border: `1px solid ${C.line}`, background: C.night2 }}>
           {prop?.mapImg ? (
-            <img src={prop.mapImg} alt="" style={{ width: "100%", height: 170, objectFit: "cover", display: "block" }} />
+            <img src={prop.mapImg} alt="The driveway to plow" style={{ width: "100%", height: "auto", display: "block" }} />
           ) : MAP_ENABLED && prop?.center ? (
-            <LiveMap center={prop.center} height={170} interactive={false} markers={[{ lng: prop.center.lng, lat: prop.center.lat, size: 26 }]} />
+            <LiveMap center={prop.center} height={210} interactive={false} markers={[{ lng: prop.center.lng, lat: prop.center.lat, size: 26 }]} />
           ) : (
             <StormMap pin="Job" height={2.2} />
           )}
