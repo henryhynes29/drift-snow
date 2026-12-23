@@ -6893,8 +6893,11 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
             so a slow/old/broken image can never collapse to a thin sliver. If the
             stored image fails to load, fall back to the live map so the driver always
             sees the property. */}
+        {/* flexShrink:0 is critical — this card is a flex column, and without it the
+            flexbox compresses the map into a thin strip to fit other content. THAT was
+            the recurring 'smushed photo' root cause, not the box's own aspect ratio. */}
         <div style={{ marginTop: 16, borderRadius: 18, overflow: "hidden", border: `1px solid ${C.line}`,
-          background: C.night2, aspectRatio: "4 / 3", position: "relative" }}>
+          background: C.night2, aspectRatio: "4 / 3", position: "relative", flexShrink: 0, width: "100%" }}>
           {prop?.mapImg && !mapImgFailed ? (
             <img src={prop.mapImg} alt="The driveway to plow"
               onError={() => setMapImgFailed(true)}

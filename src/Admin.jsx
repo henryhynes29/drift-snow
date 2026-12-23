@@ -750,7 +750,7 @@ function OwnerJobCard({ job, onClose }) {
         </div>
 
         {/* the map the customer drew — plow zones baked in */}
-        <div style={{ borderRadius: 16, overflow: "hidden", border: `1px solid ${C.line}`, background: C.night2, aspectRatio: "4 / 3", marginBottom: 6 }}>
+        <div style={{ borderRadius: 16, overflow: "hidden", border: `1px solid ${C.line}`, background: C.night2, aspectRatio: "4 / 3", flexShrink: 0, marginBottom: 6 }}>
           {zoneImg
             ? <img src={zoneImg} alt="Property with plow zones" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
             : <div style={{ display: "grid", placeItems: "center", height: "100%", font: `400 13px ${FB}`, color: C.mistDim }}>No map image</div>}
