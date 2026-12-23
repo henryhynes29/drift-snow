@@ -3684,6 +3684,11 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
 
 function RiderScheduled({ o, d, cancelOffer, needsCard, onAuthorized }) {
   const first = d?.name ? d.name.split(" ")[0] : null;
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  // Free to cancel up to 3 hours before the window — matches the driver's free-drop
+  // window. Inside 3 hours we still let them cancel, but warn a driver may be routing.
+  const hrsLeft = o.scheduledFor ? (o.scheduledFor - Date.now()) / 3600e3 : 99;
+  const freeCancel = hrsLeft >= 3;
   const steps = [
     ["Scheduled", true],
     [first ? `${first} claimed it` : "Waiting for a driver to claim it", !!first],
@@ -3712,8 +3717,27 @@ function RiderScheduled({ o, d, cancelOffer, needsCard, onAuthorized }) {
       {needsCard && (STRIPE_ENABLED
         ? <PaymentSheet amount={o.quote?.riderTotal} jobId={o.jobId} scheduled onClose={() => cancelOffer(true)} onAuthorized={onAuthorized} />
         : <Sheet onClose={() => cancelOffer(true)}><p style={{ ...sub }}>Card payments aren't switched on yet.</p><Btn full onClick={() => cancelOffer(true)}>Cancel</Btn></Sheet>)}
-      <button onClick={() => cancelOffer()} style={{ display: "block", margin: "20px auto 0", background: "none", border: "none",
-        cursor: "pointer", font: `500 14px ${FB}`, color: C.danger, padding: 8 }}>Cancel scheduled plow</button>
+      {/* Clear, easy cancel with the 3-hour free window stated up front. */}
+      <div style={{ marginTop: 20, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 16, padding: "14px 16px" }}>
+        <div style={{ font: `600 14px ${FB}`, color: C.ice }}>Need to cancel?</div>
+        <div style={{ font: `400 12.5px/1.45 ${FB}`, color: C.mistDim, margin: "4px 0 12px" }}>
+          {freeCancel
+            ? "Free to cancel now — you won't be charged, and the hold on your card is released right away."
+            : "It's less than 3 hours before your window, so a driver may already be planning their route around you. You can still cancel and you won't be charged."}</div>
+        <Btn full kind="ghost" onClick={() => setConfirmCancel(true)}
+          style={{ minHeight: 48, color: C.danger, borderColor: C.danger + "66" }}>Cancel this plow</Btn>
+      </div>
+      {confirmCancel && (
+        <Sheet onClose={() => setConfirmCancel(false)}>
+          <h3 style={{ ...H(24), margin: "0 0 6px" }}>Cancel this plow?</h3>
+          <p style={{ ...sub, marginBottom: 14 }}>
+            {freeCancel
+              ? <>You're more than 3 hours out, so this is <b style={{ color: C.push }}>free</b>. The hold on your card is released and you won't be charged.</>
+              : <>It's less than 3 hours before your <b style={{ color: C.ice }}>{fmtWindowLocal(o.scheduledFor)}</b> window. You still won't be charged, but a driver may have planned their route around you — only cancel if you really need to.</>}</p>
+          <Btn full kind="primary" onClick={() => { setConfirmCancel(false); cancelOffer(); }} style={{ minHeight: 52 }}>Yes, cancel my plow</Btn>
+          <Btn full kind="ghost" onClick={() => setConfirmCancel(false)} style={{ marginTop: 9 }}>Keep it scheduled</Btn>
+        </Sheet>
+      )}
     </section>
   );
 }
