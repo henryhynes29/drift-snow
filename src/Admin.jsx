@@ -589,6 +589,7 @@ function LiveBoard() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState(null);
   const [schedData, setSchedData] = useState(null); // all upcoming scheduled jobs + who claimed each
+  const [jobCard, setJobCard] = useState(null);     // open the full driver-style card for a scheduled job
   useEffect(() => {
     let alive = true;
     const load = () => {
@@ -701,23 +702,91 @@ function LiveBoard() {
           : schedData.jobs.map((j) => {
             const color = j.checkedIn ? "#3DDC84" : j.claimed ? "#4C9BFF" : "#FFB020";
             return (
-              <div key={j.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 0", borderTop: `1px solid ${C.lineSoft}` }}>
+              <button key={j.id} onClick={() => setJobCard(j)} style={{ width: "100%", textAlign: "left", cursor: "pointer", background: "none",
+                display: "flex", gap: 10, alignItems: "center", padding: "10px 0", borderTop: `1px solid ${C.lineSoft}`, borderLeft: "none", borderRight: "none", borderBottom: "none" }}>
                 <span style={{ width: 8, height: 8, borderRadius: 99, flex: "none", background: color }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ font: `500 14px ${FB}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <div style={{ font: `500 14px ${FB}`, color: C.ice, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {date(j.scheduledFor)} · {j.address || "No address"}</div>
                   <div style={{ font: `400 12.5px ${FB}`, color: C.mistDim }}>
                     {j.customer || "Customer"} · {j.checkedIn ? `${j.driver} checked in` : j.claimed ? `Claimed by ${j.driver}` : "Unclaimed — no driver yet"}
                     {!j.paymentOk ? " · ⚠ payment not held" : ""}</div>
                 </div>
-                <div style={{ font: `600 14px ${FM}` }}>{money(j.price)}</div>
-              </div>
+                <div style={{ font: `600 14px ${FM}`, color: C.ice }}>{money(j.price)}</div>
+                <Icon e="chevronright" s={16} color={C.mistDim} />
+              </button>
             );
           })}
+      </div>
+      {jobCard && <OwnerJobCard job={jobCard} onClose={() => setJobCard(null)} />}
+    </div>
+  );
+}
+
+// Full driver-style card for a scheduled job, from the owner's dashboard: the map
+// with the customer's plow zones, address, customer + driver, note, price.
+function OwnerJobCard({ job, onClose }) {
+  const zoneImg = job.mapImg; // already has the colored plow/push outline baked in
+  const plowN = (job.zones || []).filter((z) => z.mode === "plow").length;
+  const pushN = (job.zones || []).filter((z) => z.mode === "push").length;
+  const color = job.checkedIn ? "#3DDC84" : job.claimed ? "#4C9BFF" : "#FFB020";
+  const statusText = job.checkedIn ? `${job.driver} checked in` : job.claimed ? `Claimed by ${job.driver}` : "Unclaimed — no driver yet";
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: C.scrim, zIndex: 50, display: "grid", placeItems: "center", padding: 20, overflowY: "auto" }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ ...card(), maxWidth: 440, width: "100%", maxHeight: "90vh", overflowY: "auto" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: 10 }}>
+          <div>
+            <div style={{ font: `700 13px ${FM}`, letterSpacing: ".04em", textTransform: "uppercase", color: C.plow }}>Scheduled</div>
+            <div style={{ font: `800 24px ${FD}`, color: C.ice, marginTop: 2 }}>{date(job.scheduledFor)}</div>
+          </div>
+          <button onClick={onClose} style={btn()}>Close</button>
+        </div>
+
+        {/* status */}
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "6px 11px", borderRadius: 999,
+          background: color + "1F", marginBottom: 14 }}>
+          <span style={{ width: 8, height: 8, borderRadius: 99, background: color }} />
+          <span style={{ font: `600 13px ${FB}`, color: C.ice }}>{statusText}</span>
+        </div>
+
+        {/* the map the customer drew — plow zones baked in */}
+        <div style={{ borderRadius: 16, overflow: "hidden", border: `1px solid ${C.line}`, background: C.night2, aspectRatio: "4 / 3", marginBottom: 6 }}>
+          {zoneImg
+            ? <img src={zoneImg} alt="Property with plow zones" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+            : <div style={{ display: "grid", placeItems: "center", height: "100%", font: `400 13px ${FB}`, color: C.mistDim }}>No map image</div>}
+        </div>
+        <div style={{ font: `400 12.5px ${FB}`, color: C.mistDim, margin: "0 2px 14px" }}>
+          {plowN || "No"} plow area{plowN === 1 ? "" : "s"}{pushN ? ` · ${pushN} snow-pile spot${pushN === 1 ? "" : "s"}` : ""}
+          {!plowN && !pushN ? " marked (customer didn't draw zones)" : ""}</div>
+
+        {/* details */}
+        {[
+          ["Address", job.address || "—"],
+          ["Customer", job.customer || "—"],
+          ["Driver", job.claimed ? job.driver : "Not claimed yet"],
+          ["Job", JOB_LABELS[job.jobType] || job.jobType || "Driveway plow"],
+          ["Size", job.sqft ? `${Number(job.sqft).toLocaleString()} sq ft` : "—"],
+          ["Price", money(job.price)],
+          ["Driver take-home", money(job.driverPay)],
+          ["Payment", job.paymentOk ? "Card held ✓" : "⚠ not held"],
+        ].map(([k, v]) => (
+          <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "9px 0", borderTop: `1px solid ${C.lineSoft}` }}>
+            <span style={{ font: `500 13.5px ${FB}`, color: C.mist }}>{k}</span>
+            <span style={{ font: `600 13.5px ${FB}`, color: C.ice, textAlign: "right" }}>{v}</span>
+          </div>
+        ))}
+        {job.instructions && (
+          <div style={{ marginTop: 12, padding: "11px 13px", borderRadius: 12, background: C.night2, border: `1px solid ${C.line}` }}>
+            <div style={{ font: `600 12px ${FB}`, color: C.mistDim, marginBottom: 3 }}>Customer note</div>
+            <div style={{ font: `400 14px/1.45 ${FB}`, color: C.ice }}>{job.instructions}</div>
+          </div>
+        )}
       </div>
     </div>
   );
 }
+
+const JOB_LABELS = { driveway: "Driveway plow", sidewalk: "Sidewalk clearing", digout: "Dig-out", salt: "Salting", jumpstart: "Jump start" };
 
 function Table({ cols, rows, onRow }) {
   return (

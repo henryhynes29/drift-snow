@@ -248,19 +248,27 @@ const ACTIONS = {
   async scheduled() {
     const now = new Date().toISOString();
     const jobs = await all("jobs",
-      "id, address, price, driver_pay, customer_id, driver_id, scheduled_for, window_end, checked_in_at, payment_status, created_at",
+      "id, job_type, address, lat, lng, price, driver_pay, instructions, site, quote, customer_id, driver_id, scheduled_for, window_end, checked_in_at, payment_status, created_at",
       (q) => q.eq("status", "scheduled").gt("window_end", now).order("scheduled_for", { ascending: true }).limit(500));
     const ids = [...new Set(jobs.flatMap((j) => [j.customer_id, j.driver_id]).filter(Boolean))];
     const people = ids.length ? await all("profiles", "id, name, email", (q) => q.in("id", ids)) : [];
     const who = (id) => { const p = people.find((x) => x.id === id); return p ? (p.name || p.email) : null; };
     return {
-      jobs: jobs.map((j) => ({
-        id: j.id, address: j.address, price: num(j.price), driverPay: num(j.driver_pay),
-        customer: who(j.customer_id), driver: who(j.driver_id),
-        claimed: !!j.driver_id, checkedIn: !!j.checked_in_at,
-        scheduledFor: j.scheduled_for, windowEnd: j.window_end,
-        paymentOk: ["authorized", "not_required"].includes(j.payment_status),
-      })),
+      jobs: jobs.map((j) => {
+        const site = j.site || {};
+        return {
+          id: j.id, jobType: j.job_type, address: j.address, lat: j.lat, lng: j.lng,
+          price: num(j.price), driverPay: num(j.driver_pay), instructions: j.instructions || site.instructions || null,
+          customer: who(j.customer_id), driver: who(j.driver_id),
+          claimed: !!j.driver_id, checkedIn: !!j.checked_in_at,
+          scheduledFor: j.scheduled_for, windowEnd: j.window_end,
+          paymentOk: ["authorized", "not_required"].includes(j.payment_status),
+          // Everything the driver-style card shows:
+          mapImg: site.mapImg || null, zones: site.zones || [], hazards: site.hazards || [],
+          center: site.center || null, sqft: site.sqft || 0, grade: site.grade || "flat",
+          label: site.label || null, quote: j.quote || null,
+        };
+      }),
       at: now,
     };
   },
