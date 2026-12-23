@@ -61,7 +61,9 @@ const ACTIONS = {
   // ---------- headline numbers ----------
   async summary() {
     const [profiles, jobs, openIssues] = await Promise.all([
-      all("profiles", "id, role, is_driver, is_online, suspended, payouts_ready, payout_method, payout_handle, app_installed, notifs_on, created_at"),
+      // app_installed / notifs_on are newer columns — fall back if they aren't live yet so the page never blanks.
+      all("profiles", "id, role, is_driver, is_online, suspended, payouts_ready, payout_method, payout_handle, app_installed, notifs_on, created_at")
+        .catch(() => all("profiles", "id, role, is_driver, is_online, suspended, payouts_ready, payout_method, payout_handle, created_at")),
       all("jobs", "id, status, payment_status, payout_status, price, driver_pay, platform_fee, tip, refunded_amount, driver_clawback, created_at, completed_at"),
       all("job_issues", "id", (q) => q.eq("status", "open")).catch(() => []),
     ]);
