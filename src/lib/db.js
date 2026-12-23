@@ -427,6 +427,22 @@ export async function myJobs(userId) {
   return supabase.from("jobs").select("*, properties(*)")
     .or(`customer_id.eq.${userId},driver_id.eq.${userId}`).order("created_at", { ascending: false });
 }
+// A customer's own upcoming scheduled plows, with the assigned driver's first name
+// and whether they've checked in — so the customer can see "claimed" vs "waiting".
+export async function myScheduledJobs(userId) {
+  if (!supabaseEnabled || !isUuid(userId)) return { data: [] };
+  const { data, error } = await supabase.from("jobs")
+    .select("*, driver:driver_id(name)")
+    .eq("customer_id", userId).eq("status", "scheduled")
+    .gt("window_end", new Date().toISOString())
+    .order("scheduled_for", { ascending: true });
+  return { data: (data || []).map((r) => ({
+    ...rowToOrder(r),
+    driverName: r.driver?.name || null,
+    claimed: !!r.driver_id,
+    checkedIn: !!r.checked_in_at,
+  })), error };
+}
 // live updates for a single job (status changes, driver position, etc.)
 export function subscribeToJob(jobId, onChange) {
   if (!supabaseEnabled) return () => {};

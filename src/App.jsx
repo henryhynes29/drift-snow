@@ -13,7 +13,7 @@ function LiveMap(props) {
 import { useAuth } from "./lib/auth.jsx";
 import { supabaseEnabled } from "./lib/supabase.js";
 import { recordLegalAcceptance, loadProperties, replaceProperties, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
-  updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
+  updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
   schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, deleteMyAccount } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
@@ -4277,9 +4277,21 @@ function RiderHistory() {
   };
 
   const LIVE = isLive(state);
-  const [tab, setTab] = useState(LIVE ? "past" : "upcoming");
+  // Real accounts: load the customer's own scheduled plows from the DB so they can
+  // see whether a driver has claimed each one. Demo accounts use local state.
+  const [liveSched, setLiveSched] = useState(null);
+  useEffect(() => {
+    if (!LIVE || !state.userId) return;
+    let on = true;
+    const load = () => myScheduledJobs(state.userId).then(({ data }) => { if (on) setLiveSched(data || []); }).catch(() => {});
+    load();
+    const iv = setInterval(load, 30000); // refresh so "claimed" flips without a reload
+    return () => { on = false; clearInterval(iv); };
+  }, [LIVE, state.userId]);
+  const upcoming = LIVE ? (liveSched || []) : sched;
+  const [tab, setTab] = useState(LIVE ? "upcoming" : "upcoming");
   const totalSpent = Math.round(state.history.reduce((s, h) => s + h.total, 0) * 100) / 100;
-  const list = tab === "upcoming" ? sched : state.history;
+  const list = tab === "upcoming" ? upcoming : state.history;
 
   return (
     <Fade k="hist"><section style={{ paddingTop: 18 }}>
@@ -4289,7 +4301,7 @@ function RiderHistory() {
       {/* summary strip */}
       <div style={{ display: "flex", gap: 10, marginBottom: S.lg }}>
         {[
-          ...(LIVE ? [] : [{ v: sched.length, l: "Upcoming", c: C.plow }]),
+          { v: upcoming.length, l: "Upcoming", c: C.plow },
           { v: state.history.length, l: "Completed", c: C.push },
           { v: `$${totalSpent}`, l: "Total spent", c: C.amber },
         ].map((s, i) => (
@@ -4300,28 +4312,35 @@ function RiderHistory() {
         ))}
       </div>
 
-      {!LIVE && <><Segmented value={tab} onChange={setTab}
-        options={[{ id: "upcoming", label: `Upcoming${sched.length ? ` (${sched.length})` : ""}` }, { id: "past", label: "Past" }]} />
-
-      <div style={{ height: S.lg }} /></>}
+      <Segmented value={tab} onChange={setTab}
+        options={[{ id: "upcoming", label: `Upcoming${upcoming.length ? ` (${upcoming.length})` : ""}` }, { id: "past", label: "Past" }]} />
+      <div style={{ height: S.lg }} />
 
       {/* UPCOMING */}
       {tab === "upcoming" && (
-        sched.length === 0 ? (
+        upcoming.length === 0 ? (
           <EmptyState icon="calendar" title="Nothing scheduled"
             body="Book a plow ahead of the next storm and we'll dispatch automatically."
             note={`Next storm: 3–5" forecast Friday night`} />
         ) : (
           <div style={{ display: "grid", gap: 10 }}>
-            {sched.map(job => {
+            {upcoming.map(job => {
               const jt = JOB_TYPES[job.jobType || "driveway"];
+              // Driver status, shown right on the card so the customer can see
+              // whether a driver has picked up their scheduled plow.
+              const claimed = job.claimed, checkedIn = job.checkedIn;
+              const driverFirst = job.driverName ? job.driverName.split(" ")[0] : null;
+              const statusColor = checkedIn ? C.push : claimed ? C.plow : C.amber;
+              const statusText = checkedIn ? `${driverFirst || "Your driver"} checked in — ready for your window`
+                : claimed ? `${driverFirst || "A driver"} claimed it — on their route`
+                : "Waiting for a driver to claim it";
               return (
-                <Card key={job.id} style={{ borderColor: C.plow + "44" }}>
+                <Card key={job.id} style={{ borderColor: statusColor + "55" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
                     <div style={{ display: "flex", gap: 12, alignItems: "center", minWidth: 0 }}>
                       <PropertyThumb zones={job.property?.zones} img={job.property?.mapImg} />
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ font: `700 15px ${FB}` }}>{job.label}</div>
+                        <div style={{ font: `700 15px ${FB}` }}>{LIVE ? fmtWindowLocal(job.scheduledFor) : job.label}</div>
                         <div style={{ font: `500 13px ${FB}`, color: C.mist, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{job.property?.addr}</div>
                         <div style={{ marginTop: 7, display: "flex", gap: 6 }}>
                           <Chip color={C.plow}><Icon e={jt.icon} s={13} /> {jt.label}</Chip>
@@ -4332,11 +4351,21 @@ function RiderHistory() {
                       <div style={{ font: `800 24px ${FD}`, textTransform: "uppercase", color: C.ice }}>${job.quote.riderTotal}</div>
                     </div>
                   </div>
-                  <div style={{ display: "flex", gap: 9, marginTop: S.md }}>
-                    <Btn sm full onClick={() => activateNow(job)}>Dispatch now</Btn>
-                    <button onClick={() => { dispatch({ type: "CANCEL_SCHEDULED", id: job.id }); dispatch({ type: "TOAST", msg: "Scheduled plow cancelled" }); }}
-                      style={{ ...miniBtn, minHeight: 40, color: C.danger, borderColor: C.danger + "44" }}>Cancel</button>
-                  </div>
+                  {LIVE ? (
+                    // Real job: show the live claimed/checked-in status.
+                    <div style={{ marginTop: S.md, display: "flex", alignItems: "center", gap: 8,
+                      background: statusColor + "14", border: `1px solid ${statusColor}3a`, borderRadius: 12, padding: "9px 12px" }}>
+                      <span style={{ width: 8, height: 8, borderRadius: "50%", background: statusColor, flexShrink: 0,
+                        boxShadow: claimed ? `0 0 0 3px ${statusColor}22` : "none" }} />
+                      <span style={{ font: `600 13px ${FB}`, color: C.ice }}>{statusText}</span>
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", gap: 9, marginTop: S.md }}>
+                      <Btn sm full onClick={() => activateNow(job)}>Dispatch now</Btn>
+                      <button onClick={() => { dispatch({ type: "CANCEL_SCHEDULED", id: job.id }); dispatch({ type: "TOAST", msg: "Scheduled plow cancelled" }); }}
+                        style={{ ...miniBtn, minHeight: 40, color: C.danger, borderColor: C.danger + "44" }}>Cancel</button>
+                    </div>
+                  )}
                 </Card>
               );
             })}
