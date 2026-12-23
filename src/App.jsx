@@ -4118,7 +4118,8 @@ function RiderProperties({ onBackToBook }) {
             onDone={(data) => {
               const details = { grade, hazards, shared };
               const base = { addr: data.address || addr || "Property", center: data.center,
-                features: data.features, sqft: data.sqft, mapImg: data.mapImg, zones: [] };
+                features: data.features, sqft: data.sqft, mapImg: data.mapImg,
+                zones: data.zones || [], hazards: data.hazards || hazards || [] };
               if (editing === "new") {
                 const p = { id: "p" + Date.now(), label: label || "Property", size: SIZES[1], ...base, ...details };
                 dispatch({ type: "ADD_PROPERTY", p });

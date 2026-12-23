@@ -557,7 +557,10 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
         return { type: "Feature", properties: props, geometry: { type: "Point", coordinates: h.coords[0] } };
       }),
     ];
-    onDone({ address, center: centerRef.current, features, sqft, mapImg: staticMapUrl(features, centerRef.current) });
+    // Pass the structured zones + hazards too — the driver card reads job.site.zones
+    // to show WHERE to plow and pile snow. (Previously only `features` was passed, so
+    // the drawn plow areas were baked into the map image but lost as data → zones:[].)
+    onDone({ address, center: centerRef.current, features, zones: zs, hazards, sqft, mapImg: staticMapUrl(features, centerRef.current) });
   };
 
   if (!TOKEN) return <TokenMissing />;
