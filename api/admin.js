@@ -242,6 +242,29 @@ const ACTIONS = {
     return { held, disputed, notByDriver, cancelAfterAccept, quietPairs };
   },
 
+  // ---------- upcoming scheduled jobs + who claimed each (owner view) ----------
+  // Unlike live(), this is NOT capped to the next 12h — the owner sees every
+  // upcoming scheduled plow and whether a driver has it, however far out.
+  async scheduled() {
+    const now = new Date().toISOString();
+    const jobs = await all("jobs",
+      "id, address, price, driver_pay, customer_id, driver_id, scheduled_for, window_end, checked_in_at, payment_status, created_at",
+      (q) => q.eq("status", "scheduled").gt("window_end", now).order("scheduled_for", { ascending: true }).limit(500));
+    const ids = [...new Set(jobs.flatMap((j) => [j.customer_id, j.driver_id]).filter(Boolean))];
+    const people = ids.length ? await all("profiles", "id, name, email", (q) => q.in("id", ids)) : [];
+    const who = (id) => { const p = people.find((x) => x.id === id); return p ? (p.name || p.email) : null; };
+    return {
+      jobs: jobs.map((j) => ({
+        id: j.id, address: j.address, price: num(j.price), driverPay: num(j.driver_pay),
+        customer: who(j.customer_id), driver: who(j.driver_id),
+        claimed: !!j.driver_id, checkedIn: !!j.checked_in_at,
+        scheduledFor: j.scheduled_for, windowEnd: j.window_end,
+        paymentOk: ["authorized", "not_required"].includes(j.payment_status),
+      })),
+      at: now,
+    };
+  },
+
   // ---------- problems reported on jobs ----------
   async issues({ all: everything } = {}) {
     let rows = await all("job_issues", "id, job_id, reporter_id, kind, note, released, status, created_at, resolved_at, photos, redo, urgent",

@@ -588,9 +588,13 @@ function BroadcastCard() {
 function LiveBoard() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState(null);
+  const [schedData, setSchedData] = useState(null); // all upcoming scheduled jobs + who claimed each
   useEffect(() => {
     let alive = true;
-    const load = () => api("live").then((x) => alive && setD(x)).catch((e) => alive && setErr(e.message));
+    const load = () => {
+      api("live").then((x) => alive && setD(x)).catch((e) => alive && setErr(e.message));
+      api("scheduled").then((x) => alive && setSchedData(x)).catch(() => {});
+    };
     load(); const iv = setInterval(load, 20000);
     return () => { alive = false; clearInterval(iv); };
   }, []);
@@ -683,6 +687,33 @@ function LiveBoard() {
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Upcoming scheduled jobs + which driver claimed each (not capped to 12h) */}
+      <div style={card()}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+          <div style={{ font: `600 15px ${FB}` }}>Scheduled jobs</div>
+          {schedData?.jobs && <span style={{ font: `500 12px ${FM}`, color: C.mistDim }}>
+            {schedData.jobs.filter((j) => j.claimed).length} of {schedData.jobs.length} claimed</span>}
+        </div>
+        {!schedData ? <p style={{ font: `400 13px ${FB}`, color: C.mistDim, margin: 0 }}>Loading…</p>
+          : schedData.jobs.length === 0 ? <p style={{ font: `400 13px ${FB}`, color: C.mistDim, margin: 0 }}>No upcoming scheduled jobs.</p>
+          : schedData.jobs.map((j) => {
+            const color = j.checkedIn ? "#3DDC84" : j.claimed ? "#4C9BFF" : "#FFB020";
+            return (
+              <div key={j.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 0", borderTop: `1px solid ${C.lineSoft}` }}>
+                <span style={{ width: 8, height: 8, borderRadius: 99, flex: "none", background: color }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ font: `500 14px ${FB}`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {date(j.scheduledFor)} · {j.address || "No address"}</div>
+                  <div style={{ font: `400 12.5px ${FB}`, color: C.mistDim }}>
+                    {j.customer || "Customer"} · {j.checkedIn ? `${j.driver} checked in` : j.claimed ? `Claimed by ${j.driver}` : "Unclaimed — no driver yet"}
+                    {!j.paymentOk ? " · ⚠ payment not held" : ""}</div>
+                </div>
+                <div style={{ font: `600 14px ${FM}` }}>{money(j.price)}</div>
+              </div>
+            );
+          })}
       </div>
     </div>
   );

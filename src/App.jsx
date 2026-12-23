@@ -4262,6 +4262,7 @@ function RiderHistory() {
   const sched = state.scheduled;
   const [viewPhotos, setViewPhotos] = useState(null);
   const [reportJob, setReportJob] = useState(null);
+  const [schedDetail, setSchedDetail] = useState(null); // open scheduled-plow detail + driver chat
 
   // demo: let user "activate" a scheduled job now to see the live flow
   const activateNow = (job) => {
@@ -4352,13 +4353,17 @@ function RiderHistory() {
                     </div>
                   </div>
                   {LIVE ? (
-                    // Real job: show the live claimed/checked-in status.
-                    <div style={{ marginTop: S.md, display: "flex", alignItems: "center", gap: 8,
-                      background: statusColor + "14", border: `1px solid ${statusColor}3a`, borderRadius: 12, padding: "9px 12px" }}>
+                    // Real job: tap to see the driver and message them. Status pill shows
+                    // claimed / checked-in at a glance.
+                    <button onClick={() => setSchedDetail(job)} style={{ width: "100%", textAlign: "left", cursor: "pointer",
+                      marginTop: S.md, display: "flex", alignItems: "center", gap: 8, WebkitTapHighlightColor: "transparent",
+                      background: statusColor + "14", border: `1px solid ${statusColor}3a`, borderRadius: 12, padding: "11px 12px" }}>
                       <span style={{ width: 8, height: 8, borderRadius: "50%", background: statusColor, flexShrink: 0,
                         boxShadow: claimed ? `0 0 0 3px ${statusColor}22` : "none" }} />
-                      <span style={{ font: `600 13px ${FB}`, color: C.ice }}>{statusText}</span>
-                    </div>
+                      <span style={{ font: `600 13px ${FB}`, color: C.ice, flex: 1 }}>{statusText}</span>
+                      <span style={{ font: `600 12px ${FB}`, color: statusColor, display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
+                        {claimed ? "View & message" : "Details"} <Icon e="chevronright" s={14} /></span>
+                    </button>
                   ) : (
                     <div style={{ display: "flex", gap: 9, marginTop: S.md }}>
                       <Btn sm full onClick={() => activateNow(job)}>Dispatch now</Btn>
@@ -4414,7 +4419,56 @@ function RiderHistory() {
 
       {viewPhotos && <PhotoViewer job={viewPhotos} onClose={() => setViewPhotos(null)} />}
       {reportJob && <ReportJobSheet jobId={reportJob} onClose={() => setReportJob(null)} />}
+      {schedDetail && <ScheduledDetailSheet job={schedDetail} onClose={() => setSchedDetail(null)} />}
     </section></Fade>
+  );
+}
+
+// Customer's detail view for a scheduled plow: who the driver is (once claimed),
+// the window, and a message thread to send gate codes, changes, or updates.
+function ScheduledDetailSheet({ job, onClose }) {
+  const { state } = useStore();
+  const d = job.driver;
+  const first = d?.name ? d.name.split(" ")[0] : null;
+  const claimed = job.claimed, checkedIn = job.checkedIn;
+  const statusColor = checkedIn ? C.push : claimed ? C.plow : C.amber;
+  return (
+    <Sheet onClose={onClose}>
+      <Eyebrow>Scheduled plow</Eyebrow>
+      <h2 style={{ ...H(26), margin: "8px 0 2px" }}>{fmtWindowLocal(job.scheduledFor)}</h2>
+      <p style={{ ...sub, marginBottom: 14 }}>{job.property?.addr || job.property?.label || "Your property"} · ${job.quote?.riderTotal} · charged only after it's plowed</p>
+
+      {/* driver */}
+      {claimed && d ? (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", borderRadius: 16,
+          background: C.slate, border: `1px solid ${statusColor}3a`, marginBottom: 14 }}>
+          <RigAvatar name={d.name} rigPhoto={d.rigPhoto} size={46} />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ font: `700 15px ${FB}`, color: C.ice }}>{d.name}</div>
+            <div style={{ font: `500 12.5px ${FB}`, color: C.mist, marginTop: 2 }}>
+              {d.rating ? `★ ${Number(d.rating).toFixed(1)}` : "New driver"}{d.jobsCount ? ` · ${d.jobsCount} plows` : ""}{d.truck ? ` · ${d.truck}` : ""}</div>
+            <div style={{ font: `600 12px ${FB}`, color: statusColor, marginTop: 3 }}>
+              {checkedIn ? "Checked in — ready for your window" : "Claimed it — on their route"}</div>
+          </div>
+        </div>
+      ) : (
+        <div style={{ padding: "14px 16px", borderRadius: 16, background: C.amber + "14", border: `1px solid ${C.amber}3a`, marginBottom: 14 }}>
+          <div style={{ font: `600 14px ${FB}`, color: C.ice }}>Waiting for a driver to claim it</div>
+          <div style={{ font: `400 12.5px/1.4 ${FB}`, color: C.mistDim, marginTop: 3 }}>
+            Drivers claim scheduled plows ahead of time. As soon as one does, you'll see them here and can message them.</div>
+        </div>
+      )}
+
+      {/* message thread — only once there's a driver to talk to. JobChat renders its
+          own "Message X" header + input. */}
+      {claimed && job.jobId ? (
+        <>
+          <div style={{ font: `400 12.5px/1.4 ${FB}`, color: C.mistDim, margin: "0 2px 2px" }}>
+            Send gate codes, access notes, or any changes — {first || "your driver"} gets it before your window.</div>
+          <JobChat jobId={job.jobId} senderId={state.userId} peerName={first || "your driver"} seed={[]} />
+        </>
+      ) : null}
+    </Sheet>
   );
 }
 

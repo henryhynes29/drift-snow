@@ -432,15 +432,20 @@ export async function myJobs(userId) {
 export async function myScheduledJobs(userId) {
   if (!supabaseEnabled || !isUuid(userId)) return { data: [] };
   const { data, error } = await supabase.from("jobs")
-    .select("*, driver:driver_id(name)")
+    .select("*, driver:driver_id(id, name, rating, ratings_count, jobs_count, truck, rig_photo)")
     .eq("customer_id", userId).eq("status", "scheduled")
     .gt("window_end", new Date().toISOString())
     .order("scheduled_for", { ascending: true });
   return { data: (data || []).map((r) => ({
     ...rowToOrder(r),
-    driverName: r.driver?.name || null,
     claimed: !!r.driver_id,
     checkedIn: !!r.checked_in_at,
+    driverName: r.driver?.name || null,
+    driver: r.driver ? {
+      id: r.driver.id, name: r.driver.name, rating: r.driver.rating,
+      ratingsCount: r.driver.ratings_count, jobsCount: r.driver.jobs_count,
+      truck: r.driver.truck, rigPhoto: r.driver.rig_photo,
+    } : null,
   })), error };
 }
 // live updates for a single job (status changes, driver position, etc.)
