@@ -6631,10 +6631,10 @@ function driveEstimate(from, to) {
 
 function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel }) {
   const { state, dispatch } = useStore();
+  const [mapImgFailed, setMapImgFailed] = useState(false);
   const q = order.quote;
   const prop = order.property;
   const dPay = driverNetPay(q, state.driver); // take-home
-  const onSite = q.mins || order.size?.mins;  // measured from their outline when we have it
   const jobAt = prop?.center?.lat != null ? prop.center : (prop?.lat != null ? { lat: prop.lat, lng: prop.lng } : null);
   const drive = driveEstimate(here, jobAt);
   const jt = JOB_TYPES[order.jobType || "driveway"];
@@ -6727,14 +6727,15 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
             : jt.basis === "linear"
               ? { v: `~${q.linearFt || 80}`, unit: "ft", l: "of walkway" }
               : { v: "Flat", unit: "", l: "one-time job" };
+          // "On site" time estimate removed — it was way off and drivers can judge
+          // the job themselves from the distance, area, and the customer's outline.
           const tiles = [
             { k: "dist", label: "Distance", v: drive ? (drive.mi < 10 ? drive.mi.toFixed(1) : Math.round(drive.mi)) : "—",
               unit: drive ? "mi" : "", l: drive ? `~${drive.mins} min drive` : "turn on location" },
             { k: "area", label: jt.basis === "linear" ? "Walkway" : "Area", ...areaTile },
-            { k: "time", label: "On site", v: `~${onSite || 25}`, unit: "min", l: "estimated" },
           ];
           return (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 16 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8, marginTop: 16 }}>
               {tiles.map(t => (
                 <div key={t.k} style={{ background: C.slate, border: `1px solid ${C.line}`, borderRadius: 14, padding: "11px 12px 10px" }}>
                   <div style={{ font: `500 10.5px ${FM}`, letterSpacing: ".08em", textTransform: "uppercase", color: C.mistDim }}>{t.label}</div>
@@ -6761,13 +6762,18 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
             <span style={{ color: C.mist, display: "flex" }}><Icon e="pin" s={16} /></span>{prop?.addr || "Nearby"}</div>
         )}
 
-        {/* where + what — the driveway the customer drew. Show the WHOLE image
-            (natural ratio, no crop) so the driver sees the full driveway. */}
-        <div style={{ marginTop: 16, borderRadius: 18, overflow: "hidden", border: `1px solid ${C.line}`, background: C.night2 }}>
-          {prop?.mapImg ? (
-            <img src={prop.mapImg} alt="The driveway to plow" style={{ width: "100%", height: "auto", display: "block" }} />
+        {/* where + what — the driveway the customer drew. The box holds a fixed 4:3
+            so a slow/old/broken image can never collapse to a thin sliver. If the
+            stored image fails to load, fall back to the live map so the driver always
+            sees the property. */}
+        <div style={{ marginTop: 16, borderRadius: 18, overflow: "hidden", border: `1px solid ${C.line}`,
+          background: C.night2, aspectRatio: "4 / 3", position: "relative" }}>
+          {prop?.mapImg && !mapImgFailed ? (
+            <img src={prop.mapImg} alt="The driveway to plow"
+              onError={() => setMapImgFailed(true)}
+              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
           ) : MAP_ENABLED && prop?.center ? (
-            <LiveMap center={prop.center} height={210} interactive={false} markers={[{ lng: prop.center.lng, lat: prop.center.lat, size: 26 }]} />
+            <LiveMap center={prop.center} height="100%" interactive={false} markers={[{ lng: prop.center.lng, lat: prop.center.lat, size: 26 }]} />
           ) : (
             <StormMap pin="Job" height={2.2} />
           )}
