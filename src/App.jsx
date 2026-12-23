@@ -2282,7 +2282,9 @@ function RiderHome({ go }) {
   };
 
   // Scheduled plow: picked in the sheet, sent with the normal "Send offer" button.
-  const schedule = (when, label) => { setSchedAt({ when, label }); setShowSched(false); };
+  // Pick a time, then go straight to the confirm sheet (the sticky bar no longer
+  // carries a separate "schedule it" button — the two actions ARE the bar).
+  const schedule = (when, label) => { setSchedAt({ when, label }); setShowSched(false); guard(startRequest)(); };
 
   // one-tap emergency dig-out (street-parked car buried by the city plow berm)
   const emergencyDigout = () => {
@@ -2685,13 +2687,19 @@ function RiderHome({ go }) {
         <div style={{ position: "fixed", left: 0, right: 0, bottom: "calc(65px + env(safe-area-inset-bottom))", zIndex: 19,
           background: C.glassStrong, backdropFilter: "saturate(180%) blur(18px)", WebkitBackdropFilter: "saturate(180%) blur(18px)",
           borderTop: `1px solid ${C.line}`, animation: "fadeIn .15s ease" }}>
-          <div style={{ maxWidth: 440, margin: "0 auto", padding: "10px 20px", display: "flex", alignItems: "center", gap: 12 }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ font: `800 26px/1 ${FD}`, color: C.ice }}>${q.riderTotal}</div>
-              <div style={{ font: `400 13px ${FB}`, color: schedAt ? C.amber : C.push, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {schedAt ? `Scheduled · ${schedAt.label}` : "Plowing now"}{q.depthMult > 1 ? ` · ${q.depthLabel}` : ""}</div>
+          <div style={{ maxWidth: 440, margin: "0 auto", padding: "9px 16px 10px" }}>
+            {/* price line, compact */}
+            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 6, marginBottom: 8 }}>
+              <span style={{ font: `800 20px/1 ${FD}`, color: C.ice }}>${q.riderTotal}</span>
+              <span style={{ font: `400 12px ${FB}`, color: C.mistDim }}>total · charged after it's plowed{q.depthMult > 1 ? ` · ${q.depthLabel}` : ""}</span>
             </div>
-            <Btn full onClick={guard(startRequest)} kind={schedAt ? "primary" : "good"} style={{ minHeight: 50 }}>{schedAt ? "Schedule it" : "Send a plow now"}</Btn>
+            {/* two clean sticky actions: plow now vs schedule ahead */}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <Btn full kind="good" onClick={() => { setSchedAt(null); guard(startRequest)(); }} style={{ minHeight: 52 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon e="snow" s={16} /> Plow now</span></Btn>
+              <Btn full kind="primary" onClick={() => setShowSched(true)} style={{ minHeight: 52 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon e="calendar" s={16} /> Schedule ahead</span></Btn>
+            </div>
           </div>
         </div>
       )}
@@ -6122,11 +6130,16 @@ function JobRow({ job, here, onClick, right, sub, num }) {
   );
 }
 
-function JobsMap({ jobs, here, height = 200, numbered }) {
+function JobsMap({ jobs, here, height = 200, numbered, onPick }) {
   const { state } = useStore();
   const markers = [
     ...(here ? [{ lng: here.lng, lat: here.lat, size: 28, kind: "truck" }] : []),
-    ...jobs.map((j) => ({ ll: jobLL(j), j })).filter((x) => x.ll).map(({ ll, j }, i) => ({ lng: ll.lng, lat: ll.lat, label: numbered ? `${i + 1} · $${driverNetPay(j.quote, state.driver)}` : `$${driverNetPay(j.quote, state.driver)}` })),
+    ...jobs.map((j) => ({ ll: jobLL(j), j })).filter((x) => x.ll).map(({ ll, j }, i) => ({
+      lng: ll.lng, lat: ll.lat,
+      label: numbered ? `${i + 1} · $${driverNetPay(j.quote, state.driver)}` : `$${driverNetPay(j.quote, state.driver)}`,
+      // Tap the money pin to open the job (then accept it from the card).
+      ...(onPick ? { onClick: () => onPick(j) } : {}),
+    })),
   ];
   if (!MAP_ENABLED) return null;
   return <LiveMap center={here || DULUTH_CENTER} height={height} markers={markers} fit />;
@@ -6137,7 +6150,7 @@ function NearbyJobs({ pool, here, onOpen, emptyText }) {
   const sorted = [...pool].sort((a, b) => (driveEstimate(here, jobLL(a))?.mi ?? 99) - (driveEstimate(here, jobLL(b))?.mi ?? 99));
   return (
     <div>
-      {sorted.length > 0 && <div style={{ borderRadius: 18, overflow: "hidden", marginBottom: 10 }}><JobsMap jobs={sorted} here={here} /></div>}
+      {sorted.length > 0 && <div style={{ borderRadius: 18, overflow: "hidden", marginBottom: 10 }}><JobsMap jobs={sorted} here={here} onPick={onOpen} /></div>}
       {sorted.length === 0
         ? <div style={{ padding: "18px 14px", textAlign: "center", font: `400 14px ${FB}`, color: C.mist, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 14 }}>{emptyText || "No open jobs right now."}</div>
         : <div style={{ display: "grid", gap: 8 }}>{sorted.map((j) => <JobRow key={j.jobId} job={j} here={here} onClick={() => onOpen(j)} />)}</div>}
@@ -6262,7 +6275,7 @@ function RouteBoard({ here }) {
 
       <Eyebrow>Open scheduled jobs</Eyebrow>
       <div style={{ font: `400 13px ${FB}`, color: C.mist, margin: "6px 0 10px" }}>Claim them now to plan your route. Free to drop until 3 hours before.</div>
-      {open_.length > 0 && <div style={{ borderRadius: 18, overflow: "hidden", marginBottom: 10 }}><JobsMap jobs={open_} here={here} /></div>}
+      {open_.length > 0 && <div style={{ borderRadius: 18, overflow: "hidden", marginBottom: 10 }}><JobsMap jobs={open_} here={here} onPick={setOpen} /></div>}
       {open_.length === 0 ? <div style={{ padding: "16px 14px", font: `400 14px ${FB}`, color: C.mist, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 14, textAlign: "center" }}>
         No open scheduled jobs right now. We'll notify you when customers book ahead.</div>
         : Object.entries(byDay).map(([k, js]) => (
@@ -6772,8 +6785,10 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
             <img src={prop.mapImg} alt="The driveway to plow"
               onError={() => setMapImgFailed(true)}
               style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-          ) : MAP_ENABLED && prop?.center ? (
-            <LiveMap center={prop.center} height="100%" interactive={false} markers={[{ lng: prop.center.lng, lat: prop.center.lat, size: 26 }]} />
+          ) : MAP_ENABLED && jobAt ? (
+            // No stored image, but we have coordinates (same lookup the gold map pin
+            // uses) — show a live satellite view so the driver always sees the lot.
+            <LiveMap center={jobAt} height="100%" interactive={false} markers={[{ lng: jobAt.lng, lat: jobAt.lat, size: 26 }]} />
           ) : (
             <StormMap pin="Job" height={2.2} />
           )}

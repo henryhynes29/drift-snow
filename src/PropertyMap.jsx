@@ -86,8 +86,16 @@ function makeMarkerEl(mk) {
   if (mk.label) { // open job: a price tag pin
     const tag = document.createElement("div");
     tag.textContent = mk.label;
+    const tappable = typeof mk.onClick === "function";
     tag.style.cssText = `font:800 13px/1 system-ui,sans-serif;color:#1A1204;background:${mk.color || TRUCK_FILL};border:2px solid #fff;` +
-      `border-radius:999px;padding:5px 8px;box-shadow:${MARKER_SHADOW};white-space:nowrap;pointer-events:none;`;
+      `border-radius:999px;padding:5px 8px;box-shadow:${MARKER_SHADOW};white-space:nowrap;` +
+      (tappable ? "pointer-events:auto;cursor:pointer;" : "pointer-events:none;");
+    if (tappable) {
+      const fire = (e) => { e.stopPropagation(); e.preventDefault(); mk.onClick(); };
+      tag.addEventListener("click", fire);
+      tag.setAttribute("role", "button");
+      tag.setAttribute("aria-label", `Open job · ${mk.label}`);
+    }
     return tag;
   }
   const isTruck = mk.kind === "truck";
