@@ -4,6 +4,7 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { C, FD, FB, FM } from "./theme.js";
 import Icon from "./Icon.jsx";
+import ZoomImage from "./ZoomImage.jsx";
 import { authedFetch, releasePayout, resolveDispute, refundJob } from "./lib/payments.js";
 const LiveMap = lazy(() => import("./PropertyMap.jsx").then((m) => ({ default: m.LiveMap })));
 
@@ -752,7 +753,7 @@ function OwnerJobCard({ job, onClose }) {
         {/* the map the customer drew — plow zones baked in */}
         <div style={{ borderRadius: 16, overflow: "hidden", border: `1px solid ${C.line}`, background: C.night2, aspectRatio: "4 / 3", flexShrink: 0, marginBottom: 6 }}>
           {zoneImg
-            ? <img src={zoneImg} alt="Property with plow zones" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+            ? <ZoomImage fill src={zoneImg} alt="Property with plow zones" />
             : <div style={{ display: "grid", placeItems: "center", height: "100%", font: `400 13px ${FB}`, color: C.mistDim }}>No map image</div>}
         </div>
         <div style={{ font: `400 12.5px ${FB}`, color: C.mistDim, margin: "0 2px 14px" }}>

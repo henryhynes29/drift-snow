@@ -31,6 +31,7 @@ import { surgePct as marketSurgePct, surgeLabel as marketSurgeLabel, SURGE, refr
 import Landing from "./Landing.jsx";
 import SnowScene from "./SnowScene.jsx";
 import Icon from "./Icon.jsx";
+import ZoomImage from "./ZoomImage.jsx";
 import { C, E, FD, FB, FM, applyTheme, getThemeMode, onThemeChange, isLight } from "./theme.js";
 import { LegalReader, LegalHub, CustomerConsent, DriverConsent, ConsentGate, hasCurrentAcceptance } from "./LegalDocs.jsx";
 import { LEGAL_VERSION } from "./legal.js";
@@ -6899,9 +6900,8 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
         <div style={{ marginTop: 16, borderRadius: 18, overflow: "hidden", border: `1px solid ${C.line}`,
           background: C.night2, aspectRatio: "4 / 3", position: "relative", flexShrink: 0, width: "100%" }}>
           {prop?.mapImg && !mapImgFailed ? (
-            <img src={prop.mapImg} alt="The driveway to plow"
-              onError={() => setMapImgFailed(true)}
-              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+            <ZoomImage fill src={prop.mapImg} alt="The driveway to plow" onError={() => setMapImgFailed(true)}
+              status={browse ? undefined : `${secs}s left to accept`} />
           ) : MAP_ENABLED && jobAt ? (
             // No stored image, but we have coordinates (same lookup the gold map pin
             // uses) — show a live satellite view so the driver always sees the lot.
@@ -7342,7 +7342,8 @@ function DriverActiveJob() {
       <div style={{ marginTop: 14 }}>
         <Eyebrow color={C.plow}>Property map</Eyebrow>
         {o.property?.mapImg ? (
-        <img src={o.property.mapImg} alt="Property outline" style={{ marginTop: 8, width: "100%", borderRadius: 14, border: `1px solid ${C.line}`, display: "block" }} />
+        <div style={{ marginTop: 8, borderRadius: 14, overflow: "hidden", border: `1px solid ${C.line}` }}>
+          <ZoomImage src={o.property.mapImg} alt="Property outline" /></div>
         ) : (
         <div style={{ marginTop: 8, position: "relative", borderRadius: 14, overflow: "hidden", border: `1px solid ${C.line}` }}>
           <div style={{ position: "absolute", inset: 0, background: "linear-gradient(115deg,#2c3a2a,#38472f 40%,#2a3526)" }} />
