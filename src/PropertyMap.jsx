@@ -91,7 +91,9 @@ function makeMarkerEl(mk) {
       `border-radius:999px;padding:5px 8px;box-shadow:${MARKER_SHADOW};white-space:nowrap;` +
       (tappable ? "pointer-events:auto;cursor:pointer;" : "pointer-events:none;");
     if (tappable) {
-      const fire = (e) => { e.stopPropagation(); e.preventDefault(); mk.onClick(); };
+      // Pins get reused when the job list changes, so always call the newest handler.
+      tag._onPick = mk.onClick;
+      const fire = (e) => { e.stopPropagation(); e.preventDefault(); tag._onPick(); };
       tag.addEventListener("click", fire);
       tag.setAttribute("role", "button");
       tag.setAttribute("aria-label", `Open job · ${mk.label}`);
@@ -209,7 +211,7 @@ export function LiveMap({ center, markers = [], route, height = 220, interactive
       markerObjs.current.forEach((o) => o.remove());
       markerObjs.current = markers.map((mk) => new mapboxgl.Marker({ element: makeMarkerEl(mk) }).setLngLat([mk.lng, mk.lat]).addTo(m));
       markerObjs.current.key = key;
-    } else { markers.forEach((mk, i) => markerObjs.current[i].setLngLat([mk.lng, mk.lat])); }
+    } else { markers.forEach((mk, i) => { const o = markerObjs.current[i]; o.setLngLat([mk.lng, mk.lat]); if (mk.onClick) o.getElement()._onPick = mk.onClick; }); }
   }, [markers]);
   useEffect(() => {
     const m = mapRef.current; if (!m || !loaded) return;
