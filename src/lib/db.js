@@ -226,6 +226,11 @@ export function subscribeOpenJobs(onChange) {
 }
 
 // Scheduled plows a driver can see: open ones (for building a route) and their own.
+// All scheduled jobs in their window — the driver screen splits this into
+// "my route" (jobs I claimed) and the open board. Returns claimed + unclaimed;
+// the component filters each section (see ScheduledBoard). We keep status +
+// window here; payment/ownership filtering for the OPEN list happens there so it
+// doesn't also hide jobs already on my route.
 export async function listScheduledJobs() {
   if (!supabaseEnabled) return { data: [] };
   const { data, error } = await supabase.from("jobs").select("*")

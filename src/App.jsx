@@ -6191,7 +6191,12 @@ function RouteBoard({ here }) {
   // Route summary: stops in time order, miles from here → stop 1 → stop 2 …
   let routeMi = 0, prevLL = here, routePay = 0;
   mine.forEach((j) => { const ll = jobLL(j); const d = driveEstimate(prevLL, ll); if (d) routeMi += d.mi; if (ll) prevLL = ll; routePay += driverNetPay(j.quote, state.driver) || 0; });
-  const open_ = rows.filter((r) => r.driverId !== state.userId);
+  // Open board must match the "X booked ahead" banner (marketStats) exactly:
+  // unclaimed, not my own booking, and payment settled (authorized/not_required).
+  // Otherwise a real customer's scheduled job counts in the banner but no driver
+  // can see it here to claim it.
+  const open_ = rows.filter((r) => !r.driverId && r.customerId !== state.userId
+    && ["authorized", "not_required"].includes(r.paymentStatus || "not_required"));
   const soon = mine.filter((r) => r.scheduledFor - now < 12 * 3600e3);
   const needCheckin = soon.filter((r) => !r.checkedInAt);
   const firstNeed = needCheckin[0];
