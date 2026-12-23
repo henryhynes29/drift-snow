@@ -6371,7 +6371,7 @@ function RouteBoard({ here }) {
           const canStart = now >= j.scheduledFor - 90 * 60e3;
           return (
             <div key={j.jobId}>
-              <JobRow job={j} here={i === 0 ? here : jobLL(mine[i - 1]) || here} num={mine.length > 1 ? i + 1 : undefined} sub={fmtWindowLocal(j.scheduledFor)} right={j.checkedInAt
+              <JobRow job={j} here={i === 0 ? here : jobLL(mine[i - 1]) || here} num={mine.length > 1 ? i + 1 : undefined} sub={fmtWindowLocal(j.scheduledFor)} onClick={() => setOpen(j)} right={j.checkedInAt
                 ? <Chip color={C.push}>Checked in</Chip> : <Chip color={C.amber}>Check in by {clock(j.scheduledFor - 45 * 60e3)}</Chip>} />
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                 {canStart && <Btn sm kind="good" onClick={() => start(j)} disabled={busy === j.jobId} style={{ flex: 1 }}>Start this job</Btn>}
@@ -6755,6 +6755,7 @@ function driveEstimate(from, to) {
 function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel }) {
   const { state, dispatch } = useStore();
   const [mapImgFailed, setMapImgFailed] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const q = order.quote;
   const prop = order.property;
   const dPay = driverNetPay(q, state.driver); // take-home
@@ -6950,17 +6951,42 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
 
         <div style={{ flex: 1, minHeight: 20 }} />
 
-        {/* one decision — theirs */}
-        <p style={{ font: `400 12.5px/1.45 ${FB}`, color: C.mistDim, textAlign: "center", margin: "0 8px 10px" }}>
-          Your call. Accepting means you're taking this job as an independent contractor under your Driver Agreement.</p>
-        <button onClick={accept} disabled={!toolMatch || busy}
-          style={{ width: "100%", minHeight: 64, borderRadius: 18, border: "none", cursor: toolMatch ? "pointer" : "not-allowed",
-            background: toolMatch ? C.push : C.line, color: toolMatch ? C.onPush : C.mistDim,
-            font: `700 19px ${FB}`, letterSpacing: "-.01em", WebkitTapHighlightColor: "transparent" }}>
-          {busy ? "Accepting…" : acceptLabel ? `${acceptLabel} · $${dPay}` : `Accept · $${dPay}`}</button>
-        <button onClick={() => decline(false)}
-          style={{ display: "block", margin: "10px auto 0", background: "none", border: "none", cursor: "pointer",
-            font: `500 15px ${FB}`, color: C.mist, padding: 10 }}>{browse ? "Back to the list" : "Pass"}</button>
+        {mineClaimedSched ? (
+          // Already on this driver's route — give them directions + a line to the customer,
+          // not an accept button.
+          <>
+            <div style={{ display: "flex", gap: 8 }}>
+              <Btn full kind="good" onClick={() => openDirections({ lat: jobAt?.lat, lng: jobAt?.lng, addr: prop?.addr })} style={{ minHeight: 56 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon e="pin" s={16} /> Directions</span></Btn>
+              <Btn full kind="dark" onClick={() => setChatOpen(true)} style={{ minHeight: 56 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon e="chat" s={16} /> Message customer</span></Btn>
+            </div>
+            <button onClick={() => decline(false)}
+              style={{ display: "block", margin: "12px auto 0", background: "none", border: "none", cursor: "pointer",
+                font: `500 15px ${FB}`, color: C.mist, padding: 10 }}>Back to my route</button>
+            {chatOpen && (
+              <Sheet onClose={() => setChatOpen(false)}>
+                <Eyebrow>Message the customer</Eyebrow>
+                <p style={{ ...sub, marginBottom: 6 }}>Running late, need the gate code, or a question about the property? Message them here.</p>
+                <JobChat jobId={order.jobId} senderId={state.userId} peerName="your customer" seed={[]} />
+              </Sheet>
+            )}
+          </>
+        ) : (
+          <>
+            {/* one decision — theirs */}
+            <p style={{ font: `400 12.5px/1.45 ${FB}`, color: C.mistDim, textAlign: "center", margin: "0 8px 10px" }}>
+              Your call. Accepting means you're taking this job as an independent contractor under your Driver Agreement.</p>
+            <button onClick={accept} disabled={!toolMatch || busy}
+              style={{ width: "100%", minHeight: 64, borderRadius: 18, border: "none", cursor: toolMatch ? "pointer" : "not-allowed",
+                background: toolMatch ? C.push : C.line, color: toolMatch ? C.onPush : C.mistDim,
+                font: `700 19px ${FB}`, letterSpacing: "-.01em", WebkitTapHighlightColor: "transparent" }}>
+              {busy ? "Accepting…" : acceptLabel ? `${acceptLabel} · $${dPay}` : `Accept · $${dPay}`}</button>
+            <button onClick={() => decline(false)}
+              style={{ display: "block", margin: "10px auto 0", background: "none", border: "none", cursor: "pointer",
+                font: `500 15px ${FB}`, color: C.mist, padding: 10 }}>{browse ? "Back to the list" : "Pass"}</button>
+          </>
+        )}
       </div>
     </div>
   );
