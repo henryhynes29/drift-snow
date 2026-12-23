@@ -422,7 +422,8 @@ function Overview() {
       <section>
         <h2 style={{ font: `700 20px ${FD}`, margin: "0 0 12px", color: C.ice }}>People</h2>
         <div style={grid}>
-          <Tile label="Customers" value={d.people.customers} />
+          <Tile label="Customers" value={d.people.customers}
+            sub={`${d.people.customersInstalled || 0} added to home screen · ${d.people.customersNotifsOn || 0} notifications on`} />
           <Tile label="Drivers" value={d.people.drivers} sub={`${d.people.driversOnline} online now · ${d.people.driversPayoutsReady} with payouts set up`} />
           <Tile label="New sign-ups (7 days)" value={d.people.newLast7} />
           <Tile label="Suspended drivers" value={d.people.driversSuspended} />

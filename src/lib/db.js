@@ -491,9 +491,13 @@ export async function recordReferral(code, userId) {
 // ---------- Customer presence ----------
 // A light "I'm in the app" ping so the owner's Live board can show who's active
 // now. Just bumps last_seen_at; no location, no status.
-export async function customerHeartbeat(userId) {
+export async function customerHeartbeat(userId, { installed, notifs } = {}) {
   if (!supabaseEnabled || !isUuid(userId)) return { data: null };
-  return supabase.from("profiles").update({ last_seen_at: new Date().toISOString() }).eq("id", userId)
+  const patch = { last_seen_at: new Date().toISOString() };
+  // Track adoption: is DRIFT on their home screen, and are notifications on?
+  if (typeof installed === "boolean") patch.app_installed = installed;
+  if (typeof notifs === "boolean") patch.notifs_on = notifs;
+  return supabase.from("profiles").update(patch).eq("id", userId)
     .then(() => ({ data: true }), () => ({ data: null }));
 }
 

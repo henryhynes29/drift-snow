@@ -1850,7 +1850,11 @@ function RiderApp() {
   useEffect(() => {
     if (!isLive(state) || !state.userId) return;
     let alive = true;
-    const ping = () => { if (alive && document.visibilityState === "visible") customerHeartbeat(state.userId); };
+    const ping = () => {
+      if (!alive || document.visibilityState !== "visible") return;
+      const notifs = typeof Notification !== "undefined" && Notification.permission === "granted";
+      customerHeartbeat(state.userId, { installed: isStandalone(), notifs });
+    };
     ping();
     const iv = setInterval(ping, 120000);
     document.addEventListener("visibilitychange", ping);

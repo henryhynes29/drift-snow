@@ -61,7 +61,7 @@ const ACTIONS = {
   // ---------- headline numbers ----------
   async summary() {
     const [profiles, jobs, openIssues] = await Promise.all([
-      all("profiles", "id, role, is_driver, is_online, suspended, payouts_ready, payout_method, payout_handle, created_at"),
+      all("profiles", "id, role, is_driver, is_online, suspended, payouts_ready, payout_method, payout_handle, app_installed, notifs_on, created_at"),
       all("jobs", "id, status, payment_status, payout_status, price, driver_pay, platform_fee, tip, refunded_amount, driver_clawback, created_at, completed_at"),
       all("job_issues", "id", (q) => q.eq("status", "open")).catch(() => []),
     ]);
@@ -102,6 +102,8 @@ const ACTIONS = {
         driversPayoutsReady: drivers.filter((d) => d.payouts_ready || (d.payout_method && d.payout_method !== "bank" && d.payout_handle)).length,
         driversSuspended: drivers.filter((d) => d.suspended).length,
         customers: customers.length,
+        customersInstalled: customers.filter((c) => c.app_installed).length,
+        customersNotifsOn: customers.filter((c) => c.notifs_on).length,
         newLast7: profiles.filter((p) => since(p, 7)).length,
       },
       jobs: {
