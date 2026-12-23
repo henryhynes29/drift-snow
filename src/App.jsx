@@ -514,7 +514,13 @@ function persistNewJob(dispatch, order, userId) {
       if (!row?.id) {
         logError(res?.error?.message || "Booking wasn't saved", "sending a booking");
         dispatch({ type: "CLEAR_ORDER" });
-        dispatch({ type: "TOAST", msg: res?.error?.message ? `Couldn't send your request — ${res.error.message}` : "Couldn't send your request. Check your connection and try again." });
+        // The booking did NOT save, so the customer must not be left thinking it did.
+        // (A vanishing toast let scheduled bookings fail silently after the "scheduled"
+        // notification already went out.) Toast for the moment + a persistent
+        // notification in the bell so they can't miss that it didn't go through.
+        dispatch({ type: "TOAST", msg: "Your plow wasn't booked — please try again. You weren't charged." });
+        notify(dispatch, { kind: "job", title: "Your plow wasn't booked",
+          body: "Something went wrong and your request didn't go through — you haven't been charged. Please try booking again.", role: "rider" });
         return;
       }
       if (cancelledBeforeSaved.has(order.id)) {
@@ -526,11 +532,17 @@ function persistNewJob(dispatch, order, userId) {
       dispatch({ type: "ORDER_STATE", patch: { jobId: row.id, live: true, paymentStatus: row.payment_status,
         expiresAt: row.expires_at ? new Date(row.expires_at).getTime() : null,
         quote: { ...order.quote, riderTotal: Number(row.price), driverPay: Number(row.driver_pay) } } });
+      // Now that the row is confirmed saved, tell the customer it's really booked.
+      const sched = row.status === "scheduled";
+      notify(dispatch, { kind: "job", title: sched ? "Plow scheduled" : "Offer sent",
+        body: sched ? "Drivers can claim it now. You'll be asked to hold your card next." : "Finding a nearby driver for your property.", role: "rider" });
     })
     .catch((e) => {
       logError(e, "sending a booking");
       dispatch({ type: "CLEAR_ORDER" });
-      dispatch({ type: "TOAST", msg: "Couldn't send your request. Check your connection and try again." });
+      dispatch({ type: "TOAST", msg: "Your plow wasn't booked — please try again. You weren't charged." });
+      notify(dispatch, { kind: "job", title: "Your plow wasn't booked",
+        body: "Something went wrong and your request didn't go through — you haven't been charged. Please try booking again.", role: "rider" });
     });
 }
 
@@ -2216,9 +2228,14 @@ function RiderHome({ go }) {
     // optimization and ROAS are measured against actual dollars.
     fbTrack("Purchase", { value: Number(q.riderTotal) || 0, currency: "USD", content_type: order.jobType });
     dispatch({ type: "REQUEST", order });
-    // With payments on, the card sheet explains the next step instead.
-    if (!(isLive(state) && STRIPE_ENABLED)) dispatch({ type: "TOAST", msg: schedAt ? `Scheduled for ${schedAt.label}` : `Offer sent — finding a nearby ${q.tool.toLowerCase()}` });
-    notify(dispatch, { kind: "job", title: schedAt ? "Plow scheduled" : "Offer sent", body: schedAt ? `${schedAt.label} · drivers can claim it now.` : `Finding a nearby ${q.tool.toLowerCase()} for ${prop?.label || "your property"}.`, role: "rider" });
+    // On a real account, DON'T claim success yet — the booking isn't real until the
+    // database confirms the insert. persistNewJob fires the success notification on
+    // save, and a loud failure if the insert is rejected (so a customer never walks
+    // away thinking they're booked when nothing saved). Demo mode confirms instantly.
+    if (!isLive(state)) {
+      dispatch({ type: "TOAST", msg: schedAt ? `Scheduled for ${schedAt.label}` : `Offer sent — finding a nearby ${q.tool.toLowerCase()}` });
+      notify(dispatch, { kind: "job", title: schedAt ? "Plow scheduled" : "Offer sent", body: schedAt ? `${schedAt.label} · drivers can claim it now.` : `Finding a nearby ${q.tool.toLowerCase()} for ${prop?.label || "your property"}.`, role: "rider" });
+    }
     autoMatch(dispatch, state, order);
     setSchedAt(null);
   };
