@@ -6215,8 +6215,11 @@ function JobRow({ job, here, onClick, right, sub, num }) {
   const dr = driveEstimate(here, jobLL(job));
   const jt = JOB_TYPES[job.jobType || "driveway"];
   const sqft = job.property?.sqft || job.quote?.sqft;
-  // Hide the exact address until the driver has accepted this job (anti-cut-out).
-  const preAccept = !["accepted", "enroute", "plowing", "arrived_done"].includes(job.state);
+  // Hide the exact address until the driver has committed to this job (anti-cut-out).
+  // A scheduled job the driver has ALREADY claimed (it's on their route) counts as
+  // committed — they need the address and directions to actually do it.
+  const mineClaimed = job.state === "scheduled" && job.driverId && job.driverId === state.userId;
+  const preAccept = !mineClaimed && !["accepted", "enroute", "plowing", "arrived_done"].includes(job.state);
   const ll = jobLL(job);
   const area = preAccept ? ((ll && cityById(cityForPoint(ll.lat, ll.lng))?.name) || "Nearby area") : (job.property?.addr || job.address || "Nearby");
   const bits = [sub, dr ? miText(dr.mi) : null, jt.basis === "area" && sqft ? `${sqft.toLocaleString()} sq ft` : jt.label,
@@ -6768,8 +6771,10 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
 
   // Before the driver accepts, hide the exact street address. They still see the
   // area, the driveway image and the distance — enough to decide — but a job can't
-  // be harvested and dropped. Unlocks once it's theirs (accepted/enroute/plowing).
-  const preAccept = !["accepted", "enroute", "plowing", "arrived_done"].includes(order.state);
+  // be harvested and dropped. Unlocks once it's theirs (accepted/enroute/plowing),
+  // OR it's a scheduled job this driver already claimed (on their route — committed).
+  const mineClaimedSched = order.state === "scheduled" && order.driverId && order.driverId === state.userId;
+  const preAccept = !mineClaimedSched && !["accepted", "enroute", "plowing", "arrived_done"].includes(order.state);
   const areaCity = jobAt ? cityForPoint(jobAt.lat, jobAt.lng) : null;
   const approxArea = (areaCity && cityById(areaCity)?.name) || "Nearby";
 
