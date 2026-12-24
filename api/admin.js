@@ -444,10 +444,23 @@ const ACTIONS = {
   },
 
   // ---------- broadcast a push to all drivers or all customers ----------
-  async broadcast({ audience, title, body, url }, user) {
+  async broadcast({ audience, title, body, url, driverId }, user) {
     const t = String(title || "").trim().slice(0, 80);
     const b = String(body || "").trim().slice(0, 180);
     if (!t || !b) throw new HttpError(400, "Add a title and a message");
+    // Just one driver, picked by name.
+    if (audience === "one_driver") {
+      if (!driverId) throw new HttpError(400, "Pick a driver");
+      const [d] = await all("profiles", "id, name, email, suspended", (q) => q.eq("id", driverId).eq("is_driver", true));
+      if (!d) throw new HttpError(404, "Driver not found");
+      const name = d.name || d.email || "This driver";
+      if (d.suspended) throw new HttpError(400, `${name} is suspended`);
+      const devices = await all("push_subscriptions", "endpoint", (q) => q.eq("user_id", d.id));
+      if (!devices.length) return { sent: 0, recipients: 1, reachable: 0, name, note: `${name} has alerts off, so nothing was sent. Text or call instead.` };
+      // Held up to 3 hours if their phone is off or has no signal.
+      const sent = await pushTo([d.id], { title: t, body: b, url: url || "/?driver=1", tag: `direct-${Date.now()}` }, { ttl: 3 * 3600 });
+      return { sent, recipients: 1, reachable: 1, name, note: sent ? null : `Couldn't reach ${name}'s phone. Text or call instead.` };
+    }
     if (!["drivers", "customers", "online_drivers"].includes(audience)) throw new HttpError(400, "Pick who to send to");
     // Who gets it
     let q = admin.from("profiles").select("id").eq("is_driver", audience !== "customers").eq("suspended", false);

@@ -534,11 +534,29 @@ function BroadcastCard() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const [confirm, setConfirm] = useState(false);
+  const [drivers, setDrivers] = useState(null);
+  const [driverId, setDriverId] = useState("");
+  const [driversError, setDriversError] = useState("");
+  const one = audience === "one_driver";
+  const picked = (drivers || []).find((d) => d.id === driverId);
+  const ready = !!(title.trim() && body.trim() && (!one || (picked && picked.notificationsOn)));
+  useEffect(() => {
+    if (!one || drivers) return;
+    setDriversError("");
+    api("drivers").then((d) => setDrivers(d.drivers.filter((x) => !x.suspended)
+      .sort((a, b) => (a.name || a.email || "").localeCompare(b.name || b.email || ""))))
+      .catch((e) => setDriversError(e.message));
+  }, [one, drivers]);
   const presets = BROADCAST_PRESETS[audience] || [];
-  const AUD = [["online_drivers", "Drivers online now"], ["drivers", "All drivers"], ["customers", "All customers"]];
+  const AUD = [["online_drivers", "Drivers online now"], ["drivers", "All drivers"], ["one_driver", "One driver"], ["customers", "All customers"]];
   const send = async () => {
     setBusy(true); setResult(null);
-    try { const r = await api("broadcast", { audience, title: title.trim(), body: body.trim() });
+    try { const r = await api("broadcast", { audience, title: title.trim(), body: body.trim(), ...(one ? { driverId } : {}) });
+      if (one) {
+        setResult({ ok: r.sent > 0, msg: r.sent ? `Sent to ${r.name}` : r.note });
+        setConfirm(false); if (r.sent) { setTitle(""); setBody(""); }
+        setBusy(false); return;
+      }
       setResult({ ok: true, msg: r.sent ? `Sent to ${r.sent} ${r.sent === 1 ? "device" : "devices"} (${r.reachable}/${r.recipients} have alerts on)` : (r.note || "No one had notifications on") });
       setConfirm(false); setTitle(""); setBody("");
     } catch (e) { setResult({ ok: false, msg: e.message }); }
@@ -556,6 +574,18 @@ function BroadcastCard() {
             background: audience === k ? C.amber + "1E" : "transparent", color: audience === k ? C.amber : C.mist, border: `1px solid ${audience === k ? C.amber + "66" : C.line}` }}>{l}</button>
         ))}
       </div>
+      {one && (
+        <div style={{ marginBottom: 12 }}>
+          <select aria-label="Driver" value={driverId} disabled={!drivers} onChange={(e) => { setDriverId(e.target.value); setConfirm(false); setResult(null); }}
+            style={{ width: "100%", boxSizing: "border-box", padding: "11px 13px", borderRadius: 10, border: `1px solid ${C.line}`, background: C.night2, color: C.ice, font: `600 16px ${FB}` }}>
+            <option value="">{drivers ? "Pick a driver" : driversError ? "Couldn't load drivers" : "Loading drivers…"}</option>
+            {(drivers || []).map((d) => <option key={d.id} value={d.id}>{(d.name || d.email || "Driver") + (d.notificationsOn ? "" : " (alerts off)")}</option>)}
+          </select>
+          {driversError && <div style={{ font: `500 13px ${FB}`, color: C.danger, marginTop: 8 }}>{driversError}</div>}
+          {picked && !picked.notificationsOn && <div style={{ font: `500 13px ${FB}`, color: C.danger, marginTop: 8 }}>
+            Alerts are off for this driver, so they won't get this. {picked.phone ? `Text or call ${picked.phone}.` : "No phone number on file."}</div>}
+        </div>
+      )}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
         {presets.map(([t, b2], i) => (
           <button key={i} onClick={() => { setTitle(t); setBody(b2); setConfirm(false); }} style={{ font: `500 12px ${FB}`, cursor: "pointer", padding: "6px 10px", borderRadius: 8,
@@ -568,13 +598,13 @@ function BroadcastCard() {
         style={{ width: "100%", boxSizing: "border-box", padding: "11px 13px", borderRadius: 10, border: `1px solid ${C.line}`, background: C.night2, color: C.ice, font: `400 14px ${FB}`, resize: "vertical" }} />
       <div style={{ font: `400 11.5px ${FB}`, color: C.mistDim, textAlign: "right", margin: "4px 0 10px" }}>{body.length}/180 · only people with notifications on will get it</div>
       {!confirm ? (
-        <button disabled={!title.trim() || !body.trim()} onClick={() => setConfirm(true)}
-          style={{ width: "100%", minHeight: 46, borderRadius: 12, border: "none", cursor: title.trim() && body.trim() ? "pointer" : "default",
-            background: title.trim() && body.trim() ? C.amber : C.line, color: title.trim() && body.trim() ? C.onAmber : C.mistDim, font: `700 15px ${FB}` }}>
+        <button disabled={!ready} onClick={() => setConfirm(true)}
+          style={{ width: "100%", minHeight: 46, borderRadius: 12, border: "none", cursor: ready ? "pointer" : "default",
+            background: ready ? C.amber : C.line, color: ready ? C.onAmber : C.mistDim, font: `700 15px ${FB}` }}>
           Review &amp; send</button>
       ) : (
         <div style={{ display: "grid", gap: 8 }}>
-          <div style={{ font: `500 13px ${FB}`, color: C.mist }}>Send to <b style={{ color: C.ice }}>{AUD.find(([k]) => k === audience)[1].toLowerCase()}</b>?</div>
+          <div style={{ font: `500 13px ${FB}`, color: C.mist }}>Send to <b style={{ color: C.ice }}>{one ? (picked?.name || picked?.email) : AUD.find(([k]) => k === audience)[1].toLowerCase()}</b>?</div>
           <div style={{ display: "flex", gap: 8 }}>
             <button onClick={() => setConfirm(false)} style={{ flex: 1, minHeight: 44, borderRadius: 12, border: `1px solid ${C.line}`, background: "transparent", color: C.ice, font: `600 14px ${FB}`, cursor: "pointer" }}>Cancel</button>
             <button disabled={busy} onClick={send} style={{ flex: 2, minHeight: 44, borderRadius: 12, border: "none", background: C.amber, color: C.onAmber, font: `700 15px ${FB}`, cursor: "pointer" }}>{busy ? "Sending…" : "Send now"}</button>
