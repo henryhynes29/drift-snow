@@ -76,14 +76,14 @@ export function installErrorHandlers() {
 }
 
 // A user telling us something's wrong (not a crash). Lands in the same admin
-// Errors tab, tagged "user_report" so it stands out. Returns true on success.
+// Errors tab, starting with "User report:" so it stands out. Returns true on success.
 export async function reportBug(message, context = "") {
   if (!supabaseEnabled || typeof window === "undefined") return false;
   const text = String(message || "").trim();
   if (!text) return false;
   try {
     const { error } = await supabase.from("app_errors").insert({
-      kind: "user_report", message: text.slice(0, 500), user_id: who.userId, role: who.role,
+      kind: "app", message: `User report: ${text}`.slice(0, 500), user_id: who.userId, role: who.role,
       detail: [context && `context: ${context}`].filter(Boolean).join("\n").slice(0, 4000),
       url: safeUrl().slice(0, 500), ua: navigator.userAgent.slice(0, 300),
     });

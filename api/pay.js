@@ -23,7 +23,7 @@ import { snowCheck, autoPlowCheck } from "./_weather.js";
 
 const OPEN = ["requested", "scheduled"];
 const NO_STRIPE_OK = ["announce", "tick", "sched-claim", "sched-backout", "sched-checkin", "sched-start", "market", "preview-jobs", "report-issue", "release-job",
-  "arrive", "confirm-done", "dispute", "stay-online", "release-payout", "resolve-dispute", "raise", "report-job", "delete-account", "reviews"];
+  "arrive", "confirm-done", "dispute", "stay-online", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews"];
 const H = 3600e3, MIN = 60e3;
 const FREE_BACKOUT_HOURS = 3;     // drivers can drop a scheduled job for free until 3 hrs before
 const CHECKIN_DEADLINE_MIN = 45;  // ...and must check in by 45 min before the window
@@ -299,7 +299,8 @@ const ACTIONS = {
     const real = paths.filter((p) => names.has(p));
     // Safety reports can be filed without a photo; everything else needs one.
     if (!isSafety && !real.length) throw new HttpError(400, "Add a photo of the problem");
-    const { data: open } = await admin.from("job_issues").select("id").eq("job_id", job.id).eq("reporter_id", user.id).eq("status", "open");
+    const { data: open } = await admin.from("job_issues").select("id").eq("job_id", job.id).eq("reporter_id", user.id).eq("status", "open")
+      .gte("created_at", new Date(doneAt).toISOString());   // a message sent before the job was done doesn't count
     if ((open || []).length) throw new HttpError(409, "You already reported this job. DRIFT is looking at it.");
     const text = String(note || "").trim().slice(0, 500);
     const { data: issue, error } = await admin.from("job_issues")
@@ -320,6 +321,33 @@ const ACTIONS = {
         body: `${job.address || "A job"}${text ? ": " + text.slice(0, 120) : ""}`, tag: `issue-${issue.id}`, url: "/?admin=1" });
     } catch { /* alerts are best effort */ }
     return { issue };
+  },
+
+  // Anyone signed in: tell DRIFT about any problem, in words. With a booking it lands in the
+  // owner's "Needs a look" (names + phones); without one, in the Errors tab as a user report.
+  async "message-drift"(user, { text, jobId, context, url, ua }) {
+    const msg = String(text || "").trim().slice(0, 480);
+    if (msg.length < 3) throw new HttpError(400, "Tell us what happened");
+    const since = new Date(Date.now() - H).toISOString();
+    if (jobId) {
+      const job = await getJob(jobId);
+      if (![job.customer_id, job.driver_id].includes(user.id)) throw new HttpError(403, "Not your job");
+      const { count } = await admin.from("job_issues").select("id", { count: "exact", head: true }).eq("reporter_id", user.id).gte("created_at", since);
+      if ((count || 0) >= 10) throw new HttpError(429, "We got your messages and we're on it. Email driftplowing@gmail.com if it's urgent.");
+      const { error } = await admin.from("job_issues").insert({ job_id: job.id, reporter_id: user.id, kind: "other", note: msg, status: "open" });
+      if (error) throw new HttpError(500, error.message);
+    } else {
+      const { count } = await admin.from("app_errors").select("id", { count: "exact", head: true }).eq("user_id", user.id).like("message", "User report:%").gte("created_at", since);
+      if ((count || 0) >= 10) throw new HttpError(429, "We got your messages and we're on it. Email driftplowing@gmail.com if it's urgent.");
+      const me = await getProfile(user.id).catch(() => null);
+      const { error } = await admin.from("app_errors").insert({ kind: "app", message: `User report: ${msg}`, user_id: user.id,
+        detail: [me && `from: ${[me.name, me.email, me.phone].filter(Boolean).join(" · ")}`, context && `context: ${String(context).slice(0, 200)}`].filter(Boolean).join("\n"),
+        url: String(url || "").slice(0, 500), ua: String(ua || "").slice(0, 300) });
+      if (error) throw new HttpError(500, error.message);
+    }
+    try { await pushTo(await ownerIds(), { title: jobId ? "Message about a booking" : "Message from a user", body: msg.slice(0, 140), tag: `msg-${user.id}`, url: "/?admin=1" }); }
+    catch { /* alerts are best effort */ }
+    return { ok: true };
   },
 
   // Delete my account: wipe personal details and the login. Job and payment records stay
@@ -627,8 +655,13 @@ const ACTIONS = {
     await pushTo([job.customer_id], { title: "Finding you a new driver",
       body: `Your ${fmtWindow(job.scheduled_for, job.window_end)} driver had to cancel. Your plow is back open to every driver.`,
       tag: `job-${job.id}`, url: `/?job=${job.id}` });
-    if (Date.now() >= start - 2 * H) await announceOpenScheduled(got, "the driver had to cancel");
-    else await announceScheduled(got);
+    // Dropped late: every driver hears about it, online or not, and so do you.
+    if (Date.now() >= start - 2 * H) {
+      await announceOpenScheduled(got, "the driver had to cancel", { online: false, not: user.id });
+      try {
+        await pushTo(await ownerIds(), { title: "Driver dropped a job last minute", body: `${job.address || "A job"} · ${fmtWindow(job.scheduled_for, job.window_end)} needs a new driver.`, tag: `drop-${job.id}`, url: "/?admin=1" });
+      } catch { /* best effort */ }
+    } else await announceScheduled(got);
     return { job: got, late };
   },
 

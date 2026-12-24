@@ -108,6 +108,10 @@ export async function reportJobProblem(jobId, kind, note, photos, opts = {}) {
   return pay("report-job", { jobId, kind, note, photos, redo: !!opts.redo, urgent: !!opts.urgent });
 }
 
+// Tell DRIFT about any problem in words (optionally about one booking).
+export const messageDrift = (text, { jobId = null, context = "" } = {}) => pay("message-drift", { text, jobId, context,
+  url: window.location.origin + window.location.pathname, ua: navigator.userAgent });
+
 // Delete my account (personal details + login; job and payment records are kept without the name).
 export async function deleteMyAccount() {
   return pay("delete-account", {});

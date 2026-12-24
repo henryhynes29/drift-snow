@@ -11,6 +11,7 @@ const LegalReader = lazy(() => import('./LegalDocs.jsx').then((m) => ({ default:
 
 function hasSession() {
   try {
+    if (localStorage.getItem('drift.auth')) return true   // where the app keeps the sign-in
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i)
       if (k && k.startsWith('sb-') && k.endsWith('-auth-token')) return true

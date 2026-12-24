@@ -404,11 +404,11 @@ export async function announceScheduled(job) {
 
 // Tell online drivers a scheduled job is open right now (nobody claimed it, or the
 // driver missed check-in). Uses announced_all_at so each opening alerts once.
-export async function announceOpenScheduled(job, why = "") {
+export async function announceOpenScheduled(job, why = "", { online = true, not = null } = {}) {
   try {
     if (!admin || !job) return 0;
-    const drivers = await driversFor(job);
-    const ids = drivers.map((d) => d.id).filter((id) => id !== job.driver_id);
+    const drivers = await driversFor(job, { online });
+    const ids = drivers.map((d) => d.id).filter((id) => id !== job.driver_id && id !== not);
     return await pushTo(ids, {
       title: `Open now · $${Math.round(Number(job.driver_pay || 0))} · ${fmtWindow(job.scheduled_for, job.window_end)}`,
       body: `${JOB_KIND[job.job_type] || "Snow job"}${job.address ? " · " + job.address : ""}${why ? " — " + why : ""}`,

@@ -12,10 +12,10 @@ function LiveMap(props) {
 }
 import { useAuth } from "./lib/auth.jsx";
 import { supabaseEnabled } from "./lib/supabase.js";
-import { recordLegalAcceptance, loadProperties, replaceProperties, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
-  updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
+import { recordLegalAcceptance, loadProperties, saveProperties, propertiesFromJobs, withPropertyIds, newPropertyId, myActivePlows, myUnfinishedBookings, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
+  updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
-  schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, deleteMyAccount } from "./lib/payments.js";
+  schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, messageDrift, deleteMyAccount } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
 import { uploadJobPhoto, uploadDriverDoc, myDriverDocs, signedUrl, uploadIssuePhoto, uploadRigPhoto } from "./lib/photos.js";
 import { unlockRinger, startRing, stopRing, keepAwake, isStandalone, isIOS, canPromptInstall, promptInstall,
@@ -607,21 +607,25 @@ function reducer(s, a) {
     case "HYDRATE_USER": {
       // Real account: drop the demo's made-up earnings, trips and driver.
       const real = { earnings: { today: 0, week: 0, jobsToday: 0, payouts: [] }, history: s.userId === a.userId ? s.history : [] };
+      const props = a.properties || [];
+      // Coming back to the tab reloads the account: stay on the property they had picked.
+      const picked = s.userId === a.userId && s.activeProperty ? props.find((p) => p.id === s.activeProperty.id) : null;
+      const mine = { properties: props, activeProperty: picked || props[0] || null, onboarded: props.length > 0 };
       if (a.role === "driver") {
         const d = a.driver || {};
-        return { ...s, ...real, userId: a.userId, role: "driver", profile: a.profile || s.profile,
+        return { ...s, ...real, ...mine, userId: a.userId, role: "driver", profile: a.profile || s.profile,
           driverOnboarded: !!a.isDriver,
           driver: { ...s.driver, id: a.userId, name: d.name || a.profile?.name || "",
             truck: d.truck || "", tools: d.tools || [], rating: d.rating ?? null, reviews: d.reviews || 0, jobs: d.jobs ?? 0, lng: null, lat: null,
             lateCancels: d.lateCancels || 0, home: d.home || null, homeRadius: d.homeRadius ?? null,
             serviceCities: Array.isArray(d.serviceCities) ? d.serviceCities : [], areaAlerts: d.areaAlerts !== false, rigPhoto: d.rigPhoto || null } };
       }
-      const props = a.properties || [];
-      return { ...s, ...real, userId: a.userId, role: "rider", profile: a.profile || s.profile,
-        driver: { ...s.driver, id: a.userId, name: a.profile?.name || "", rating: null, jobs: 0, truck: "", tools: [], lng: null, lat: null },
-        properties: props, activeProperty: props[0] || null, onboarded: props.length > 0 };
+      return { ...s, ...real, ...mine, userId: a.userId, role: "rider", profile: a.profile || s.profile,
+        driver: { ...s.driver, id: a.userId, name: a.profile?.name || "", rating: null, jobs: 0, truck: "", tools: [], lng: null, lat: null } };
     }
-    case "SET_ORDER": return { ...s, order: a.order };
+    case "SET_ORDER": return { ...s, order: a.order, addingTo: null };
+    // Book something else while a plow is still going (it stays saved; see it under active plows).
+    case "BOOK_ANOTHER": return { ...s, order: null, addingTo: a.from };
     case "ACCOUNT_STATS": return { ...s, history: a.history, earnings: { ...s.earnings, ...a.earnings } };
     case "SIGNED_OUT": return { ...initial, legal: loadLegal() };
     case "ACCEPT_LEGAL": {
@@ -663,7 +667,7 @@ function reducer(s, a) {
     case "AUTOPLOW": return { ...s, autoPlow: a.v, autoPlowThreshold: a.threshold ?? s.autoPlowThreshold };
     case "AUTOPLOW_THRESHOLD": return { ...s, autoPlowThreshold: a.inches };
     case "REQUEST": // rider requests -> job enters "requested" (driver sees it if online)
-      return { ...s, order: a.order };
+      return { ...s, order: a.order, addingTo: null };
     case "SCHEDULE": // add a future-dated job to the schedule list (not live yet)
       return { ...s, scheduled: [a.job, ...s.scheduled].sort((x, y) => x.when - y.when) };
     case "CANCEL_SCHEDULED":
@@ -672,7 +676,7 @@ function reducer(s, a) {
       return { ...s, order: a.order, scheduled: s.scheduled.filter(j => j.id !== a.id) };
     // Ignore late updates for a job that no longer exists (e.g. a match timer firing
     // after the customer cancelled) — otherwise a half-built "ghost" order appears.
-    case "ORDER_STATE": return s.order ? { ...s, order: { ...s.order, ...a.patch } } : s;
+    case "ORDER_STATE": return s.order && (!a.jobId || a.jobId === s.order.jobId) ? { ...s, order: { ...s.order, ...a.patch } } : s;
     case "ADD_PHOTO": { // driver captures a before/after photo on the live order
       const photos = { ...(s.order?.photos || { before: [], after: [] }) };
       photos[a.phase] = [...(photos[a.phase] || []), a.photo];
@@ -694,7 +698,7 @@ function reducer(s, a) {
           driver: a.driverName || s.driver.name, rating: 0, photos: s.order?.photos || null }, ...s.history],
       };
     }
-    case "CLEAR_ORDER": return { ...s, order: null };
+    case "CLEAR_ORDER": return a.jobId && a.jobId !== s.order?.jobId ? s : { ...s, order: null };
     case "TIP": return { ...s, earnings: { ...s.earnings,
       today: s.earnings.today + a.amt, week: s.earnings.week + a.amt, payouts: bumpToday(s.earnings.payouts, a.amt) } };
     case "NOTIFY": return { ...s, notifications: [a.notif, ...s.notifications].slice(0, 50) };
@@ -1746,7 +1750,7 @@ function Onboarding() {
   const finish = () => {
     const fp = state.userId ? state.profile : profile; // signed-in users reuse their account details
     const property = {
-      id: "p" + Date.now(), label: "Home",
+      id: newPropertyId(), label: "Home",
       addr: prop?.address || "Your property",
       lat: prop?.center?.lat, lng: prop?.center?.lng,
       grade: "flat", hazards: [], shared: false,
@@ -1915,7 +1919,7 @@ function RiderApp() {
             {tab === "home" && (order && order.state !== "done" ? <RiderTracking /> : <RiderHome go={openTab} />)}
             {tab === "props" && <RiderProperties onBackToBook={() => openTab("home")} />}
             {tab === "trips" && <RiderHistory />}
-            {tab === "account" && <RiderAccount onReferral={() => setSub("referral")} />}
+            {tab === "account" && <RiderAccount onTab={openTab} onReferral={() => setSub("referral")} />}
           </>}
       </div>
       <TabBar tabs={riderTabs} active={tab} onChange={openTab} />
@@ -2087,9 +2091,12 @@ function RiderHome({ go }) {
   const { state, dispatch } = useStore();
   const LIVE = isLive(state);
   const prop = state.activeProperty;
-  const [jobType, setJobType] = useState("driveway");
+  // Adding a second service to a plow that's already booked: start on the other one, same time.
+  const [adding] = useState(state.addingTo);
+  const [jobType, setJobType] = useState(adding?.jobType === "driveway" ? "sidewalk" : "driveway");
   const [showSched, setShowSched] = useState(false);
-  const [schedAt, setSchedAt] = useState(null); // { when, label } — null = as soon as possible
+  const [schedAt, setSchedAt] = useState(() => (adding?.scheduledFor > Date.now() + 3600e3
+    ? { when: adding.scheduledFor, label: fmtWindowLocal(adding.scheduledFor) } : null)); // { when, label } — null = as soon as possible
   const [confirmBook, setConfirmBook] = useState(false); // final "here's what happens" step
   const [adjust, setAdjust] = useState(false);     // price / schedule drawer
   const [depthOpen, setDepthOpen] = useState(false);
@@ -2323,6 +2330,7 @@ function RiderHome({ go }) {
     <Fade k="home"><section style={{ paddingTop: 10, paddingBottom: 28 }}>
       <h1 style={{ ...H(30), color: C.ice, margin: "6px 0 18px" }}>
         {greet}{first ? `, ${first}` : ""}</h1>
+      {LIVE && <ActivePlowsStrip />}
 
       {/* arrived from an auto-plow "it snowed" nudge — explain why they're here */}
       {autoCtx && (
@@ -2692,14 +2700,17 @@ function RiderHome({ go }) {
             {/* price line, compact */}
             <div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 6, marginBottom: 8 }}>
               <span style={{ font: `800 20px/1 ${FD}`, color: C.ice }}>${q.riderTotal}</span>
-              <span style={{ font: `400 12px ${FB}`, color: C.mistDim }}>total · charged after it's plowed{q.depthMult > 1 ? ` · ${q.depthLabel}` : ""}</span>
+              <span style={{ font: `400 12px ${FB}`, color: C.mistDim }}>{adding ? `${jt.label} · charged after it's done` : "total · charged after it's plowed"}{q.depthMult > 1 ? ` · ${q.depthLabel}` : ""}</span>
             </div>
             {/* two clean sticky actions: plow now vs schedule ahead */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              {adding && schedAt ? (   // adding to a scheduled plow: keep the same time unless they change it
+                <Btn full kind="good" onClick={() => guard(startRequest)()} style={{ minHeight: 52 }}>Add for {schedAt.label}</Btn>
+              ) : (
               <Btn full kind="good" onClick={() => { setSchedAt(null); guard(startRequest)(); }} style={{ minHeight: 52 }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon e="snow" s={16} /> Plow now</span></Btn>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon e="snow" s={16} /> {adding ? "Send now" : "Plow now"}</span></Btn>)}
               <Btn full kind="primary" onClick={() => setShowSched(true)} style={{ minHeight: 52 }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon e="calendar" s={16} /> Schedule ahead</span></Btn>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon e="calendar" s={16} /> {adding && schedAt ? "Change time" : "Schedule ahead"}</span></Btn>
             </div>
           </div>
         </div>
@@ -3156,7 +3167,7 @@ function RiderTracking() {
   const applyRow = async (row) => {
     if (!row) return;
     if (row.status === "cancelled" || row.status === "expired") {
-      dispatch({ type: "CLEAR_ORDER" });
+      dispatch({ type: "CLEAR_ORDER", jobId: o.jobId });
       dispatch({ type: "TOAST", msg: row.status === "expired" ? (row.scheduled_for ? "No driver made your scheduled window — you weren't charged." : "No plow took this offer — you weren't charged. Try a higher offer.")
         : row.payment_status === "captured" ? `Cancelled — $${Number(row.price)} charged for your driver's trip` : "This job was cancelled. You weren't charged." });
       return;
@@ -3185,7 +3196,7 @@ function RiderTracking() {
       notify(dispatch, { kind: "job", title: "Your property is plowed",
         body: `${o.property?.label || "Your driveway"} is clear.`, role: "rider" }, state.profile?.phone);
     }
-    dispatch({ type: "ORDER_STATE", patch });
+    dispatch({ type: "ORDER_STATE", jobId: o.jobId, patch });
   };
   useEffect(() => {
     if (!LIVE || !o.jobId) return;
@@ -3514,6 +3525,7 @@ function RiderTracking() {
       {!finding && <JobChat jobId={o.jobId} senderId={state.userId} peerName={first}
         seed={[{ me: false, t: "On my way — about 8 min." }]} />}
 
+      {LIVE && o.jobId && !needsCard && <AddServiceButton o={o} />}
       {!shownArrived && (
         <button onClick={() => cancelOffer()}
           style={{ display: "block", margin: "18px auto 0", background: "none", border: "none", cursor: "pointer",
@@ -3683,6 +3695,49 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
   );
 }
 
+// On a booked plow: book the sidewalk (or the driveway) too. It's its own booking.
+function AddServiceButton({ o }) {
+  const { dispatch } = useStore();
+  const other = o.jobType === "driveway" ? "sidewalk" : o.jobType === "sidewalk" ? "driveway" : null;
+  return (
+    <div style={{ marginTop: 18 }}>
+      <Btn full kind="dark" onClick={() => { dispatch({ type: "BOOK_ANOTHER", from: { jobType: o.jobType, scheduledFor: o.scheduledFor || null } }); window.scrollTo(0, 0); }}>
+        {other ? `+ Add ${other} clearing` : "+ Book another service"}</Btn>
+      <p style={{ font: `400 12.5px/1.45 ${FB}`, color: C.mistDim, textAlign: "center", margin: "8px 6px 0" }}>
+        A separate booking with its own price. A different driver may do it.</p>
+    </div>
+  );
+}
+
+// Booking screen: plows already going, one tap to get back to each.
+function ActivePlowsStrip() {
+  const { state, dispatch } = useStore();
+  const [rows, setRows] = useState([]);
+  useEffect(() => {
+    let on = true;
+    const load = () => myActivePlows(state.userId).then((r) => { if (on && !r.error) setRows(r.data); }).catch(() => {});
+    load(); const iv = setInterval(load, 20000);
+    return () => { on = false; clearInterval(iv); };
+  }, [state.userId]);
+  if (!rows.length) return null;
+  return (
+    <div style={{ display: "grid", gap: 8, marginBottom: 14 }}>
+      {rows.map((j) => (
+        <button key={j.jobId} onClick={() => dispatch({ type: "SET_ORDER", order: j })} style={{ display: "flex", alignItems: "center", gap: 10, textAlign: "left",
+          padding: "12px 14px", borderRadius: 14, cursor: "pointer", background: C.slate, border: `1px solid ${C.push}66` }}>
+          <span style={{ color: C.push, display: "flex" }}><Icon e={JOB_TYPES[j.jobType]?.icon || "plowtruck"} s={18} /></span>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: "block", font: `600 14px ${FB}`, color: C.ice }}>{JOB_TYPES[j.jobType]?.label || "Plow"} {j.paymentStatus === "pending" ? "needs your card" : "booked"}</span>
+            <span style={{ display: "block", font: `400 12.5px ${FB}`, color: C.mist, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {j.scheduledFor ? `${fmtWindowLocal(j.scheduledFor)} · ` : ""}{j.property?.addr || "Your property"}</span>
+          </span>
+          <span style={{ font: `600 13px ${FB}`, color: C.push }}>View</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function RiderScheduled({ o, d, cancelOffer, needsCard, onAuthorized }) {
   const first = d?.name ? d.name.split(" ")[0] : null;
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -3718,6 +3773,7 @@ function RiderScheduled({ o, d, cancelOffer, needsCard, onAuthorized }) {
       {needsCard && (STRIPE_ENABLED
         ? <PaymentSheet amount={o.quote?.riderTotal} jobId={o.jobId} scheduled onClose={() => cancelOffer(true)} onAuthorized={onAuthorized} />
         : <Sheet onClose={() => cancelOffer(true)}><p style={{ ...sub }}>Card payments aren't switched on yet.</p><Btn full onClick={() => cancelOffer(true)}>Cancel</Btn></Sheet>)}
+      {o.jobId && !needsCard && <AddServiceButton o={o} />}
       {/* Clear, easy cancel with the 3-hour free window stated up front. */}
       <div style={{ marginTop: 20, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 16, padding: "14px 16px" }}>
         <div style={{ font: `600 14px ${FB}`, color: C.ice }}>Need to cancel?</div>
@@ -4122,7 +4178,7 @@ function RiderProperties({ onBackToBook }) {
                 features: data.features, sqft: data.sqft, mapImg: data.mapImg,
                 zones: data.zones || [], hazards: data.hazards || hazards || [] };
               if (editing === "new") {
-                const p = { id: "p" + Date.now(), label: label || "Property", size: SIZES[1], ...base, ...details };
+                const p = { id: newPropertyId(), label: label || "Property", size: SIZES[1], ...base, ...details };
                 dispatch({ type: "ADD_PROPERTY", p });
               } else {
                 dispatch({ type: "UPDATE_PROPERTY", p: { ...editing, ...base, ...details } });
@@ -4483,7 +4539,13 @@ function HelpSupportSheet({ onClose }) {
   const [bug, setBug] = useState(false);
   // Reportable jobs: finished within 48h (same window the server enforces).
   const jobs = (state.history || []).filter((h) => within48h(h.completedAt));
+  // Everything else (driver cancelled, nobody came, still waiting) can be reported in words.
+  const [others, setOthers] = useState([]);
+  const [message, setMessage] = useState(null);   // { job } — write to DRIFT
+  useEffect(() => { let on = true; myUnfinishedBookings(state.userId).then((r) => on && setOthers(r)).catch(() => {}); return () => { on = false; }; }, [state.userId]);
+  const OTHER = { cancelled: "Cancelled", expired: "No driver came", requested: "Looking for a driver", scheduled: "Scheduled", accepted: "Driver on the way", enroute: "Driver on the way", plowing: "Being plowed" };
 
+  if (message) return <ReportBugSheet job={message.job} urgent={mode === "safety"} onClose={() => setMessage(null)} onDone={onClose} />;
   if (bug) return <ReportBugSheet onClose={() => setBug(false)} onDone={onClose} />;
 
   if (reportJob) return <ReportJobSheet jobId={reportJob} mode={mode} onClose={(sent) => { setReportJob(null); if (sent) onClose(); }} />;
@@ -4492,10 +4554,8 @@ function HelpSupportSheet({ onClose }) {
     return (
       <Sheet onClose={() => { setPickJob(false); setMode(null); }}>
         <h3 style={{ ...H(24), margin: "0 0 4px" }}>Which plow?</h3>
-        <p style={{ ...sub, margin: "0 0 14px" }}>Pick the job you want to report. You can report a job up to 48 hours after it's done.</p>
-        {jobs.length === 0 ? (
-          <EmptyState icon="receipt" title="No recent jobs" body="You can report a job within 48 hours of it being finished. Older than that? Email driftplowing@gmail.com and we'll help." />
-        ) : (
+        <p style={{ ...sub, margin: "0 0 14px" }}>Pick the job you want to report. It doesn't have to be finished.</p>
+        {(
           <div style={{ display: "grid", gap: 8 }}>
             {jobs.map((h) => (
               <button key={h.id} onClick={() => setReportJob(h.id)} style={{ ...miniBtn, minHeight: 60, justifyContent: "space-between", padding: "0 14px",
@@ -4507,6 +4567,21 @@ function HelpSupportSheet({ onClose }) {
                 <Icon e="chevronright" s={16} color={C.mistDim} />
               </button>
             ))}
+            {others.map((j) => (
+              <button key={j.jobId} onClick={() => setMessage({ job: j })} style={{ ...miniBtn, minHeight: 60, justifyContent: "space-between", padding: "0 14px",
+                background: C.night2, border: `1px solid ${C.line}`, textAlign: "left" }}>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: "block", font: `600 15px ${FB}`, color: C.ice }}>{JOB_TYPES[j.jobType]?.label || "Plow"}{j.scheduledFor ? ` · ${fmtWindowLocal(j.scheduledFor)}` : ""}</span>
+                  <span style={{ display: "block", font: `500 13px ${FB}`, color: C.mist, marginTop: 2 }}>{OTHER[j.status] || "Booking"} · {j.property?.addr || "Your property"}</span>
+                </span>
+                <Icon e="chevronright" s={16} color={C.mistDim} />
+              </button>
+            ))}
+            <button onClick={() => setMessage({ job: null })} style={{ ...miniBtn, minHeight: 52, justifyContent: "space-between", padding: "0 14px",
+              background: C.night2, border: `1px solid ${C.line}`, textAlign: "left" }}>
+              <span style={{ font: `600 15px ${FB}`, color: C.ice }}>Something else</span>
+              <Icon e="chevronright" s={16} color={C.mistDim} />
+            </button>
           </div>
         )}
         <Btn full kind="ghost" onClick={() => { setPickJob(false); setMode(null); }} style={{ marginTop: 14 }}>Back</Btn>
@@ -4525,8 +4600,8 @@ function HelpSupportSheet({ onClose }) {
           <div style={{ width: 42, height: 42, borderRadius: 12, background: C.amber + "1E", color: C.amber, display: "grid", placeItems: "center", flexShrink: 0 }}>
             <Icon e="flag" s={20} /></div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ font: `700 15.5px ${FB}`, color: C.ice }}>Report a bad job</div>
-            <div style={{ font: `500 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>Spots missed, not plowed, damage — add a photo and ask for a redo or refund.</div>
+            <div style={{ font: `700 15.5px ${FB}`, color: C.ice }}>Problem with a job</div>
+            <div style={{ font: `500 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>Driver cancelled, nobody came, spots missed, damage.</div>
           </div>
           <Icon e="chevronright" s={16} color={C.mistDim} />
         </button>
@@ -4558,14 +4633,20 @@ function HelpSupportSheet({ onClose }) {
 }
 
 // ---- Report a bug: free-text, writes to app_errors (kind: user_report) ----
-function ReportBugSheet({ onClose, onDone }) {
+function ReportBugSheet({ onClose, onDone, job, urgent }) {
+  const { state } = useStore();
+  const aboutJob = job !== undefined;   // opened from "Problem with a job" / "Safety issue"
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const submit = async () => {
     if (busy || text.trim().length < 3) return;
     setBusy(true);
-    const ok = await reportBug(text.trim(), "help-sheet");
+    // Signed in: through the server, so it reaches the owner with your name on it.
+    const words = `${urgent ? "SAFETY: " : ""}${text.trim()}`;
+    let ok = false;
+    if (state.userId) { try { await messageDrift(words, { jobId: job?.jobId, context: aboutJob ? "problem with a job" : "bug report" }); ok = true; } catch { /* fall through */ } }
+    if (!ok) ok = await reportBug(job?.jobId ? `${words} (job ${job.jobId})` : words, "help-sheet");
     setBusy(false);
     if (ok) { setSent(true); setTimeout(() => onDone(), 1400); }
     else { setSent("err"); }
@@ -4576,16 +4657,16 @@ function ReportBugSheet({ onClose, onDone }) {
         <div style={{ width: 56, height: 56, borderRadius: 16, background: C.good + "1E", color: C.good,
           display: "grid", placeItems: "center", margin: "0 auto 14px" }}><Icon e="check" s={28} /></div>
         <h3 style={{ ...H(22), margin: "0 0 6px" }}>Got it — thank you</h3>
-        <p style={{ ...sub, margin: 0 }}>We'll take a look. If it's urgent, text Henry and we'll jump on it.</p>
+        <p style={{ ...sub, margin: 0 }}>DRIFT has your message. If it's urgent, email driftplowing@gmail.com too.</p>
       </div>
     </Sheet>
   );
   return (
     <Sheet onClose={onClose}>
-      <h3 style={{ ...H(24), margin: "0 0 4px" }}>Report a bug</h3>
-      <p style={{ ...sub, margin: "0 0 14px" }}>What happened? The more specific, the faster we can fix it — what you tapped, what you expected, what you saw instead.</p>
+      <h3 style={{ ...H(24), margin: "0 0 4px" }}>{aboutJob ? "What happened?" : "Report a bug"}</h3>
+      <p style={{ ...sub, margin: "0 0 14px" }}>{aboutJob ? (job ? `About your ${job.scheduledFor ? fmtWindowLocal(job.scheduledFor) + " " : ""}booking at ${job.property?.addr || "your property"}. This goes straight to DRIFT.` : "This goes straight to DRIFT.") : `What happened? The more specific, the faster we can fix it — what you tapped, what you expected, what you saw instead.`}</p>
       <textarea value={text} onChange={(e) => setText(e.target.value)} autoFocus rows={5}
-        placeholder="e.g. I tried to book a plow and the Pay button did nothing / the map wouldn't load my address / I got logged out…"
+        placeholder={aboutJob ? "e.g. My driver cancelled right before my window" : "e.g. I tried to book a plow and the Pay button did nothing / the map wouldn't load my address / I got logged out…"}
         style={{ width: "100%", boxSizing: "border-box", resize: "vertical", padding: "13px 14px", borderRadius: 14,
           background: C.night2, border: `1px solid ${C.line}`, color: C.ice, font: `500 15px/1.5 ${FB}`, outline: "none" }} />
       {sent === "err" && <p style={{ font: `600 13px ${FB}`, color: C.danger, margin: "10px 2px 0" }}>
@@ -4936,7 +5017,92 @@ function FavoritesSheet({ onClose }) {
   );
 }
 
-function RiderAccount({ onReferral }) {
+// Account → every plow that's still going: what's happening, open it, or cancel it.
+function ActivePlows({ onTab }) {
+  const { state, dispatch } = useStore();
+  const [res, setRes] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [ask, setAsk] = useState(null);           // plow being cancelled
+  const [charge, setCharge] = useState(null);     // server says the driver is already there
+  const [busy, setBusy] = useState(false);
+  const load = () => myActivePlows(state.userId).then((r) => { if (r.error) setFailed(true); else { setFailed(false); setRes(r); } }).catch(() => setFailed(true));
+  useEffect(() => {
+    load(); const iv = setInterval(load, 15000);
+    return () => clearInterval(iv);
+  }, [state.userId]);
+  const rows = res?.data || [];
+  const name = (j) => j.driver?.name?.split(" ")[0] || "Your driver";
+  const status = (j) => j.paymentStatus === "pending" ? ["Not sent yet — needs your card", C.amber]
+    : j.state === "requested" ? ["Looking for a driver", C.amber]
+    : j.state === "scheduled" ? (j.checkedInAt ? [`${name(j)} is confirmed`, C.push] : j.driverId ? [`${name(j)} claimed it`, C.plow] : ["Waiting for a driver to claim it", C.amber])
+    : j.state === "plowing" ? [`${name(j)} is plowing now`, C.push] : j.arrivedAt ? [`${name(j)} is at your property`, C.push] : [`${name(j)} is on the way`, C.push];
+  const open = (j) => { dispatch({ type: "SET_ORDER", order: j }); onTab("home"); };
+  const close = () => { setAsk(null); setCharge(null); };
+  const cancel = async () => {
+    const j = ask; setBusy(true);
+    try {
+      let charged = false;
+      if (j.paymentStatus === "not_required") { const { error } = await cancelJob(j.jobId); if (error) throw new Error(error.message); }
+      else charged = !!(await cancelJobPaid(j.jobId, "cancelled", !!charge))?.charged;
+      if (state.order?.jobId === j.jobId) dispatch({ type: "CLEAR_ORDER" });
+      dispatch({ type: "TOAST", msg: charged ? `Cancelled — $${j.quote?.riderTotal} charged for the driver's trip` : "Plow cancelled — you weren't charged" });
+      close();
+    } catch (e) {
+      if (/already at your property/i.test(e.message)) setCharge(e.message);
+      else { close(); dispatch({ type: "TOAST", msg: `Couldn't cancel — ${e.message}` }); }
+    }
+    setBusy(false); load();
+  };
+  return (
+    <div style={{ marginBottom: 18 }}>
+      <Eyebrow>Your active plows</Eyebrow>
+      <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
+        {!res && !failed && <Skeleton h={84} r={16} />}
+        {failed && !res && <ErrorState title="Can't load your plows" body="Check your signal and try again." onRetry={load} retryLabel="Retry" />}
+        {rows.map((j) => {
+          const [text, color] = status(j);
+          return (
+            <div key={j.jobId} style={{ background: C.slate, border: `1px solid ${color}55`, borderRadius: 16, padding: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ font: `600 15px ${FB}`, color: C.ice }}>{text}</div>
+                  <div style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, marginTop: 4 }}>{j.scheduledFor ? `${fmtWindowLocal(j.scheduledFor)} · ` : ""}{j.property?.addr || "Your property"}</div>
+                </div>
+                <div style={{ font: `800 24px/1 ${FD}`, color: C.ice }}>${j.quote?.riderTotal}</div>
+              </div>
+              <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+                <Btn sm onClick={() => open(j)} style={{ flex: 1 }}>{j.paymentStatus === "pending" ? "Finish booking" : j.state === "scheduled" || j.state === "requested" ? "View" : "Track"}</Btn>
+                {j.state !== "plowing" && <Btn sm kind="danger" onClick={() => setAsk(j)} style={{ flex: 1 }}>Cancel</Btn>}
+              </div>
+            </div>
+          );
+        })}
+        {res && !rows.length && (
+          <div style={{ background: C.slate, border: `1px solid ${C.line}`, borderRadius: 16, padding: 14 }}>
+            <div style={{ font: `600 15px ${FB}`, color: C.ice }}>{res.expired ? "No driver took your last request" : "No active plows"}</div>
+            <div style={{ font: `400 13px/1.45 ${FB}`, color: C.mist, margin: "4px 0 12px" }}>{res.expired
+              ? "It ran out of time and you weren't charged. You can send it again, and a higher offer can help." : "When you book one, you can check on it or cancel it here."}</div>
+            <Btn sm full onClick={() => onTab("home")}>{res.expired ? "Request again" : "Book a plow"}</Btn>
+          </div>
+        )}
+      </div>
+      {ask && (
+        <Sheet onClose={close}>
+          <h3 style={{ ...H(24), margin: "0 0 6px" }}>Cancel this plow?</h3>
+          <p style={{ ...sub, marginBottom: 14 }}>{charge
+            || (["accepted", "enroute"].includes(ask.state) ? "Your driver is on the way. You won't be charged unless they've already arrived."
+              : ask.state === "scheduled" && ask.driverId && ask.scheduledFor - Date.now() < 3 * 3600e3 ? "Your driver may have planned their route around you. You won't be charged."
+              : "You won't be charged, and any hold on your card is released.")}</p>
+          <Btn full kind="danger" onClick={cancel} disabled={busy}>{busy ? "Cancelling…" : charge ? `Cancel and pay $${ask.quote?.riderTotal}` : "Yes, cancel it"}</Btn>
+          <div style={{ height: 8 }} />
+          <Btn full kind="dark" onClick={close}>Keep my plow</Btn>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+function RiderAccount({ onReferral, onTab }) {
   const { state, dispatch } = useStore();
   const auth = useAuth();
   const p = state.profile, pay = state.payment;
@@ -4972,7 +5138,11 @@ function RiderAccount({ onReferral }) {
         </div>
       </button>}
 
+      {isLive(state) && !guestAcct && <ActivePlows onTab={onTab} />}
+
       <ListGroup>
+        <ListRow icon="map" tint={C.plow} title="Your properties" sub={state.properties.length ? state.properties.map((x) => x.addr || x.label).join(" · ") : "Add your driveway"}
+          onClick={() => onTab("props")} />
         {!realCards && !guestAcct && <ListRow icon="card" tint={C.plow} title={pay ? `${pay.brand} ···${pay.last4}` : "Add a card"}
           sub="Charged only after a job is done" />}
         {!isStandalone() && <ListRow icon="download" tint={C.plow} title="Add DRIFT to your Home Screen" sub="Opens like an app, one tap away"
@@ -4982,7 +5152,7 @@ function RiderAccount({ onReferral }) {
           onClick={() => setFavsOpen(true)} />}
         {!supabaseEnabled && <ListRow icon="gift" tint={C.amber} title={`Invite neighbors · $${ref.reward} each`}
           sub={ref.credit > 0 ? `$${ref.credit} earned · ${ref.invited} invited` : `You both get $${ref.reward}`} onClick={onReferral} />}
-        <ListRow icon="lifebuoy" tint={C.push} title="Help & support" sub="Report a bad job or a safety issue" last
+        <ListRow icon="lifebuoy" tint={C.push} title="Help & support" sub="Report a problem with a job or the app" last
           onClick={() => setHelpOpen(true)} />
       </ListGroup>
 
@@ -6265,9 +6435,24 @@ function NearbyJobs({ pool, here, onOpen, emptyText }) {
       {sorted.length > 0 && <div style={{ borderRadius: 18, overflow: "hidden", marginBottom: 10 }}><JobsMap jobs={sorted} here={here} onPick={onOpen} /></div>}
       {sorted.length === 0
         ? <div style={{ padding: "18px 14px", textAlign: "center", font: `400 14px ${FB}`, color: C.mist, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 14 }}>{emptyText || "No open jobs right now."}</div>
-        : <div style={{ display: "grid", gap: 8 }}>{sorted.map((j) => <JobRow key={j.jobId} job={j} here={here} onClick={() => onOpen(j)} />)}</div>}
+        : <div style={{ display: "grid", gap: 8 }}>{sorted.map((j) => <JobRow key={j.jobId} job={j} here={here} sub={isDueScheduled(j) ? fmtWindowLocal(j.scheduledFor) : undefined} onClick={() => onOpen(j)} />)}</div>}
     </div>
   );
+}
+
+// A scheduled job taken from the live map: claim it, then start it right away so it
+// becomes a normal live job. Throws if another driver has it. If it was claimed but
+// couldn't start, it's safe on the driver's scheduled route (started: false).
+const isDueScheduled = (j) => j?.state === "scheduled";
+async function takeScheduledNow(jobId, userId) {
+  await schedClaim(jobId);
+  try { return { started: true, row: (await schedStart(jobId)).job }; }
+  catch (e) {
+    // The start may have gone through even if the reply got lost on a weak signal.
+    const { data: row } = await fetchJob(jobId).catch(() => ({ data: null }));
+    if (row?.driver_id === userId && row.status === "accepted") return { started: true, row };
+    return { started: false, reason: e.message };
+  }
 }
 
 // Sheet to add more live jobs while working (up to 3 at a time).
@@ -6278,12 +6463,21 @@ function NearbySheet({ here, onClose, onAdded, queued }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let on = true;
-    const load = () => listOpenJobs().then(({ data }) => on && setPool((data || []).filter((r) => r.customer_id !== state.userId).map((r) => rowToOrder(r))));
+    const load = () => listLiveBoard().then(({ data }) => on && setPool((data || []).filter((r) => r.customer_id !== state.userId).map((r) => rowToOrder(r))));
     load(); const unsub = subscribeOpenJobs(load);
     return () => { on = false; unsub(); };
   }, []);
   const take = async (j) => {
     setBusy(true);
+    if (isDueScheduled(j)) {
+      try {
+        const r = await takeScheduledNow(j.jobId, state.userId);
+        dispatch({ type: "TOAST", msg: r.started ? "Added to your queue" : `It's on your scheduled route — start it from there. ${r.reason}` });
+        onAdded();
+      } catch (e) { dispatch({ type: "TOAST", msg: e.message }); }
+      setBusy(false); setOpen(null);
+      return;
+    }
     const { data, error } = await (j.stale ? claimRescue(j.jobId) : claimJob(j.jobId));
     setBusy(false); setOpen(null);
     if (error || !data) { dispatch({ type: "TOAST", msg: error ? error.message : "Another driver already took this one" }); return; }
@@ -6497,7 +6691,7 @@ function DriverDrive({ onGoAccount }) {
   useEffect(() => {
     if (!LIVE || !online) { setPool([]); primed.current = false; prevPool.current = new Map(); return; }
     let on = true;
-    const load = () => listOpenJobs().then(({ data, error }) => {
+    const load = () => listLiveBoard().then(({ data, error }) => {
       if (!on) return;
       if (error) { setPoolError(true); return; }
       setPoolError(false);
@@ -6508,10 +6702,13 @@ function DriverDrive({ onGoAccount }) {
         const nowIds = new Set(rows.map(r => r.jobId));
         let takenNear = 0;
         prevPool.current.forEach((job, id) => {
-          if (!nowIds.has(id) && !passedRef.current.has(id) && (!job.expiresAt || job.expiresAt > Date.now()) && inMyZone(state.driver, job)) takenNear += 1;
+          if (!nowIds.has(id) && !isDueScheduled(job) && !passedRef.current.has(id) && (!job.expiresAt || job.expiresAt > Date.now()) && inMyZone(state.driver, job)) takenNear += 1;
         });
         if (takenNear > 0) dispatch({ type: "TOAST", msg: takenNear === 1 ? "A nearby job was just taken by another driver" : `${takenNear} nearby jobs were just taken` });
       }
+      // Scheduled jobs due soon show on the map and list but never ring: online drivers
+      // already get the "Open now" alert from the server when one opens up.
+      rows.filter(isDueScheduled).forEach(r => seen.current.add(r.jobId));
       if (!primed.current) { rows.forEach(r => seen.current.add(r.jobId)); primed.current = true; }
       prevPool.current = new Map(rows.map(r => [r.jobId, r]));
       setPool(rows);
@@ -6558,6 +6755,26 @@ function DriverDrive({ onGoAccount }) {
   const acceptLive = async (job) => {
     if (claiming || !job) return;
     setClaiming(true);
+    if (isDueScheduled(job)) {
+      let r;
+      try { r = await takeScheduledNow(job.jobId, state.userId); }
+      catch (e) {
+        setClaiming(false); setBrowseJob(null);
+        dispatch({ type: "TOAST", msg: `Couldn't accept — ${e.message}` });
+        return;
+      }
+      setClaiming(false); setBrowseJob(null);
+      stayOnline();
+      if (!r.started) {
+        setView("route");
+        dispatch({ type: "TOAST", msg: `It's on your route — tap Start this job. ${r.reason}` });
+        return;
+      }
+      dispatch({ type: "SET_ORDER", order: { ...rowToOrder(r.row, state.driver), state: "accepted", driver: state.driver,
+        timeline: [{ k: "accepted", t: "now", label: "You accepted" }] } });
+      dispatch({ type: "TOAST", msg: "Job accepted — tap Navigate for directions" });
+      return;
+    }
     // A job past its window (stale) uses the rescue path; fresh jobs use the normal claim.
     const { data, error } = await (job.stale ? claimRescue(job.jobId) : claimJob(job.jobId));
     seen.current.add(job.jobId); setBrowseJob(null);
@@ -6617,7 +6834,7 @@ function DriverDrive({ onGoAccount }) {
 
       {view === "route" ? <RouteBoard here={here} /> : <>
       <div style={{ borderRadius: 20, overflow: "hidden", border: `1px solid ${C.line}` }}>
-        {LIVE ? (MAP_ENABLED ? (online && pool.length ? <JobsMap jobs={pool} here={here} height={230} /> :
+        {LIVE ? (MAP_ENABLED ? (online && pool.length ? <JobsMap jobs={pool} here={here} height={230} onPick={setBrowseJob} /> :
           <LiveMap center={here || DULUTH_CENTER} height={210}
             markers={here ? [{ lng: here.lng, lat: here.lat, size: 30, kind: "truck", pulse: online }] : []} />
         ) : <StormMap blips={[]} height={1.75} />)
@@ -6669,7 +6886,7 @@ function DriverDrive({ onGoAccount }) {
           <Eyebrow>Open jobs nearby</Eyebrow>
           <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
             {[...pool].sort((a, b) => (driveEstimate(here, jobLL(a))?.mi ?? 99) - (driveEstimate(here, jobLL(b))?.mi ?? 99))
-              .map(j => <JobRow key={j.jobId} job={j} here={here} onClick={() => setBrowseJob(j)} />)}
+              .map(j => <JobRow key={j.jobId} job={j} here={here} sub={isDueScheduled(j) ? fmtWindowLocal(j.scheduledFor) : undefined} onClick={() => setBrowseJob(j)} />)}
           </div>
         </div>
       )}
@@ -8457,6 +8674,9 @@ function Shell({ startEntered = false }) {
     patchJob(o.jobId, patch);
   }, [state.order?.state, state.order?.jobId]);
 
+  const savedProps = useRef(null);                     // the list that came from (or was just sent to) the database
+  const [loadFailed, setLoadFailed] = useState(false); // signed in, but the account couldn't be loaded
+  const [loadTry, setLoadTry] = useState(0);
   // Hydrate the app from the signed-in account (profile + saved properties).
   useEffect(() => {
     if (!supabaseEnabled || !auth.session || !auth.profileReady) return;
@@ -8469,10 +8689,22 @@ function Shell({ startEntered = false }) {
       const prof = auth.profile || { id: uid, email: auth.user.email, name: meta.name || "", phone: meta.phone || "", role: meta.role || "customer", is_driver: false };
       const role = (driveIntentPending || prof.role === "driver" || prof.is_driver) ? "driver" : "rider";
       driveIntentPending = false;
-      let props = [];
-      if (role === "rider") {
-        try { const { data } = await loadProperties(uid); props = data || []; } catch { /* show setup instead of hanging */ }
+      // Never treat "couldn't load" as "has no driveway": retry, then offer a Retry screen.
+      let props = [], propsErr = null;
+      const giveUp = new Promise((f) => setTimeout(() => f({ error: { message: "timed out" } }), 10000));
+      for (let i = 0; i < 2; i++) {
+        if (cancelled) return;
+        const r = await Promise.race([loadProperties(uid).catch((e) => ({ error: e })), giveUp]);
+        props = r.data || []; propsErr = r.error || null;
+        if (!propsErr) break;
       }
+      if (cancelled) return;
+      const again = stateRef.current.userId === uid;   // already open, just refreshing
+      if (propsErr) {
+        if (again) props = stateRef.current.properties || [];
+        else if (role === "rider") { setLoadFailed(true); return; }
+      }
+      setLoadFailed(false);
       if (cancelled) return;
       // Made the account at checkout: bring along the driveway they mapped as a guest.
       let fromGuest = false;
@@ -8481,12 +8713,23 @@ function Shell({ startEntered = false }) {
         try { draft = JSON.parse(localStorage.getItem("drift.guest") || "null"); } catch { /* ignore */ }
         const fresh = draft && Date.now() - (draft.at || 0) < 7 * 864e5 ? draft.properties : null;
         const guestProps = stateRef.current.properties?.length && !stateRef.current.userId ? stateRef.current.properties : fresh;
-        if (guestProps?.length) { props = guestProps; fromGuest = true; }
+        if (guestProps?.length) { props = withPropertyIds(guestProps); fromGuest = true; }
       }
+      // Bookings on file but no driveway: it was lost, so bring it back from the booking.
+      let restored = false;
+      if (!props.length && !propsErr && !(again && stateRef.current.properties?.length)) {
+        const back = await propertiesFromJobs(uid).catch(() => []);
+        if (cancelled) return;
+        if (back.length) { props = back; restored = true; }
+      }
+      // Keep anything mapped on this phone that hasn't finished saving yet.
+      if (again && !fromGuest && !restored) {
+        const have = new Set(props.map((p) => p.id));
+        props = [...props, ...(stateRef.current.properties || []).filter((p) => !have.has(p.id))];
+      }
+      if (fromGuest || restored) saveProperties(uid, props).then(({ error }) => { if (error) logError(error.message, "saving a property"); });
+      savedProps.current = props;
       if (fromGuest) {
-        // Same list already on screen: save it now (the save-on-change effect won't see a change).
-        // A list restored from the phone is saved by that effect when it lands.
-        if (props === stateRef.current.properties) replaceProperties(uid, props);
         try { localStorage.removeItem("drift.guest"); } catch { /* ignore */ }
         const rec = stateRef.current.legal?.customer;
         if (rec && hasCurrentAcceptance(rec)) recordLegalAcceptance(uid, rec);
@@ -8520,12 +8763,12 @@ function Shell({ startEntered = false }) {
       try { const ref = localStorage.getItem("drift.ref"); if (ref && !prof.ref_source) updateMyProfile(uid, { ref_source: ref }); } catch { /* ignore */ }
       // Pick up a job that was in progress (page refresh, dead battery, new phone).
       const { data: row } = await loadActiveJob(uid);
-      if (cancelled || !row) return;
+      if (cancelled || !row || stateRef.current.addingTo) return;   // mid-way through booking a second one
       if (role === "driver" && row.driver_id === uid) dispatch({ type: "SET_ORDER", order: rowToOrder(row, me) });
       if (role === "rider" && row.customer_id === uid) dispatch({ type: "SET_ORDER", order: rowToOrder(row) });
     })();
     return () => { cancelled = true; };
-  }, [auth.session, auth.profile, auth.profileReady]);
+  }, [auth.session, auth.profile, auth.profileReady, loadTry]);
 
   // Scheduled plows need a heartbeat (reminders, check-in deadlines, hand-offs). The
   // server cron does it; any open app also nudges it as a backup (throttled server-side).
@@ -8607,10 +8850,14 @@ function Shell({ startEntered = false }) {
   // Persist a customer's properties to Supabase whenever they change.
   useEffect(() => {
     if (!supabaseEnabled || !state.userId || state.role !== "rider") return;
-    replaceProperties(state.userId, state.properties);
+    if (state.properties === savedProps.current) return;   // just loaded, nothing new to save
+    saveProperties(state.userId, state.properties).then(({ error }) => {
+      if (error) { logError(error.message, "saving a property"); dispatch({ type: "TOAST", msg: "Couldn't save your property — check your signal" }); }
+    });
   }, [state.properties]);
 
-  const onboarding = state.role === "rider" && !state.onboarded;
+  // Someone with a plow in progress always gets the app (track, cancel), never the setup screens.
+  const onboarding = state.role === "rider" && !state.onboarded && !(state.userId && state.order);
   const driverSetup = state.role === "driver" && !state.driverOnboarded;
   const inSetup = onboarding || driverSetup;
   const showPersistWarn = supabaseEnabled && !inSetup && !persistWarnDismissed && !storagePersists();
@@ -8635,6 +8882,14 @@ function Shell({ startEntered = false }) {
     </React.Suspense>;
   }
 
+  if (supabaseEnabled && loadFailed && auth.session && !state.userId) return (
+    <div style={{ minHeight: "100vh", background: C.night, color: C.ice, fontFamily: FB, display: "grid", placeItems: "center", padding: 24 }}>
+      <div style={{ width: "100%", maxWidth: 380 }}>
+        <ErrorState title="Can't load your account" body="Your driveway and bookings are safe. Check your signal and try again."
+          onRetry={() => { setLoadFailed(false); setLoadTry((n) => n + 1); }} retryLabel="Try again" />
+      </div>
+    </div>
+  );
   // Auth gate: when Supabase is configured, require sign-in (demo escape hatch stays).
   if (supabaseEnabled && (auth.loading || (auth.session && !state.userId && !bypass && !guestSeen.current))) {
     return <div style={{ minHeight: "100vh", background: C.night, color: C.mist, fontFamily: FB,

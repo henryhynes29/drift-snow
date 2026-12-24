@@ -23,10 +23,18 @@ export async function setAutoPlow(propertyId, on, thresholdInches) {
     .eq("id", propertyId);
 }
 
+// A permanent id for a new property, so saving it again updates it instead of copying it.
+export function newPropertyId() {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
+}
+// Driveways mapped before this version (guest drafts) have ids like "p1735..." — give them real ones.
+export const withPropertyIds = (props) => (props || []).map((p) => (isUuid(p.id) ? p : { ...p, id: newPropertyId() }));
+
 // ---- map between the app's property shape and DB columns ----
 function toPropRow(p, ownerId) {
   return {
-    ...(isUuid(p.id) ? { id: p.id } : {}),   // keep saved properties' ids stable across saves
+    id: p.id,
     owner_id: ownerId,
     label: p.label || "Home",
     address: p.addr || null,
@@ -42,9 +50,7 @@ function toPropRow(p, ownerId) {
     instructions: p.instructions || null,
     zones: p.zones || [],
     size: p.size || null,
-    // preserve auto-plow across saves (replace-all would otherwise wipe it)
-    ...(p.autoPlow != null ? { auto_plow: !!p.autoPlow } : {}),
-    ...(p.autoPlowThreshold != null ? { auto_plow_threshold: p.autoPlowThreshold } : {}),
+    // auto-plow is saved on its own (setAutoPlow), so saving the map never changes it
   };
 }
 export function fromPropRow(r) {
@@ -76,14 +82,42 @@ export async function loadProperties(userId) {
   return { data: (data || []).map(fromPropRow), error };
 }
 
-// Replace-all: the simplest robust persistence for a small property set.
-export async function replaceProperties(userId, appProps) {
-  if (!supabaseEnabled || !userId) return { data: [] };
-  await supabase.from("properties").delete().eq("owner_id", userId);
-  const rows = (appProps || []).map((p) => toPropRow(p, userId));
-  if (!rows.length) return { data: [] };
-  const { data, error } = await supabase.from("properties").insert(rows).select();
-  return { data: (data || []).map(fromPropRow), error };
+// Save each property in place (update it, or add it if it's new). Never deletes: the old
+// delete-then-insert lost the driveway for good if the signal dropped in between.
+// Retries a few times for weak storm signal.
+export async function saveProperties(userId, appProps) {
+  if (!supabaseEnabled || !userId) return { error: null };
+  let error = null;
+  for (const p of appProps || []) {
+    if (!isUuid(p.id)) continue;
+    let res = null;
+    for (let i = 0; i < 4; i++) {
+      if (i) await new Promise((f) => setTimeout(f, 1500 * i));
+      res = await supabase.from("properties").upsert(toPropRow(p, userId));
+      if (!res.error) break;
+    }
+    if (res?.error) error = res.error;
+  }
+  return { error };
+}
+
+// Every booking carries a full copy of the driveway. If an account has bookings but no
+// saved property (it was lost), rebuild the property from the newest booking per address.
+export async function propertiesFromJobs(userId) {
+  if (!supabaseEnabled || !isUuid(userId)) return [];
+  const { data } = await supabase.from("jobs").select("address, lat, lng, site, instructions, created_at")
+    .eq("customer_id", userId).order("created_at", { ascending: false }).limit(20);
+  const seen = new Set(), out = [];
+  for (const r of data || []) {
+    const s = r.site || {}, key = (r.address || "").trim().toLowerCase();
+    if (!key || seen.has(key) || !(s.center || r.lat != null) || !(s.features?.length || s.zones?.length || s.sqft)) continue;
+    seen.add(key);
+    out.push({ id: newPropertyId(), label: s.label || "Home", addr: r.address, lat: r.lat, lng: r.lng,
+      center: s.center || { lat: r.lat, lng: r.lng }, features: s.features || [], zones: s.zones || [],
+      hazards: s.hazards || [], grade: s.grade || "flat", mapImg: s.mapImg || null, sqft: s.sqft || 0,
+      size: s.size || null, shared: false, instructions: r.instructions || null });
+  }
+  return out;
 }
 
 // ---------- Jobs ----------
@@ -212,6 +246,24 @@ export async function listOpenJobs() {
     stale: r.expires_at ? new Date(r.expires_at).getTime() < now : false,
   }));
   return { data: rows, error };
+}
+
+// What a driver sees on the LIVE map: every open on-demand job, plus scheduled jobs
+// nobody has claimed whose window starts within 30 minutes (or is already running).
+// The scheduled part is an extra: if it can't load, the live jobs still show.
+export const SCHED_LIVE_MIN = 30;
+export async function listLiveBoard() {
+  const now = Date.now();
+  const due = supabaseEnabled
+    ? Promise.resolve(supabase.from("jobs").select("*")
+        .eq("status", "scheduled").is("driver_id", null)
+        .in("payment_status", ["authorized", "not_required"])
+        .lte("scheduled_for", new Date(now + SCHED_LIVE_MIN * 60e3).toISOString())
+        .gt("window_end", new Date(now).toISOString())
+        .order("scheduled_for", { ascending: true }).limit(40)).catch(() => ({ data: [] }))
+    : { data: [] };
+  const [live, sched] = await Promise.all([listOpenJobs(), due]);
+  return { data: [...(live.data || []), ...(sched.data || [])], error: live.error };
 }
 
 // Calls back whenever the jobs table changes in a way this driver can see.
@@ -448,6 +500,34 @@ export async function myScheduledJobs(userId) {
     } : null,
   })), error };
 }
+// Customer: bookings from the last 3 days that didn't finish (waiting, on the way, cancelled,
+// ran out), so they can tell DRIFT about one. Finished jobs use the photo report instead.
+export async function myUnfinishedBookings(userId) {
+  if (!supabaseEnabled || !isUuid(userId)) return [];
+  const now = Date.now();
+  const { data } = await supabase.from("jobs").select("*").eq("customer_id", userId).neq("status", "completed")
+    .order("created_at", { ascending: false }).limit(15);
+  return (data || []).filter((r) => now - Math.max(...[r.created_at, r.scheduled_for].map((t) => (t ? new Date(t).getTime() : 0))) < 72 * 3600e3)
+    .slice(0, 6).map((r) => ({ ...rowToOrder(r), status: r.status }));
+}
+
+// Customer: every plow that's still going (waiting, scheduled, on the way, plowing), newest
+// first, plus the last request that ran out with no driver in the past 12 hours.
+export async function myActivePlows(userId) {
+  if (!supabaseEnabled || !isUuid(userId)) return { data: [], expired: null };
+  const now = Date.now(), ms = (t) => (t ? new Date(t).getTime() : 0);
+  const { data, error } = await supabase.from("jobs").select("*").eq("customer_id", userId)
+    .in("status", ["requested", "scheduled", "accepted", "enroute", "plowing", "expired"])
+    .order("created_at", { ascending: false }).limit(20);
+  if (error) return { data: [], expired: null, error };
+  const live = (r) => (r.status === "requested" ? ms(r.expires_at) > now : r.status === "scheduled" ? ms(r.window_end) > now : r.status !== "expired");
+  const rows = (data || []).filter(live);
+  const ids = [...new Set(rows.map((r) => r.driver_id).filter(Boolean))];
+  const people = Object.fromEntries((await Promise.all(ids.map((id) => getProfile(id).then(({ data: p }) => [id, profileToDriver(p)]).catch(() => [id, null])))));
+  const gone = (data || []).find((r) => !live(r) && now - Math.max(ms(r.expires_at), ms(r.window_end)) < 12 * 3600e3);
+  return { data: rows.map((r) => rowToOrder(r, people[r.driver_id] || null)), expired: gone ? rowToOrder(gone) : null, error: null };
+}
+
 // live updates for a single job (status changes, driver position, etc.)
 export function subscribeToJob(jobId, onChange) {
   if (!supabaseEnabled) return () => {};
