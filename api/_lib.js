@@ -125,7 +125,14 @@ export async function payDriverForJob(job, accountId) {
   return transfer;
 }
 
-export const OFFER_MINUTES = 45;      // how long an offer stays open for drivers (open pool window)
+// On-demand requests stay open until a driver takes them or the customer cancels.
+// The only backstop is the card hold: banks drop holds after about a week, so a
+// request nobody takes closes after OPEN_DAYS and the hold is released.
+export const OPEN_DAYS = 6;
+export const openUntil = (job) => new Date(job.created_at).getTime() + OPEN_DAYS * 24 * 3600e3;
+// Hour of the day in Duluth (0-23), for keeping routine alerts to daytime.
+export const hourCT = (t = Date.now()) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "2-digit", hourCycle: "h23" }).format(new Date(t)));
+export const isDaytime = (t) => { const h = hourCT(t); return h >= 8 && h < 20; };
 export const NUDGE_1_MIN = 20;        // first "raise your offer" nudge
 export const NUDGE_2_MIN = 35;        // second nudge
 export const FIRST_DIBS_MINUTES = 2;  // favorite drivers see it alone for this long
@@ -215,7 +222,7 @@ export async function markAuthorized(job, pi) {
   const updated = await updateJob(job.id, {
     payment_status: "authorized",
     payment_method_id: pm,
-    expires_at: new Date(Date.now() + OFFER_MINUTES * 60 * 1000).toISOString(),
+    expires_at: new Date(openUntil(job)).toISOString(),
     ...(dibs.length ? { preferred_driver_ids: dibs,
       exclusive_until: new Date(Date.now() + dibsMin * 60 * 1000).toISOString() } : {}),
   });
@@ -329,21 +336,24 @@ export async function announceJob(job) {
 // even ones outside their home zone — so the backlog gets cleared. Guarded by a
 // cooldown in app_settings.last_open_blast_at so it can't fire every tick.
 const OPEN_BLAST_COOLDOWN_MS = 30 * 60 * 1000;  // at most once per 30 min
+const OLD_BLAST_COOLDOWN_MS = 3 * 3600 * 1000;  // nothing new in 90 min: every 3 hours, daytime only
 export async function openJobsBlast() {
   try {
     if (!admin || !VAPID_PUBLIC || !VAPID_PRIVATE) return 0;
     const nowIso = new Date().toISOString();
     // Unclaimed, still-live on-demand jobs.
-    const { data: open } = await admin.from("jobs").select("id, driver_pay, address, job_type")
+    const { data: open } = await admin.from("jobs").select("id, driver_pay, address, job_type, created_at")
       .eq("status", "requested").is("driver_id", null).gt("expires_at", nowIso);
     const jobs = open || [];
     if (jobs.length < 2) return 0;
+    const fresh = jobs.some((j) => Date.now() - new Date(j.created_at).getTime() < 90 * 60 * 1000);
+    if (!fresh && !isDaytime()) return 0;
 
     // Cooldown check.
     const { data: s } = await admin.from("app_settings").select("last_open_blast_at").eq("id", 1).maybeSingle();
     const prev = s?.last_open_blast_at || null;
     const last = prev ? new Date(prev).getTime() : 0;
-    if (Date.now() - last < OPEN_BLAST_COOLDOWN_MS) return 0;
+    if (Date.now() - last < (fresh ? OPEN_BLAST_COOLDOWN_MS : OLD_BLAST_COOLDOWN_MS)) return 0;
     // Claim the cooldown slot first (so two overlapping ticks don't double-blast):
     // the update only lands if last_open_blast_at still matches what we just read.
     let claim = admin.from("app_settings").update({ last_open_blast_at: nowIso }).eq("id", 1);

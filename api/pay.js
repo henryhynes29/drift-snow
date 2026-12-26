@@ -17,7 +17,7 @@
 import {
   stripe, admin, HttpError, cents, requireUser, getJob, updateJob, getProfile,
   updateProfile, readJson, send, driverPayoutsReady, payDriverForJob, markAuthorized, announceJob,
-  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, ownerIds, pushTo, logServerError, driversFor, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast,
+  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast,
 } from "./_lib.js";
 import { snowCheck, autoPlowCheck } from "./_weather.js";
 
@@ -30,6 +30,7 @@ const CHECKIN_DEADLINE_MIN = 45;  // ...and must check in by 45 min before the w
 const OPEN_TO_ALL_MIN = 30;       // unclaimed scheduled jobs go to everyone 30 min before
 const MAX_ROUTE = 12;             // scheduled jobs one driver can hold
 const ACTIVE = ["accepted", "enroute", "plowing"];
+const CHECK_FIRST_H = 2, CHECK_EVERY_H = 12; // "Still need this plowed?" on requests nobody has taken
 const ON_SITE_M = 500;            // "at the property" = within 500 m of the driveway pin
                                   // (wide enough for rural driveways + weak storm GPS, still a real on-site check)
 const CONFIRM_AFTER_MIN = 15;     // driver arrived but never finished: ask the customer after this...
@@ -395,7 +396,10 @@ const ACTIONS = {
     const job = await getJob(jobId);
     if (job.customer_id !== user.id) throw new HttpError(403, "Not your job");
     const expired = reason === "expired";
-    if (expired && !(OPEN.includes(job.status) && new Date(job.expires_at) <= new Date())) {
+    // Phones still running the old countdown may ask to expire a request early: it stays open.
+    const held = ["authorized", "not_required"].includes(job.payment_status);
+    const endsAt = job.status === "requested" && !job.scheduled_for && held ? openUntil(job) : new Date(job.expires_at).getTime();
+    if (expired && !(OPEN.includes(job.status) && endsAt <= Date.now())) {
       throw new HttpError(409, "This offer hasn't expired");
     }
     // Once the driver has checked in at the property, cancelling charges the full
@@ -997,11 +1001,11 @@ async function payOwedJobs(driverId, accountId) {
 
 // Runs the scheduler at most once every 90 seconds, no matter who asks.
 // A driver gives back a live job (before plowing starts): it goes back to every
-// driver with a fresh 20 minutes and the customer's card hold stays in place.
+// driver and stays open; the customer's card hold stays in place.
 async function releaseLiveJob(job, driverId) {
   if (!["accepted", "enroute"].includes(job.status)) throw new HttpError(409, job.status === "plowing" ? "You've already started — finish it or report the problem without giving it back" : "This job can't be given back");
   const { data: got } = await admin.from("jobs").update({ driver_id: null, status: "requested", accepted_at: null,
-    expires_at: new Date(Date.now() + 20 * MIN).toISOString(), announced_at: null, announced_all_at: null,
+    expires_at: new Date(Math.max(Date.now() + 20 * MIN, job.scheduled_for ? new Date(job.window_end || 0).getTime() : openUntil(job))).toISOString(), announced_at: null, announced_all_at: null,
     preferred_driver_ids: null, exclusive_until: null, arrived_at: null, arrived_lat: null, arrived_lng: null, confirm_asked_at: null })
     .eq("id", job.id).eq("driver_id", driverId).in("status", ["accepted", "enroute"]).select().maybeSingle();
   if (!got) throw new HttpError(409, "This job isn't yours anymore");
@@ -1162,8 +1166,8 @@ async function tick() {
     } catch (e) { console.error("[tick] expire", j.id, e.message); }
   }
 
-  // 5. ON-DEMAND jobs still waiting for a driver: nudge to raise at 20 & 35 min,
-  //    expire at 45. (The window itself is OFFER_MINUTES / expires_at.)
+  // 5. ON-DEMAND jobs still waiting for a driver: nudge to raise at 20 & 35 min, then
+  //    check in. They stay open until a driver takes them or the customer cancels.
   try { Object.assign(out, await onDemandNudgeTick(now)); } catch (e) { console.error("[tick] nudge", e.message); }
 
   // 6. If 2+ jobs are sitting unclaimed, blast all available drivers (zone-wide).
@@ -1172,10 +1176,23 @@ async function tick() {
   return out;
 }
 
-// On-demand offers: two "raise your offer" nudges, then expiry with the hold released.
+// The database still stamps new requests with a 45-minute expiry. Push it out so the
+// request stays open. Covers requests that were already waiting, too.
+async function keepOpen() {
+  const { data } = await admin.from("jobs").select("id, created_at, expires_at").eq("status", "requested")
+    .is("driver_id", null).is("scheduled_for", null).in("payment_status", ["authorized", "not_required"]);
+  for (const j of data || []) {
+    const until = openUntil(j);
+    if (new Date(j.expires_at || 0).getTime() >= until - MIN) continue;
+    await admin.from("jobs").update({ expires_at: new Date(until).toISOString() }).eq("id", j.id).eq("status", "requested").is("driver_id", null);
+  }
+}
+
+// On-demand offers: two "raise your offer" nudges, then check-ins while it stays open.
 async function onDemandNudgeTick(now) {
   const iso = (t) => new Date(t).toISOString();
-  const out = { nudged: 0, odExpired: 0 };
+  const out = { nudged: 0, checkedIn: 0, odExpired: 0 };
+  await keepOpen();
   // waiting on-demand jobs (not scheduled), no driver, card held or no-card
   const { data: waiting } = await admin.from("jobs").select("*")
     .eq("status", "requested").is("driver_id", null).is("scheduled_for", null)
@@ -1201,19 +1218,33 @@ async function onDemandNudgeTick(now) {
           .eq("id", j.id).is("nudged_2_at", null).eq("status", "requested").is("driver_id", null).select("id").maybeSingle();
         if (got) {
           await pushTo([j.customer_id], canRaise
-            ? { title: "Last chance before it expires", body: "Still no driver. Raising your offer now is the best way to get picked up before this expires.", tag: `job-${j.id}`, url: `/?job=${j.id}` }
-            : { title: "Still looking for a driver", body: "Your offer's at the max and still live — we'll keep trying until it expires.", tag: `job-${j.id}`, url: `/?job=${j.id}` });
+            ? { title: "Still no driver yet", body: "Your request stays open until a driver takes it or you cancel. Raising your offer is the best way to get picked up sooner.", tag: `job-${j.id}`, url: `/?job=${j.id}` }
+            : { title: "Still looking for a driver", body: "Your offer's at the max. It stays open until a driver takes it or you cancel.", tag: `job-${j.id}`, url: `/?job=${j.id}` });
           out.nudged += 1;
         }
       }
-      // 45-minute expiry (expires_at): release the hold, tell them, invite a rebook
-      if (j.expires_at && new Date(j.expires_at).getTime() <= now) {
+      // Still open hours later: ask if they still need it (2 hrs in, then every 12 hrs,
+      // daytime only), so a driver doesn't show up to a driveway that's already clear.
+      else if (j.nudged_2_at && age >= CHECK_FIRST_H * H && isDaytime(now)) {
+        const first = new Date(j.created_at).getTime() + CHECK_FIRST_H * H;
+        const mark = first + Math.floor((now - first) / (CHECK_EVERY_H * H)) * CHECK_EVERY_H * H;
+        if (new Date(j.nudged_2_at).getTime() < mark) {
+          const { data: got } = await admin.from("jobs").update({ nudged_2_at: iso(now) })
+            .eq("id", j.id).eq("nudged_2_at", j.nudged_2_at).eq("status", "requested").is("driver_id", null).select("id").maybeSingle();
+          if (got) {
+            await pushTo([j.customer_id], { title: "Still need this plowed?", body: "Your request is still open. It stays open until a driver takes it. If you don't need it anymore, tap to cancel. You won't be charged.", tag: `job-${j.id}`, url: `/?job=${j.id}` });
+            out.checkedIn += 1;
+          }
+        }
+      }
+      // Backstop: the card hold is about to run out (OPEN_DAYS). Release it and tell them.
+      if (openUntil(j) <= now) {
         const { data: got } = await admin.from("jobs").update({ status: "expired", payment_status: j.payment_status === "not_required" ? "not_required" : "canceled" })
           .eq("id", j.id).eq("status", "requested").is("driver_id", null).select("id").maybeSingle();
         if (got) {
           if (stripe && j.payment_status === "authorized") { try { await releaseHold(j); } catch (e) { await logServerError("nudge expire: release hold", e, { jobId: j.id }); } }
           await pushTo([j.customer_id], { title: "No driver found — you weren't charged",
-            body: "No one picked up this time. Tap to try again, or raise your offer to get picked up faster.", tag: `job-${j.id}`, url: "/?rebook=1" });
+            body: "Your card hold ran out, so we closed your request. Tap to send it again if you still need it.", tag: `job-${j.id}`, url: "/?rebook=1" });
           out.odExpired += 1;
         }
       }
@@ -1320,6 +1351,7 @@ async function proofTick(now) {
 async function sweep(req) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.authorization !== `Bearer ${secret}`) throw new HttpError(401, "Unauthorized");
+  await keepOpen(); // before looking for expired holds below
   const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
   const { data: stale } = await admin.from("jobs").select("*")
     .in("payment_status", ["pending", "authorized"])

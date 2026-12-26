@@ -536,7 +536,7 @@ function persistNewJob(dispatch, order, userId) {
       // Now that the row is confirmed saved, tell the customer it's really booked.
       const sched = row.status === "scheduled";
       notify(dispatch, { kind: "job", title: sched ? "Plow scheduled" : "Offer sent",
-        body: sched ? "Drivers can claim it now. You'll be asked to hold your card next." : "Finding a nearby driver for your property.", role: "rider" });
+        body: sched ? "Drivers can claim it now. You'll be asked to hold your card next." : "It stays open until a driver takes it or you cancel.", role: "rider" });
     })
     .catch((e) => {
       logError(e, "sending a booking");
@@ -2679,7 +2679,7 @@ function RiderHome({ go }) {
           <p style={{ ...sub, margin: "0 0 16px" }}>
             {schedAt
               ? <>This is booked for <b style={{ color: C.ice }}>{schedAt.label}</b>. A driver comes during that window — <b style={{ color: C.ice }}>not right now</b>. You'll see it in your plows once a driver claims it.</>
-              : <>A nearby driver gets this the moment you send it and heads over — usually within minutes. If you meant a specific day instead, close this and tap <b style={{ color: C.ice }}>"Schedule for later."</b></>}
+              : <>A nearby driver gets this the moment you send it and heads over — usually within minutes. <b style={{ color: C.ice }}>If it takes longer, your request stays open until a driver takes it or you cancel.</b> If you meant a specific day instead, close this and tap <b style={{ color: C.ice }}>"Schedule for later."</b></>}
           </p>
           <div style={{ display: "flex", gap: 11, alignItems: "flex-start", padding: "13px 14px", borderRadius: 14,
             background: C.night2, border: `1px solid ${C.line}`, marginBottom: 18 }}>
@@ -2968,7 +2968,7 @@ function PaymentSheet({ amount, jobId, onAuthorized, onClose, scheduled }) {
       <h3 style={{ font: `800 31px ${FD}`, textTransform: "uppercase", margin: "8px 0 4px" }}>${amount}</h3>
       <p style={{ ...sub, marginBottom: 16 }}>{scheduled
         ? "Your scheduled plow goes on drivers' routes once your card is held. You're only charged after it's plowed. If no driver makes it, the hold is released."
-        : "Your offer goes to drivers once your card is held. You're only charged after the job is done. If nobody takes it, the hold is released."}</p>
+        : "Your offer goes to drivers once your card is held, and stays open until a driver takes it or you cancel. You're only charged after the job is done. If nobody takes it within 6 days, the hold is released."}</p>
       {err ? (
         <div style={{ padding: "14px 16px", background: C.slate, borderRadius: 12, border: `1px solid ${C.danger}55` }}>
           <p style={{ font: `600 13px ${FB}`, color: C.danger, margin: 0 }}>{err}</p>
@@ -3216,7 +3216,7 @@ function RiderTracking() {
     return () => { on = false; clearInterval(iv); };
   }, [LIVE, o.jobId, o.state]);
 
-  // ---- LIVE: offers expire after 20 minutes if nobody takes them ----
+  // ---- LIVE: a request stays open until a driver takes it or the customer cancels ----
   const [now, setNow] = useState(Date.now());
   const needsCard = LIVE && !!o.jobId && o.paymentStatus === "pending";
   const paidJob = LIVE && o.paymentStatus && o.paymentStatus !== "not_required";
@@ -3225,15 +3225,6 @@ function RiderTracking() {
     const iv = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(iv);
   }, [LIVE, o.state, o.expiresAt, needsCard]);
-  const leftMs = LIVE && o.expiresAt && !needsCard ? Math.max(0, o.expiresAt - now) : null;
-  useEffect(() => {
-    if (leftMs !== 0 || o.state !== "requested") return;
-    (paidJob ? cancelJobPaid(o.jobId, "expired").catch(() => null) : expireJob(o.jobId)).then(() => fetchJob(o.jobId)).then((r) => {
-      if (r?.data?.status === "requested" || r?.data?.status === "expired") applyRow({ ...r.data, status: "expired" });
-      else applyRow(r?.data);
-    });
-  }, [leftMs === 0]);
-  const mmss = leftMs != null ? `${Math.floor(leftMs / 60000)}:${String(Math.floor(leftMs / 1000) % 60).padStart(2, "0")}` : null;
   // Favorite drivers get the offer alone for 2 minutes; then everyone else is alerted.
   const dibsMs = LIVE && o.state === "requested" && o.exclusiveUntil && !needsCard ? Math.max(0, o.exclusiveUntil - now) : 0;
   const favCount = (o.preferredDriverIds || []).length;
@@ -3350,7 +3341,7 @@ function RiderTracking() {
   const line = finding ? (LIVE ? (needsCard ? "Hold your card to send your offer to drivers"
         : !o.jobId ? "Sending your offer…"
         : dibsMs > 0 ? `${dibsToFavs ? `Sent to your favorite driver${favCount === 1 ? "" : "s"} first` : "Sent to top-rated drivers nearby first"} · everyone else sees it in ${Math.floor(dibsMs / 60000)}:${String(Math.floor(dibsMs / 1000) % 60).padStart(2, "0")}`
-        : `Your $${o.quote?.offer} offer is live for drivers nearby${mmss ? ` · ${mmss} left` : ""}`)
+        : `Your $${o.quote?.offer} offer is live for drivers nearby. It stays open until a driver takes it or you cancel.`)
       : "Sent to plows near you — usually under 2 minutes")
     : shownArrived ? `${first} is clearing ${o.property?.label?.toLowerCase() === "home" ? "your driveway" : (o.property?.label || "your property")}`
     : ahead > 0 ? `${first} is finishing ${ahead} job${ahead > 1 ? "s" : ""} first, then heading to you`
@@ -3368,7 +3359,7 @@ function RiderTracking() {
         <div style={{ font: `400 15.5px/1.4 ${FB}`, color: C.mist, marginTop: 8 }}>{line}</div>
       </div>
       {LIVE && <JobAlertsPrompt jobKey={o.jobId} ready={!!o.jobId && !needsCard} />}
-      {LIVE && finding && !needsCard && <RaiseOfferCard o={o} leftMs={leftMs} dibsMs={dibsMs} />}
+      {LIVE && finding && !needsCard && <RaiseOfferCard o={o} dibsMs={dibsMs} />}
 
       {/* driver checked in but never finished */}
       {LIVE && o.confirmAskedAt && !o.disputedAt && (
@@ -3435,7 +3426,7 @@ function RiderTracking() {
             borderRadius: 14, background: C.slate, border: `1px solid ${C.line}` }}>
             <span style={{ color: C.plow, display: "flex", marginTop: 1 }}><Icon e="shield" s={16} /></span>
             <span style={{ font: `400 13.5px/1.45 ${FB}`, color: C.mist }}>
-              Hang tight — your offer is in front of local plow operators now. You're only charged once one accepts and the job's done.</span>
+              You can close the app. We'll keep looking, even if it takes a while. You're only charged once the job's done, and you can cancel free before a driver arrives.</span>
           </div>
         </div>
       ) : (
@@ -3511,7 +3502,7 @@ function RiderTracking() {
         ? <PaymentSheet amount={o.quote?.riderTotal} jobId={o.jobId} onClose={() => cancelOffer(true)}
             onAuthorized={(job) => {
               dispatch({ type: "ORDER_STATE", patch: { paymentStatus: "authorized",
-                expiresAt: job?.expires_at ? new Date(job.expires_at).getTime() : Date.now() + 20 * 60 * 1000,
+                expiresAt: job?.expires_at ? new Date(job.expires_at).getTime() : null,
                 exclusiveUntil: job?.exclusive_until ? new Date(job.exclusive_until).getTime() : null,
                 preferredDriverIds: job?.preferred_driver_ids || [] } });
               dispatch({ type: "TOAST", msg: "Card held — your offer is live" });
@@ -3539,7 +3530,7 @@ function RiderTracking() {
 
 // A scheduled plow: when it is, who's on it, and the card hold.
 // Still waiting after a few minutes: one tap to raise the offer (drivers nearby get an alert about it).
-function RaiseOfferCard({ o, leftMs, dibsMs }) {
+function RaiseOfferCard({ o, dibsMs }) {
   const { dispatch } = useStore();
   const [busy, setBusy] = useState(null);
   const [, tick] = useState(0);
@@ -3563,11 +3554,11 @@ function RaiseOfferCard({ o, leftMs, dibsMs }) {
   };
   const adds = [5, 10, 15].filter((a) => offer + a <= 500);
   return (
-    <div style={{ marginTop: 14, background: C.slate, border: `1px solid ${stage === 2 ? C.danger : C.amber}66`, borderRadius: 18, padding: 16 }}>
-      <div style={{ font: `600 16px ${FB}`, color: C.ice }}>{stage === 2 ? "Still no driver — expires soon" : "No driver yet"}</div>
+    <div style={{ marginTop: 14, background: C.slate, border: `1px solid ${C.amber}66`, borderRadius: 18, padding: 16 }}>
+      <div style={{ font: `600 16px ${FB}`, color: C.ice }}>{stage === 2 ? "Still no driver" : "No driver yet"}</div>
       <div style={{ font: `400 14px/1.45 ${FB}`, color: C.mist, marginTop: 4 }}>
         {stage === 2
-          ? `This offer expires at 45 minutes. Raising your $${offer} offer now is the best way to get picked up before it does — drivers nearby get an alert.`
+          ? `Your request is still open, and it won't expire on you. Raising your $${offer} offer is the best way to get picked up sooner. Drivers nearby get an alert.`
           : `Drivers nearby may be busy. Raising your $${offer} offer gets you noticed first, and they get an alert about it.`}</div>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${adds.length}, 1fr)`, gap: 8, marginTop: 12 }}>
         {adds.map((a) => (
@@ -5033,7 +5024,7 @@ function ActivePlows({ onTab }) {
   const rows = res?.data || [];
   const name = (j) => j.driver?.name?.split(" ")[0] || "Your driver";
   const status = (j) => j.paymentStatus === "pending" ? ["Not sent yet — needs your card", C.amber]
-    : j.state === "requested" ? ["Looking for a driver", C.amber]
+    : j.state === "requested" ? ["Looking for a driver · stays open until you cancel", C.amber]
     : j.state === "scheduled" ? (j.checkedInAt ? [`${name(j)} is confirmed`, C.push] : j.driverId ? [`${name(j)} claimed it`, C.plow] : ["Waiting for a driver to claim it", C.amber])
     : j.state === "plowing" ? [`${name(j)} is plowing now`, C.push] : j.arrivedAt ? [`${name(j)} is at your property`, C.push] : [`${name(j)} is on the way`, C.push];
   const open = (j) => { dispatch({ type: "SET_ORDER", order: j }); onTab("home"); };
