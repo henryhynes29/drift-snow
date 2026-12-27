@@ -6,6 +6,7 @@
 // exactly why every action checks the owner list first.
 import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo } from "./_lib.js";
 import { forecastSnow, sendSnowAlert } from "./_weather.js";
+import { analytics } from "./_analytics.js";
 
 const OWNERS = (process.env.OWNER_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 const num = (v) => Number(v || 0);
@@ -612,6 +613,9 @@ const ACTIONS = {
     return { days: dayRows, funnel: size(total),
       sources: Object.entries(bySource).map(([source, s]) => ({ source, ...size(s) })).sort((a, b) => b.visited - a.visited || b.booked - a.booked) };
   },
+
+  // ---------- any period, compared with any other (read only) ----------
+  async analytics(body) { return await analytics(body); },
 
   // ---------- where sign-ups come from (?ref= links) ----------
   async sources() {

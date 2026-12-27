@@ -4,21 +4,34 @@ import { C } from "../theme.js";
 import Icon from "../Icon.jsx";
 import ZoomImage from "../ZoomImage.jsx";
 import { releasePayout, resolveDispute, refundJob } from "../lib/payments.js";
-import { api, money, when, day, ago, minsSince, plural, street, JOB_KIND, METHOD, ISSUE, CAN_CANCEL, stageOf, statusOf, canRefund, payoutSetUp, useLoad, useOwner, useUi,
+import { api, money, when, day, ago, minsSince, plural, street, JOB_KIND, METHOD, ISSUE, CAN_CANCEL, digits, stageOf, statusOf, canRefund, payoutSetUp, useLoad, useOwner, useUi,
   Btn, Pill, Status, Payment, Payout, Doc, Seg, Section, Card, Row, Stat, Stats, Facts, Empty, Loaded, Search, Sheet, copyText } from "./core.jsx";
 const LiveMap = lazy(() => import("../PropertyMap.jsx").then((m) => ({ default: m.LiveMap })));
 
 // ---------- pop-up sheets: anything can open a job, driver, problem or message ----------
 const Nav = createContext(null);
 export const useNav = () => useContext(Nav);
-export function SheetHost({ go, children }) {
+export function SheetHost({ go, backRef, children }) {
   const [stack, setStack] = useState([]);
   const open = (type, ref) => setStack((s) => [...s, { type, ref, k: Math.random() }]);
   const close = () => setStack((s) => s.slice(0, -1));
   const nav = { open, close, go: (where) => { setStack([]); go(where); } };
+  if (backRef) backRef.current = () => { if (!stack.length) return false; close(); return true; };
   return <Nav.Provider value={nav}>{children}{stack.map((x, i) => {
     const S = SHEETS[x.type]; return S ? <S key={x.k} v={x.ref} onClose={close} z={50 + i} /> : null; })}</Nav.Provider>;
 }
+
+// Someone on a job, with call and text one tap away.
+export function Person({ role, name, phone, onOpen, text }) {
+  const d = digits(phone), sms = d && `sms:${d}${text ? `?&body=${encodeURIComponent(text)}` : ""}`;
+  return <div className="o-person"><div><small>{role}</small><b>{onOpen ? <button type="button" className="o-link" onClick={onOpen}>{name}</button> : name}</b>{phone && <small>{phone}</small>}</div>
+    {sms && <a className="o-round" href={sms} aria-label={`Text ${name}`}><Icon name="chat" s={20} /></a>}{d && <a className="o-round" href={`tel:${d}`} aria-label={`Call ${name}`}><Icon name="phone" s={20} /></a>}</div>;
+}
+export function usePeople(j) {
+  const o = useOwner();
+  return { cust: j && (o.customers.data?.customers || []).find((c) => c.id === j.customerId), drv: j && (o.drivers.data?.drivers || []).find((d) => d.id === j.driverId) };
+}
+const STEP = (j) => ({ waiting: 0, scheduled: j.driver ? 1 : 0, active: j.status === "plowing" ? 2 : 1, done: 3 })[stageOf(j)];
 
 const fail = (ui, what) => (e) => ui.say(`${what}: ${e.message}`, true);
 
@@ -26,10 +39,10 @@ const fail = (ui, what) => (e) => ui.say(`${what}: ${e.message}`, true);
 function JobSheet({ v, onClose, z }) {
   const o = useOwner(), ui = useUi(), nav = useNav();
   const j = o.jobList.find((x) => x.id === v);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), { cust, drv: driver } = usePeople(j);
   if (!j) return <Sheet title="Job" onClose={onClose} z={z}><Empty>This job isn't in the recent list anymore.</Empty></Sheet>;
   const s = stageOf(j), plowN = (j.zones || []).filter((x) => x.mode === "plow").length, pushN = (j.zones || []).filter((x) => x.mode === "push").length;
-  const driver = (o.drivers.data?.drivers || []).find((d) => (d.name || d.email) === j.driver);
+  const step = STEP(j);
   const cancel = async () => {
     const ok = await ui.confirm({ title: "Cancel this job?", danger: true, yes: "Cancel the job", no: "Keep it",
       body: <>{j.customer || "The customer"} · {street(j.address)} · {money(j.price)}<br /><br />Any card hold is released and nobody is charged. They get an alert that says "Your plow was cancelled"{j.driver ? `, and ${j.driver} is told it's off their route` : ""}. This can't be undone.</> });
@@ -45,18 +58,20 @@ function JobSheet({ v, onClose, z }) {
   };
   return <Sheet title={street(j.address)} sub={(j.address || "").split(",").slice(1).join(",").trim() || undefined} onClose={onClose} z={z}>
     <div className="o-pills"><Status j={j} />{j.payment && s !== "unfinished" && <Payment v={j.payment} />}</div>
+    {step != null && <ol className="o-steps" aria-label="Progress">{["Booked", "Driver", "Plowing", "Done"].map((l, i) => <li key={l} className={i <= step ? "on" : ""} aria-current={i === step ? "step" : undefined}>{l}</li>)}</ol>}
     {j.mapImg && <div style={{ marginTop: 14 }}><div style={{ aspectRatio: "4 / 3", borderRadius: 14, overflow: "hidden" }}><ZoomImage fill src={j.mapImg} alt="Property with plow zones" /></div></div>}
     {j.zones && <p className="o-note" style={{ marginTop: 8 }}>{plowN || pushN ? `${plural(plowN, "plow area")}${pushN ? ` · ${plural(pushN, "snow-pile spot")}` : ""}` : "The customer didn't draw plow areas."}{j.hazards?.length ? ` · ${plural(j.hazards.length, "hazard")} marked` : ""}</p>}
     <Facts rows={[
       ["Job", JOB_KIND[j.kind] || j.kind || "Driveway plow"],
       j.scheduledFor && ["Scheduled for", when(j.scheduledFor)],
-      ["Customer", j.customer || "—"],
-      ["Driver", j.driver || "No driver yet"],
       j.createdAt && ["Booked", when(j.createdAt)],
       j.completedAt && s === "done" && ["Finished", when(j.completedAt)],
       j.sqft ? ["Size", `${Number(j.sqft).toLocaleString()} sq ft`] : null,
     ]} />
-    {j.note && <Card><small style={{ color: C.mist }}>Customer note</small><div>{j.note}</div></Card>}
+    <h3>People</h3>
+    <Card className="list"><Person role="Customer" name={j.customer || cust?.name || "Customer"} phone={cust?.phone} onOpen={j.customerId ? () => nav.open("customer", { id: j.customerId, name: j.customer }) : undefined} />
+      {j.driver ? <Person role="Driver" name={j.driver} phone={driver?.phone} onOpen={driver ? () => nav.open("driver", driver) : undefined} /> : <div className="o-person"><div><small>Driver</small><b>{s === "waiting" ? `Nobody yet, waiting ${ago(j.createdAt)}` : "Nobody yet"}</b></div></div>}</Card>
+    {j.note && <Card className="gap"><small style={{ color: C.mist }}>Customer note</small><div>{j.note}</div></Card>}
     <h3>Money</h3>
     <Facts rows={[
       ["Customer total", money(j.price)], j.driverPay != null && ["Driver's pay", money(j.driverPay)], j.fee != null && ["DRIFT's cut", money(j.fee)],
@@ -67,7 +82,7 @@ function JobSheet({ v, onClose, z }) {
     {j.refundNote && <p className="o-note" style={{ marginTop: 8, whiteSpace: "pre-line" }}>{j.refundNote}</p>}
     <div className="o-actions">
       {j.photoCount > 0 && <Btn icon="camera" onClick={() => nav.open("photos", j)}>{`See ${plural(j.photoCount, "photo")}`}</Btn>}
-      {driver && <Btn icon="user" onClick={() => nav.open("driver", driver)}>Open driver</Btn>}
+      {j.address && !["done", "canceled"].includes(s) && <a className="o-btn" target="_blank" rel="noopener" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(j.address)}`}><Icon name="pin" s={18} />Directions</a>}
       {s === "waiting" && <Btn icon="bell" kind="main" onClick={() => nav.open("message", { audience: "online_drivers", preset: 0 })}>Alert drivers</Btn>}
       {s === "scheduled" && !j.driver && <Btn icon="bell" kind="main" onClick={() => nav.open("message", { audience: "drivers" })}>Message all drivers</Btn>}
       {canRefund(j) && <Btn icon="undo" onClick={() => nav.open("refund", j)}>Refund</Btn>}
@@ -116,14 +131,13 @@ function RefundSheet({ v: from, onClose, z }) {
 function IssueSheet({ v: r, onClose, z }) {
   const o = useOwner(), ui = useUi(), nav = useNav(), [busy, setBusy] = useState(false);
   const done = async () => { setBusy(true); try { await api("resolve-issue", { id: r.id }); ui.say("Marked handled."); o.refresh("issues", "summary"); onClose(); } catch (e) { fail(ui, "Couldn't save")(e); setBusy(false); } };
-  const person = (p) => (p ? <>{p.name}{p.phone && <><br /><a href={`tel:${p.phone}`} style={{ color: "var(--main)" }}>{p.phone}</a></>}</> : "—");
   const live = o.jobList.find((j) => j.id === r.job_id), known = !!live;
   const refundable = canRefund(live?.payment ? live : { payment: r.job?.payment_status, price: r.job?.price, refunded: r.job?.refunded_amount });
   return <Sheet title={ISSUE[r.kind] || r.kind} sub={`${street(r.address)} · ${when(r.created_at)}`} onClose={onClose} z={z}>
     <div className="o-pills">{r.urgent && <Pill v={["Urgent", "bad"]} />}{r.redo && <Pill v={["Wants a redo", "warn"]} />}{r.released && <Pill v={["Driver gave the job back", "warn"]} />}</div>
     {r.note && <Card className="gap"><div>“{r.note}”</div></Card>}
     {r.photoUrls?.length > 0 && <div className="o-photos" style={{ marginTop: 12 }}>{r.photoUrls.map((u, i) => <div className="o-photo" key={i}><ZoomImage fill src={u} alt={`Reported problem ${i + 1}`} /></div>)}</div>}
-    <div style={{ marginTop: 10 }}><Facts rows={[["Reported by", `${r.reporter?.name || ""} (${r.byDriver ? "driver" : "customer"})`.trim()], ["Customer", person(r.customer)], ["Driver", person(r.driver)]]} /></div>
+    <Card className="list gap">{r.customer && <Person role={r.byDriver ? "Customer" : "Customer, reported this"} name={r.customer.name} phone={r.customer.phone} />}{r.driver && <Person role={r.byDriver ? "Driver, reported this" : "Driver"} name={r.driver.name} phone={r.driver.phone} />}</Card>
     <div className="o-actions">
       {known && <Btn icon="receipt" onClick={() => nav.open("job", r.job_id)}>Open job</Btn>}
       {!r.byDriver && r.job && refundable && <Btn icon="undo" onClick={() => nav.open("refund", r.job)}>Refund</Btn>}
@@ -157,20 +171,25 @@ function HeldSheet({ v: j, onClose, z }) {
   </Sheet>;
 }
 function DoubleSheet({ v: ids, onClose, z }) {
-  const o = useOwner(), jobs = o.jobList.filter((j) => ids.includes(j.id));
+  const o = useOwner(), jobs = o.jobList.filter((j) => ids.includes(j.id)), { cust } = usePeople(jobs[0]), first = (cust?.name || "").split(" ")[0];
   return <Sheet title="Same address, more than one job" sub={street(jobs[0]?.address)} onClose={onClose} z={z}>
     <p className="o-body">Different job types can both be real. Two of the same type usually means they booked again to change something, so check with the customer before you cancel one.</p>
-    <Card className="list gap">{jobs.map((j) => <JobRow key={j.id} j={j} byKind />)}</Card></Sheet>;
+    <Card className="list gap">{jobs.map((j) => <JobRow key={j.id} j={j} byKind />)}</Card>
+    {cust && <Card className="list gap"><Person role="Ask the customer" name={cust.name || "Customer"} phone={cust.phone} text={`Hi${first ? ` ${first}` : ""}, it's DRIFT Plowing. I see ${jobs.length} requests for ${street(jobs[0]?.address)}: ${jobs.map((j) => `${(JOB_KIND[j.kind] || "job").toLowerCase()} for ${money(j.price)}`).join(" and ")}. Did you want ${jobs.length === 2 ? "both" : "all of them"}, or should I cancel one? You won't be charged for a canceled one.`} /></Card>}</Sheet>;
 }
 export function openNeed(nav, n) {
   if (n.type === "job") nav.open("job", n.ref.id); else if (n.type === "money") nav.go("money"); else nav.open(n.type, n.ref);
 }
-export function NeedsList({ limit, onMore }) {
+export function NeedsList({ limit, onMore, split }) {
   const o = useOwner(), nav = useNav(), list = limit ? o.needs.slice(0, limit) : o.needs;
   if (!o.needsReady) return <Card><p className="o-empty" aria-busy="true">Checking…</p></Card>;
+  const rows = (l) => l.map((n) => <Row key={n.key} icon={n.icon} tone={n.bad ? "bad" : "warn"} title={n.title} sub={n.sub} action={n.action} onClick={() => openNeed(nav, n)} />);
+  const soon = list.filter((n) => n.rank <= 4), later = list.filter((n) => n.rank > 4);
+  if (split && list.length) return <>{o.failed.length > 0 && <p className="o-warn" role="alert">Couldn't check {o.failed.join(", ")}. <button type="button" className="o-link" onClick={() => o.refresh()}>Try again</button></p>}
+    <div className="o-page">{soon.length > 0 && <Section title="Do now"><Card className="list need">{rows(soon)}</Card></Section>}{later.length > 0 && <Section title="When you have a minute"><Card className="list">{rows(later)}</Card></Section>}</div></>;
   return <>
     {o.failed.length > 0 && <p className="o-warn" role="alert">Couldn't check {o.failed.join(", ")}. <button type="button" className="o-link" onClick={() => o.refresh()}>Try again</button></p>}
-    {list.length ? <Card className="list need">{list.map((n) => <Row key={n.key} icon={n.icon} tone={n.bad ? "bad" : "warn"} title={n.title} sub={n.sub} action={n.action} onClick={() => openNeed(nav, n)} />)}
+    {list.length ? <Card className="list need">{rows(list)}
       {limit && o.needs.length > limit && <Row icon="plus" title={`${o.needs.length - limit} more`} onClick={onMore} />}</Card>
       : o.failed.length === 0 && <Card className="o-allgood"><span className="o-ico good"><Icon name="check" s={20} /></span><span className="o-main"><b>Nothing needs you right now</b><small>Problems, waiting jobs and driver pay show up here.</small></span></Card>}
   </>;
@@ -179,8 +198,8 @@ export function NeedsList({ limit, onMore }) {
 // ---------- jobs ----------
 export function JobRow({ j, byKind }) {
   const nav = useNav(), s = stageOf(j), kind = JOB_KIND[j.kind] || "Job";
-  const time = s === "waiting" ? `${ago(j.createdAt)} so far` : s === "scheduled" ? when(j.scheduledFor) : s === "active" ? "" : when(j.completedAt || j.createdAt);
-  const short = s === "waiting" ? ["Waiting", "warn"] : s === "scheduled" && !j.driver ? ["No driver", "warn"] : s === "active" && j.status !== "plowing" ? ["On the way", "good"] : s === "unfinished" ? ["Not finished"] : statusOf(j);
+  const time = s === "waiting" ? "" : s === "scheduled" ? when(j.scheduledFor) : s === "active" ? "" : when(j.completedAt || j.createdAt);
+  const short = s === "waiting" ? [`Waiting ${ago(j.createdAt)}`, "warn"] : s === "scheduled" && !j.driver ? ["No driver", "warn"] : s === "active" && j.status !== "plowing" ? ["On the way", "good"] : s === "unfinished" ? ["Not finished"] : statusOf(j);
   return <button type="button" className="o-row tap" onClick={() => nav.open("job", j.id)}>
     <span className="o-main"><b>{byKind ? kind : street(j.address)}</b><small>{[byKind ? null : kind, time].filter(Boolean).join(" · ")}</small><small>{[j.customer, j.driver && `Driver: ${j.driver}`].filter(Boolean).join(" · ")}</small></span>
     <span className="o-right">{money(j.price)}<Pill v={short} /></span></button>;
@@ -259,7 +278,7 @@ export function DriversPanel() {
         right={<Pill v={d.suspended ? ["Suspended", "bad"] : d.is_online ? ["Online", "good"] : ["Offline"]} />} onClick={() => nav.open("driver", d)} />) : <Empty>No drivers match.</Empty>}</Card></div>; }}</Loaded>;
 }
 export function CustomersPanel() {
-  const nav = useNav(), r = useLoad("customers"), [q, setQ] = useState(""), [n, setN] = useState(40), [f, setF] = useState("all");
+  const nav = useNav(), r = useOwner().customers, [q, setQ] = useState(""), [n, setN] = useState(40), [f, setF] = useState("all");
   return <Loaded r={r} what="customers">{({ customers }) => {
     const TEST = { all: () => true, plowed: (c) => c.completed > 0, booked: (c) => c.jobs > 0 && !c.completed, never: (c) => !c.jobs };
     const found = customers.filter((c) => `${c.name} ${c.email} ${c.phone}`.toLowerCase().includes(q.trim().toLowerCase())), shown = found.filter(TEST[f]);
@@ -269,10 +288,11 @@ export function CustomersPanel() {
       {shown.length > n && <Btn full onClick={() => setN(n + 40)}>Show more</Btn>}</div>; }}</Loaded>;
 }
 function CustomerSheet({ v, onClose, z }) {
-  const r = useLoad("customers"), o = useOwner(), c = r.data?.customers.find((x) => x.id === v.id) || (v.email ? v : null), nm = c?.name || c?.email || v.name || "Customer";
-  const jobs = (o.jobs.data?.jobs || []).filter((j) => j.customer_id === v.id).map((j) => j.id), mine = o.jobList.filter((j) => jobs.includes(j.id));
+  const o = useOwner(), r = o.customers, c = r.data?.customers.find((x) => x.id === v.id) || (v.email ? v : null), nm = c?.name || c?.email || v.name || "Customer";
+  const mine = o.jobList.filter((j) => j.customerId === v.id);
   return <Sheet title={nm} onClose={onClose} z={z}>
-    {c ? <Facts rows={[["Email", c.email || "—"], ["Phone", c.phone ? <a href={`tel:${c.phone}`} style={{ color: "var(--main)" }}>{c.phone}</a> : "—"], ["Joined", day(c.created_at)], ["Came from", c.ref_source || "No link"], ["Bookings", c.jobs ?? "—"], ["Done", c.completed ?? "—"], ["Spent", c.spent != null ? money(c.spent) : "—"]]} />
+    {c && <Card className="list"><Person role="Customer" name={nm} phone={c.phone || "No phone number"} /></Card>}
+    {c ? <Facts rows={[["Email", c.email || "—"], ["Joined", day(c.created_at)], ["Came from", c.ref_source || "No link"], ["Bookings", c.jobs ?? "—"], ["Done", c.completed ?? "—"], ["Spent", c.spent != null ? money(c.spent) : "—"]]} />
       : r.error ? <p className="o-err">Couldn't load details: {r.error}</p> : <Empty>{r.data ? "No customer record found." : "Loading…"}</Empty>}
     <h3>Recent jobs</h3><Card className="list">{mine.length ? mine.map((j) => <JobRow key={j.id} j={j} />) : <Empty>None in the latest 150 jobs.</Empty>}</Card></Sheet>;
 }
@@ -295,7 +315,7 @@ function DriverSheet({ v, onClose, z }) {
   };
   return <Sheet title={r.data?.profile?.name || v.name || "Driver"} sub={r.data?.profile?.truck || v.truck || undefined} onClose={onClose} z={z}><Loaded r={r} what="this driver">{(d) => { const p = d.profile; return <>
     <div className="o-pills">{p.suspended ? <Pill v={["Suspended", "bad"]} /> : <Pill v={p.is_online ? ["Online", "good"] : ["Offline"]} />}{row && <Pill v={row.notificationsOn ? [`Alerts on${row.deviceCount > 1 ? `, ${row.deviceCount} phones` : ""}`, "good"] : ["Alerts off", "warn"]} />}{row && <Pill v={row.appInstalled ? ["Has the app", "good"] : ["No app"]} />}{row?.level && <Pill v={[row.level[0].toUpperCase() + row.level.slice(1), "info"]} />}</div>
-    <div className="o-actions"><Btn icon="bell" kind="main" disabled={p.suspended} onClick={() => nav.open("message", { audience: "one_driver", driverId: p.id })}>Message</Btn>{p.phone && <a className="o-btn" style={{ textDecoration: "none" }} href={`tel:${p.phone}`}><Icon name="phone" s={18} />Call</a>}</div>
+    <div className="o-actions"><Btn icon="bell" kind="main" disabled={p.suspended} onClick={() => nav.open("message", { audience: "one_driver", driverId: p.id })}>Send alert</Btn>{digits(p.phone) && <><a className="o-btn" href={`sms:${digits(p.phone)}`}><Icon name="chat" s={18} />Text</a><a className="o-btn" href={`tel:${digits(p.phone)}`}><Icon name="phone" s={18} />Call</a></>}</div>
     <h3>Details</h3><Facts rows={[["Phone", p.phone || "—"], ["Email", p.email || "—"], ["Equipment", (p.tools || []).join(", ") || "—"], ["Works within", p.home_radius_mi ? `${p.home_radius_mi} miles` : "Any distance"], ["Joined", day(p.created_at)], ["Rating", p.rating ? `${Number(p.rating).toFixed(1)} (${p.ratings_count || 0})` : "No ratings yet"], ["Jobs done", p.jobs_count || 0], row && ["Earned", money(row.earned)],
       ["Late cancels", `${p.late_cancels || 0}${(p.late_cancels || 0) >= 3 ? ", consider suspending" : ""}`]]} />
     <p className="o-note" style={{ marginTop: 6 }}>Late cancels are scheduled jobs dropped within 3 hours, or a missed check-in.</p>
@@ -314,19 +334,15 @@ function DriverSheet({ v, onClose, z }) {
 }
 
 // ---------- money ----------
-export function MoneyPanel() {
-  const o = useOwner(), [range, setRange] = useState("last7");
-  return <Loaded r={o.summary} what="money">{(d) => { const m = d.money[range]; return <div className="o-page" style={{ gap: 12 }}>
-    <Seg label="Period" value={range} onChange={setRange} options={[["last7", "7 days"], ["last30", "30 days"], ["allTime", "All time"]]} />
-    <Stats><Stat label="You made (est.)" value={money(m.profitEst)} tone="good" sub="DRIFT's cut minus card fees" /><Stat label="Customers paid" value={money(m.gross)} sub={`${plural(m.jobs, "charged job")} · ${money(m.tips)} tips on top${m.refunds ? ` · ${money(m.refunds)} refunded` : ""}`} />
-      <Stat label="Drivers' share" value={money(m.driverPay)} sub="80% of offers plus call-out fees. Tips are extra." /><Stat label="DRIFT's cut" value={money(m.driftRevenue)} sub="$5 fee plus 20% of each offer" /><Stat label="Card fees (est.)" value={money(m.stripeFeesEst)} sub="2.9% + 30¢ a charge. Exact in Stripe." />
-      {d.stripeBalance && <Stat label={`In Stripe${d.stripeBalance.livemode ? "" : " (test mode)"}`} value={money(d.stripeBalance.available)} sub={`${money(d.stripeBalance.pending)} still clearing`} />}</Stats></div>; }}</Loaded>;
-}
 export function PayoutsPanel() {
   const o = useOwner(), ui = useUi(), [busy, setBusy] = useState(null);
-  const heldFor = (name) => (o.watch.data?.held || []).filter((h) => h.driver === name).length;
+  const heldFor = (r) => o.jobList.filter((j) => j.payout === "held" && j.driverId === r.id).length || (o.watch.data?.held || []).filter((h) => h.driver === r.name).length;
+  // Opens the pay app; you still check the name and press send yourself.
+  const payLink = (r) => { const h = String(r.handle || "").trim();
+    if (r.method === "cashapp" && /^\$?[A-Za-z][A-Za-z0-9_-]*$/.test(h)) return `https://cash.app/$${h.replace(/^\$/, "")}/${r.owed}`;
+    if (r.method === "venmo" && /^@?[A-Za-z0-9_-]*[A-Za-z][A-Za-z0-9_-]*$/.test(h)) return `https://venmo.com/u/${h.replace(/^@/, "")}`; return null; };
   const pay = async (r) => {
-    const how = METHOD[r.method] || r.method, held = heldFor(r.name);
+    const how = METHOD[r.method] || r.method, held = heldFor(r);
     const a = await ui.confirm({ title: `Did you send ${money(r.owed)}?`, yes: "Yes, mark paid", no: "Not yet", input: { label: "Transaction note (optional)", placeholder: "Venmo confirmation number" },
       body: <>Send it to <b>{r.name}</b> in {how} at <b>{r.handle}</b> first. This doesn't move money. It records the payment and tells the driver they've been paid.{held > 0 && <><br /><br /><b>{plural(held, "job")} on hold is included in this amount.</b> Check {held === 1 ? "it" : "them"} before you pay.</>}</> });
     if (!a) return; setBusy(r.id);
@@ -339,7 +355,7 @@ export function PayoutsPanel() {
       {o.summary.data && o.summary.data.jobs.owedToDrivers > d.totalOwed && <p className="o-warn" style={{ margin: "0" }}>Finished driver pay adds up to {money(o.summary.data.jobs.owedToDrivers)} before tips, which is more than the total here. A driver you owe hasn't added payout info yet.</p>}
       {owed.map((r) => <Card key={r.id}><div className="o-sechead"><div><b style={{ fontSize: 17 }}>{r.name}</b><div style={{ color: "var(--mid)", fontSize: 14 }}>{plural(r.owedJobs, "job")}{r.phone ? ` · ${r.phone}` : ""}</div></div><strong style={{ font: "800 28px/1 'Big Shoulders Display',sans-serif" }}>{money(r.owed)}</strong></div>
         <Facts rows={[[METHOD[r.method] || r.method, r.handle || <span style={{ color: "var(--bad)" }}>No handle saved</span>], ["Paid so far", money(r.paidToDate)], ["Last paid", r.lastPaidAt ? day(r.lastPaidAt) : "Never"]]} />
-        <div className="o-actions">{r.handle && <Btn icon="doc" onClick={() => copy(r.handle)}>Copy handle</Btn>}<Btn kind="main" busy={busy === r.id} disabled={!r.handle || !!busy} onClick={() => pay(r)}>Mark paid</Btn></div></Card>)}
+        <div className="o-actions">{r.handle && <Btn icon="doc" onClick={() => copy(r.handle)}>Copy handle</Btn>}{payLink(r) && <a className="o-btn" target="_blank" rel="noopener" href={payLink(r)}><Icon name="send" s={18} />Open {METHOD[r.method]}</a>}<Btn kind="main" busy={busy === r.id} disabled={!r.handle || !!busy} onClick={() => pay(r)}>Mark paid</Btn></div></Card>)}
       {!owed.length && <Card><Empty>{rows.length ? "Everyone's paid up." : "No drivers have added payout info yet."}</Empty></Card>}
       {rest.length > 0 && <Section title="Paid up"><Card className="list">{rest.map((r) => <Row key={r.id} title={r.name} sub={`${METHOD[r.method] || r.method}: ${r.handle || "no handle saved"} · last paid ${r.lastPaidAt ? day(r.lastPaidAt) : "never"}`} right={money(r.paidToDate)} />)}</Card></Section>}</div>; }}</Loaded>;
 }
@@ -351,7 +367,7 @@ const PRESETS = { online_drivers: [["Jobs waiting — get moving", "Open jobs ri
 const AUD = [["online_drivers", "Drivers online now"], ["drivers", "All drivers"], ["one_driver", "One driver"], ["customers", "All customers"]];
 export function MessagePanel({ start = {}, onSent }) {
   const o = useOwner(), ui = useUi(), first = start.preset != null ? PRESETS[start.audience]?.[start.preset] : null;
-  const [aud, setAud] = useState(start.audience || "online_drivers"), [id, setId] = useState(start.driverId || ""), [title, setTitle] = useState(first?.[0] || ""), [body, setBody] = useState(first?.[1] || ""), [busy, setBusy] = useState(false), [res, setRes] = useState(null);
+  const [aud, setAud] = useState(start.audience || "online_drivers"), [id, setId] = useState(start.driverId || ""), [title, setTitle] = useState(start.title || first?.[0] || ""), [body, setBody] = useState(start.body || first?.[1] || ""), [busy, setBusy] = useState(false), [res, setRes] = useState(null);
   const one = aud === "one_driver", drivers = [...(o.drivers.data?.drivers || [])].filter((d) => !d.suspended).sort((a, b) => (a.name || a.email || "").localeCompare(b.name || b.email || "")), who = drivers.find((d) => d.id === id);
   const ready = !!(title.trim() && body.trim() && (!one || who?.notificationsOn));
   const send = async () => {
@@ -387,33 +403,13 @@ export function SnowPanel() {
     <div style={{ marginTop: 14 }}><Btn full kind="main" icon="snowflake" busy={busy} disabled={!title.trim()} onClick={send}>Send snow alert</Btn></div>{res && <p role="alert" className={res.ok ? "" : "o-err"} style={{ marginTop: 12, fontWeight: 600, color: res.ok ? "var(--good)" : undefined }}>{res.msg}</p>}</div>;
 }
 
-// ---------- reports ----------
-function Bars({ title, days, field, fmt = (v) => v }) {
-  const [on, setOn] = useState(null), vals = days.map((d) => d[field] || 0), max = Math.max(1, ...vals), d = on == null ? null : days[on], lab = (k) => new Date(`${k}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  return <Card><div className="o-statl">{title}</div><strong style={{ font: "800 28px/1.1 'Big Shoulders Display',sans-serif", display: "block", marginTop: 4 }}>{fmt(d ? d[field] || 0 : vals.reduce((a, b) => a + b, 0))}</strong><small style={{ color: "var(--dim)" }}>{d ? lab(d.day) : `Total, last ${days.length} days`}</small>
-    <div className="o-bars">{days.map((x, i) => <button type="button" key={x.day} className={on != null && on !== i ? "dim" : ""} aria-label={`${lab(x.day)}: ${fmt(vals[i])}`} aria-pressed={on === i} onClick={() => setOn(on === i ? null : i)}><i style={{ height: vals[i] ? `${Math.max(4, (vals[i] / max) * 100)}%` : 0 }} /></button>)}</div><div className="o-axis"><span>{lab(days[0].day)}</span><span>Today</span></div></Card>;
-}
-export function TrafficPanel() {
-  const r = useLoad("activity", { days: 14 });
-  return <Loaded r={r} what="visitors">{({ days }) => { const t = days[days.length - 1] || {}, y = days[days.length - 2] || {}, vs = (k) => `${y[k] ?? 0} yesterday`; return <div className="o-page" style={{ gap: 12 }}><Stats><Stat label="Visitors today" value={t.visitors ?? 0} sub={vs("visitors")} /><Stat label="Customers active" value={t.customers ?? 0} sub={vs("customers")} /><Stat label="Drivers active" value={t.drivers ?? 0} sub={`${t.online ?? 0} went online · ${vs("drivers")}`} /><Stat label="Bookings" value={t.bookings ?? 0} sub={vs("bookings")} /><Stat label="Sign-ups" value={t.signups ?? 0} sub={vs("signups")} /></Stats>
-    <div className="o-grid"><Bars title="Visits by phones, added up by day" days={days} field="visitors" /><Bars title="Signed-in people, added up by day" days={days} field="active" /><Bars title="Drivers who went online, added up by day" days={days} field="online" /></div><p className="o-note" style={{ margin: 0 }}>Visitors are phones that opened the site or app, counted once a day. Active means a signed-in customer or driver opened it.</p></div>; }}</Loaded>;
-}
-export function GrowthPanel() {
-  const [n, setN] = useState(30), r = useLoad("trends", { days: n });
-  return <div className="o-page" style={{ gap: 12 }}><Seg label="Period" value={n} onChange={setN} options={[[14, "14 days"], [30, "30 days"], [90, "90 days"]]} /><Loaded r={r} what="charts">{({ days }) => <div className="o-grid"><Bars title="Customer sign-ups" days={days} field="customers" /><Bars title="Driver sign-ups" days={days} field="drivers" /><Bars title="Jobs done" days={days} field="completed" /><Bars title="Customers paid, with tips" days={days} field="gross" fmt={money} /></div>}</Loaded></div>;
-}
+// ---------- totals and links ----------
 export function TotalsPanel() {
   const o = useOwner();
   return <Loaded r={o.summary} what="totals">{(d) => <Stats><Stat label="Customers" value={d.people.customers} sub={`${d.people.customersInstalled || 0} have the app · ${d.people.customersNotifsOn || 0} alerts on`} /><Stat label="Drivers" value={d.people.drivers} sub={`${d.people.driversOnline} online · ${d.people.driversPayoutsReady} with payout info`} /><Stat label="New in 7 days" value={d.people.newLast7} sub="Customers and drivers" /><Stat label="Suspended drivers" value={d.people.driversSuspended} />
     <Stat label="All bookings" value={d.jobs.total} sub={`${d.jobs.last7} in the last 7 days`} /><Stat label="Open now" value={d.jobs.open} sub="Not counting scheduled" /><Stat label="Done" value={d.jobs.completed} /><Stat label="Canceled or expired" value={d.jobs.cancelled} /><Stat label="Problems" value={d.jobs.failedPayments + d.jobs.disputes + (d.jobs.openIssues || 0)} sub={`${d.jobs.openIssues || 0} reported · ${d.jobs.failedPayments} failed charges · ${d.jobs.disputes} disputes`} tone={d.jobs.openIssues ? "warn" : ""} /></Stats>}</Loaded>;
 }
-const STEPS = [["visited", "Visited"], ["started", "Started mapping"], ["mapped", "Finished mapping"], ["signedUp", "Made an account"], ["booked", "Booked a plow"], ["completed", "Got plowed"]], pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : "—");
 const Mini = ({ rows }) => <div className="o-mini">{rows.map(([l, v]) => <div key={l}><b>{v}</b>{l}</div>)}</div>;
-export function FunnelPanel() {
-  const [n, setN] = useState(14), r = useLoad("activity", { days: n });
-  return <div className="o-page" style={{ gap: 12 }}><Seg label="Period" value={n} onChange={setN} options={[[7, "7 days"], [14, "14 days"], [30, "30 days"], [60, "60 days"]]} /><Loaded r={r} what="booking steps">{({ funnel, sources }) => { const top = Math.max(1, ...STEPS.map(([k]) => funnel[k] || 0)); return <><Card>{STEPS.map(([k, l], i) => <div key={k} style={{ padding: "10px 0" }}><div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}><span>{l}</span><span><b>{funnel[k] || 0}</b>{i > 0 && <small style={{ color: "var(--mid)" }}> · {pct(funnel[k] || 0, funnel[STEPS[i - 1][0]] || 0)} of the step before</small>}</span></div><div className="o-meter"><i style={{ width: `${((funnel[k] || 0) / top) * 100}%` }} /></div></div>)}<p className="o-note" style={{ margin: "8px 0 0" }}>The first three steps count phones. The last three count customer accounts.</p></Card>
-    <Section title="By link">{sources.length ? <div className="o-grid">{sources.map((s) => <Card key={s.source}><div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}><b style={{ overflowWrap: "anywhere" }}>{s.source}</b><small style={{ color: "var(--mid)", flex: "none" }}>{pct(s.booked, s.visited)} booked</small></div><Mini rows={[["Visited", s.visited], ["Started map", s.started], ["Mapped", s.mapped], ["Accounts", s.signedUp], ["Booked", s.booked], ["Plowed", s.completed]]} /></Card>)}</div> : <Empty>Nothing yet.</Empty>}</Section></>; }}</Loaded></div>;
-}
 export function LinksPanel() {
   const ui = useUi(), r = useLoad("sources"), [name, setName] = useState(""), slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, ""), link = slug ? `https://driftplowing.com/?ref=${slug}` : "";
   return <div className="o-page"><Section title="Make a tracking link" note="Use a different one for each Facebook group, ad or flyer, so you can see which ones bring people in."><Card><label className="o-label" style={{ marginTop: 0 }}>Where will you post it?<input className="o-in" value={name} onChange={(e) => setName(e.target.value)} placeholder="Hermantown moms group" /></label>{link && <p style={{ margin: "12px 0", fontWeight: 600, overflowWrap: "anywhere", userSelect: "all" }}>{link}</p>}<div style={{ marginTop: 12 }}><Btn full kind="main" icon="link" disabled={!link} onClick={async () => { const ok = await copyText(link); ui.say(ok ? "Link copied." : "Couldn't copy. Press and hold the link to copy it.", !ok); }}>Copy link</Btn></div></Card></Section>
@@ -431,4 +427,18 @@ export function ErrorsPanel() {
     <Loaded r={r} what="errors">{(d) => d.groups.length ? <><p style={{ fontWeight: 600 }}>{plural(d.total, "error")}</p>{d.groups.map((g) => { const k = `${g.kind}|${g.message}`, user = /^User report:/.test(g.message); return <Card key={k}><div className="o-sechead"><Pill v={g.kind === "server" ? ["Server", "bad"] : user ? ["Someone reported this", "info"] : ["App", "warn"]} /><small style={{ color: "var(--mid)" }}>{plural(g.count, "time")} · {plural(g.users, "person", "people")} · last {when(g.lastAt)}</small></div><div style={{ overflowWrap: "anywhere", fontWeight: 500 }}>{g.message}</div><div style={{ marginTop: 12 }}><Btn small aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>{open === k ? "Hide details" : "Details"}</Btn></div>{open === k && <pre className="o-pre">{[g.sample.url && `Page: ${g.sample.url}`, g.sample.role && `Who: ${g.sample.role}`, g.sample.ua && `Phone: ${g.sample.ua}`, g.sample.detail].filter(Boolean).join("\n\n") || "No more details."}</pre>}</Card>; })}</> : <Card><Empty>No errors in this period.</Empty></Card>}</Loaded></div>;
 }
 
-const SHEETS = { job: JobSheet, photos: PhotosSheet, refund: RefundSheet, issue: IssueSheet, dispute: DisputeSheet, held: HeldSheet, double: DoubleSheet, driver: DriverSheet, customer: CustomerSheet, message: MessageSheet };
+// ---------- one search for everything ----------
+function FindSheet({ v, onClose, z }) {
+  const o = useOwner(), nav = useNav(), [q, setQ] = useState(""), k = q.trim().toLowerCase(), num = k.replace(/[^0-9]/g, "");
+  const hit = (...f) => f.filter(Boolean).join(" ").toLowerCase().includes(k), ph = (p) => num.length >= 4 && num.length === k.replace(/[\s()+.-]/g, "").length && String(p || "").replace(/[^0-9]/g, "").includes(num);
+  const pages = v.pages.filter(([, l, about]) => !k || hit(l, about)), all = k ? { jobs: o.jobList.filter((j) => hit(j.address, j.customer, j.driver)), drivers: (o.drivers.data?.drivers || []).filter((d) => hit(d.name, d.email) || ph(d.phone)), customers: (o.customers.data?.customers || []).filter((c) => hit(c.name, c.email) || ph(c.phone)) } : { jobs: [], drivers: [], customers: [] };
+  const none = k && !pages.length && !all.jobs.length && !all.drivers.length && !all.customers.length, cut = Object.entries(all).some(([, l]) => l.length > 8);
+  return <Sheet title="Find" onClose={onClose} z={z}><Search value={q} onChange={setQ} placeholder="Name, address, phone or page" autoFocus />
+    {all.drivers.length > 0 && <><h3>Drivers</h3><Card className="list">{all.drivers.slice(0, 8).map((d) => <Row key={d.id} icon="truck" title={d.name || d.email} sub={[d.phone, d.truck].filter(Boolean).join(" · ")} onClick={() => nav.open("driver", d)} />)}</Card></>}
+    {all.customers.length > 0 && <><h3>Customers</h3><Card className="list">{all.customers.slice(0, 8).map((c) => <Row key={c.id} icon="user" title={c.name || c.email} sub={c.phone || c.email} onClick={() => nav.open("customer", c)} />)}</Card></>}
+    {all.jobs.length > 0 && <><h3>Jobs</h3><Card className="list">{all.jobs.slice(0, 8).map((j) => <JobRow key={j.id} j={j} />)}</Card></>}
+    {pages.length > 0 && <><h3>{k ? "Pages" : "Go to"}</h3><Card className="list">{pages.map(([p, l, about, icon]) => <Row key={p} icon={icon} title={l} sub={about} onClick={() => nav.go(p)} />)}</Card></>}
+    {none && <Empty>Nothing matches “{q.trim()}”.{o.customers.error || o.drivers.error || o.jobs.error ? " Some lists didn't load, so this may be incomplete." : ""}</Empty>}{cut && <p className="o-note" style={{ marginTop: 12 }}>Showing the first 8 of each. Keep typing to narrow it down.</p>}</Sheet>;
+}
+
+const SHEETS = { find: FindSheet, job: JobSheet, photos: PhotosSheet, refund: RefundSheet, issue: IssueSheet, dispute: DisputeSheet, held: HeldSheet, double: DoubleSheet, driver: DriverSheet, customer: CustomerSheet, message: MessageSheet };

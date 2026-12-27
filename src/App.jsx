@@ -372,6 +372,9 @@ function loadLegal() {
 function saveLegal(legal) { try { localStorage.setItem("drift-legal", JSON.stringify(legal)); } catch (e) { /* private mode */ } }
 
 const AdminApp = React.lazy(() => import("./Admin.jsx"));
+// The redesigned owner dashboard, at ?admin=1&new=1 until it replaces the one above.
+const OwnerDashboard = React.lazy(() => import("./owner/OwnerDashboard.jsx"));
+const NEW_OWNER = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("new") === "1";
 
 // ---- Deep links: notification taps + home-screen shortcuts ----------------
 // ?job=<id> (customer job) · ?offer=<id> (driver: a new request) · ?route=1
@@ -8871,7 +8874,7 @@ function Shell({ startEntered = false }) {
     if (auth.loading) return <div style={{ minHeight: "100vh", background: C.night }} />;
     if (!auth.session) return <AuthScreen auth={auth} signInOnly title="Owner sign in" />;
     return <React.Suspense fallback={<div style={{ minHeight: "100vh", background: C.night }} />}>
-      <AdminApp email={auth.user?.email} onSignOut={async () => { await auth.signOut(); dispatch({ type: "SIGNED_OUT" }); }} />
+      {React.createElement(NEW_OWNER ? OwnerDashboard : AdminApp, { email: auth.user?.email, onSignOut: async () => { await auth.signOut(); dispatch({ type: "SIGNED_OUT" }); } })}
     </React.Suspense>;
   }
 
