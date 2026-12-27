@@ -53,6 +53,13 @@ export async function myDriverDocs(userId) {
   return data || [];
 }
 
+// Same list, but null when it couldn't be loaded (so "no signal" isn't mistaken for "no license").
+export async function driverDocsOrNull(userId) {
+  if (!supabaseEnabled || !userId) return null;
+  const { data, error } = await supabase.from("driver_documents").select("id, kind, status, note, uploaded_at").eq("user_id", userId).order("uploaded_at", { ascending: false });
+  return error ? null : data || [];
+}
+
 // A short-lived private link to view a stored file (cached for a few minutes).
 const cache = new Map();
 export async function signedUrl(bucket, path) {

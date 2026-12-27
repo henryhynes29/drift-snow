@@ -15,9 +15,9 @@ import { supabaseEnabled } from "./lib/supabase.js";
 import { recordLegalAcceptance, loadProperties, saveProperties, propertiesFromJobs, withPropertyIds, newPropertyId, myActivePlows, myUnfinishedBookings, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
-  schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, messageDrift, deleteMyAccount } from "./lib/payments.js";
+  crewSignup, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, messageDrift, deleteMyAccount } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
-import { uploadJobPhoto, uploadDriverDoc, myDriverDocs, signedUrl, uploadIssuePhoto, uploadRigPhoto } from "./lib/photos.js";
+import { uploadJobPhoto, uploadDriverDoc, myDriverDocs, driverDocsOrNull, signedUrl, uploadIssuePhoto, uploadRigPhoto } from "./lib/photos.js";
 import { unlockRinger, startRing, stopRing, keepAwake, isStandalone, isIOS, canPromptInstall, promptInstall,
   onInstallChange, pushSupported, enablePush, pushEnabled, localAlert } from "./lib/alerts.js";
 import { track, setTrackUser, logError, reportBug, fbTrack } from "./lib/track.js";
@@ -25,6 +25,7 @@ import { loadConnectAndInitialize } from "@stripe/connect-js/pure";
 import { ConnectComponentsProvider, ConnectAccountOnboarding, ConnectNotificationBanner } from "@stripe/react-connect-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { snowDepthNow, nextStorm, refreshConditions, fetchSnowForecast } from "./lib/weather.js";
+import { HAND_TOOLS, HAND_JOBS, isHandCrew, canDo, handCrewReady, handLabel } from "../api/_crew.js";
 import { CITIES, cityById, cityForPoint } from "./lib/cities.js";
 import { deliverExternal } from "./lib/notify.js";
 import { surgePct as marketSurgePct, surgeLabel as marketSurgeLabel, SURGE, refreshMarket } from "./lib/market.js";
@@ -414,8 +415,17 @@ const consumeLink = (k) => { deepLink[k] = (k === "route" || k === "rebook" || k
 let autoPlowBookContext = false;
 const ADMIN_ROUTE = typeof window !== "undefined" && ["admin", "ops"].some((k) => new URLSearchParams(window.location.search).has(k));
 
-// Came from the "Drive with DRIFT" page (/?drive=1): open straight into driver sign-up.
+// Came from the "Earn with DRIFT" page (/?drive=1): open straight into driver sign-up.
+// &crew=hand opens the snowblower / shovel tab. Remembered in case they leave to confirm an email.
 const DRIVE_INTENT = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("drive") === "1";
+const CREW_START = (() => {
+  if (typeof window === "undefined") return "plow";
+  const q = new URLSearchParams(window.location.search).get("crew");
+  try {
+    if (q) localStorage.setItem("drift.crew", q === "hand" ? "hand" : "plow");
+    return (q || localStorage.getItem("drift.crew")) === "hand" ? "hand" : "plow";
+  } catch { return q === "hand" ? "hand" : "plow"; }
+})();
 let driveIntentPending = DRIVE_INTENT; // applied once, on the first account load
 // Straight to sign-in: /?signin=1 (anyone) or /?signin=driver (driver wording). Phones that
 // have been signed in as a driver before also open to driver sign-in once signed out, so a
@@ -503,6 +513,11 @@ function acceptLegal(dispatch, rec, userId) {
   if (supabaseEnabled && userId) recordLegalAcceptance(userId, rec);
 }
 
+// A snowblower / shovel driver whose license hasn't been approved yet: can look, can't take jobs.
+const crewHeld = (state) => isLive(state) && isHandCrew(state.driver?.tools) && state.driver.crewReady !== true;
+// Snowblower / shovel drivers only see jobs they can do. Plow drivers see everything, as always.
+const fitsMe = (driver, o) => !isHandCrew(driver?.tools) || canDo(driver.tools, o.jobType, o.tool);
+
 // LIVE = real accounts + a real database. Otherwise the app runs its built-in demo.
 const isLive = (state) => supabaseEnabled && !!state?.userId;
 
@@ -584,12 +599,13 @@ function reducer(s, a) {
     case "ONLINE": return { ...s, driverOnline: a.v };
     case "OFFLINE": return { ...s, offline: a.v, queued: a.v ? s.queued : 0 };
     case "DRIVER_ONBOARD_DONE": return {
-      ...s, driverOnboarded: true,
+      ...s, driverOnboarded: true, addPlow: false,
       driver: { ...s.driver, name: a.name || s.driver.name, truck: a.truck || s.driver.truck,
         tools: a.tools?.length ? a.tools : s.driver.tools,
         docs: { ...(s.driver.docs || {}), ...(a.docs || {}) } },
       driverReferral: { ...s.driverReferral, code: a.name ? "PLOW-" + a.name.split(" ")[0].toUpperCase() : s.driverReferral.code },
     };
+    case "ADD_PLOW": return { ...s, addPlow: a.v }; // a snowblower / shovel driver who got a plow truck
     case "QUEUE": return { ...s, queued: s.queued + 1 };
     case "DRIVER_PATCH": return { ...s, driver: { ...s.driver, ...a.patch } };
     case "REFER_RIDER": {
@@ -4874,6 +4890,7 @@ function ProfileSheet({ onClose, driver }) {
   const [phone, setPhone] = useState(state.profile.phone || "");
   const [truck, setTruck] = useState(state.driver.truck || "");
   const [tools, setTools] = useState(state.driver.tools || []);
+  const hand = driver && isHandCrew(state.driver.tools); // snowblower / shovel only
   const [busy, setBusy] = useState(false);
   const [rigPhoto, setRigPhoto] = useState(state.driver.rigPhoto || null);
   const [rigUrl, setRigUrl] = useState(null);
@@ -4894,7 +4911,7 @@ function ProfileSheet({ onClose, driver }) {
   };
   const save = async () => {
     setBusy(true);
-    const patch = { name: name.trim(), phone: phone.trim(), ...(driver ? { truck: truck.trim(), tools } : {}) };
+    const patch = { name: name.trim(), phone: phone.trim(), ...(driver ? { truck: hand ? handLabel(tools) : truck.trim(), tools } : {}) };
     if (isLive(state)) {
       const { error } = await updateMyProfile(state.userId, patch);
       if (error) { setBusy(false); dispatch({ type: "TOAST", msg: `Couldn't save — ${error.message}` }); return; }
@@ -4917,10 +4934,10 @@ function ProfileSheet({ onClose, driver }) {
       <label style={label}>Email</label>
       <div style={{ ...input, color: C.mist }}>{state.profile.email || "—"}</div>
       {driver && <>
-        <label style={label}>Truck</label>
-        <input value={truck} onChange={(e) => setTruck(e.target.value)} style={input} placeholder="F-350 · 9ft V-Plow" />
-        <label style={label}>Photo of you or your rig</label>
-        <p style={{ font: `400 12.5px/1.4 ${FB}`, color: C.mistDim, margin: "0 0 8px" }}>Customers see this when you're on the way — it helps them know which truck is theirs. Optional.</p>
+        {!hand && <><label style={label}>Truck</label>
+        <input value={truck} onChange={(e) => setTruck(e.target.value)} style={input} placeholder="F-350 · 9ft V-Plow" /></>}
+        <label style={label}>{hand ? "Photo of you" : "Photo of you or your rig"}</label>
+        <p style={{ font: `400 12.5px/1.4 ${FB}`, color: C.mistDim, margin: "0 0 8px" }}>Customers see this when you're on the way — it helps them know {hand ? "it's you" : "which truck is theirs"}. Optional.</p>
         {isLive(state) ? (
           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
             <div style={{ width: 72, height: 72, borderRadius: 14, overflow: "hidden", flexShrink: 0,
@@ -4940,7 +4957,7 @@ function ProfileSheet({ onClose, driver }) {
         )}
         <label style={label}>Equipment</label>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {TOOL_OPTIONS.map((t) => { const on = tools.includes(t.id); return (
+          {(hand ? HAND_OPTIONS : TOOL_OPTIONS).map((t) => { const on = tools.includes(t.id); return (
             <button key={t.id} onClick={() => setTools((ts) => on ? ts.filter((x) => x !== t.id) : [...ts, t.id])}
               style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 13px", borderRadius: 20, cursor: "pointer",
                 background: on ? C.push + "18" : C.slate, border: `1px solid ${on ? C.push : C.line}`,
@@ -4948,6 +4965,8 @@ function ProfileSheet({ onClose, driver }) {
               <Icon e={t.icon} s={15} />{t.label}{on && <Icon e="check" s={13} />}</button>); })}
         </div>
         <p style={{ font: `400 13px ${FB}`, color: C.mistDim, margin: "8px 0 0" }}>You'll only see jobs your equipment can do.</p>
+        {hand && <button onClick={() => { onClose(); dispatch({ type: "ADD_PLOW", v: true }); }} style={{ ...miniBtn, width: "100%", minHeight: 44, marginTop: 12 }}>
+          <Icon e="plowtruck" s={16} /> Got a plow truck? Add it</button>}
       </>}
       <div style={{ marginTop: 18 }}>
         <Btn full onClick={save} disabled={busy || !name.trim() || (driver && !tools.length)}>{busy ? "Saving…" : "Save"}</Btn>
@@ -5157,7 +5176,7 @@ function RiderAccount({ onReferral, onTab }) {
 
       <div style={{ height: 14 }} />
       <ListGroup>
-        <ListRow icon="plowtruck" tint={C.amber} title="Drive with DRIFT" sub="Have a plow? Earn during storms"
+        <ListRow icon="plowtruck" tint={C.amber} title="Earn with DRIFT" sub="Have a plow, snowblower or shovel?"
           onClick={() => dispatch({ type: "ROLE", role: "driver" })} />
         <ListRow icon="doc" tint={C.mist} title="Legal" sub="Terms, release, and what you agreed to"
           onClick={() => setLegalOpen(true)} last />
@@ -5324,6 +5343,10 @@ const TOOL_OPTIONS = [
 ];
 
 // ---- Driver documents (license, registration) — stored privately ----------
+const HAND_OPTIONS = [
+  { id: HAND_TOOLS[0], icon: "broom", label: "Snowblower" },
+  { id: HAND_TOOLS[1], icon: "broom", label: "Shovel" },
+];
 const DOC_LABELS = { license: "Driver's license", registration: "Vehicle registration", insurance: "Insurance card (optional)" };
 function DocUpload({ kind, label, hint, onDone, status }) {
   const { state, dispatch } = useStore();
@@ -5361,7 +5384,9 @@ function DocUpload({ kind, label, hint, onDone, status }) {
 function DriverDocsCard() {
   const { state } = useStore();
   const [docs, setDocs] = useState(null);
+  const hand = isHandCrew(state.driver.tools);
   const load = () => myDriverDocs(state.userId).then(setDocs);
+  const uploaded = () => { load(); if (hand) crewSignup().catch(() => {}); }; // tells DRIFT there's a license to check
   useEffect(() => { load(); }, []);
   const latest = (k) => docs?.find((d) => d.kind === k);
   return (
@@ -5371,10 +5396,10 @@ function DriverDocsCard() {
         Stored privately. Only you and DRIFT can see them — never customers.</p>
       {!docs ? <Skeleton h={56} r={14} /> : (
         <div style={{ display: "grid", gap: 8 }}>
-          {["license", "registration", "insurance"].map((k) => {
+          {(hand ? ["license"] : ["license", "registration", "insurance"]).map((k) => {
             const d = latest(k);
             return <DocUpload key={k + (d?.id || "")} kind={k} label={DOC_LABELS[k]} status={d?.status}
-              hint={k === "insurance" ? "Optional" : "Required to drive"} onDone={load} />;
+              hint={k === "insurance" ? "Optional" : hand ? "Required to take jobs" : "Required to drive"} onDone={uploaded} />;
           })}
           {docs.filter((d) => d.status === "rejected" && d.note).slice(0, 1).map((d) => (
             <p key={d.id} style={{ font: `500 13px ${FB}`, color: C.danger, margin: 0 }}>Note from DRIFT: {d.note}</p>))}
@@ -5394,15 +5419,151 @@ const INSURANCE_NOTE = (
   </div>
 );
 
+const HAND_INSURANCE_NOTE = (
+  <div style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "12px 13px", borderRadius: 14, background: C.slate, border: `1px solid ${C.line}` }}>
+    <span style={{ color: C.plow, display: "flex", marginTop: 1 }}><Icon e="shield" s={17} /></span>
+    <div style={{ font: `400 13px/1.45 ${FB}`, color: C.mist }}>
+      <b style={{ color: C.ice }}>About insurance:</b> DRIFT doesn't insure you or your work. You don't need commercial insurance for shovel and snowblower jobs, but you're responsible for damage or injuries you cause.</div>
+  </div>
+);
+
+// Plow | Snowblower or shovel
+function CrewTabs({ value, onChange }) {
+  return (
+    <div role="tablist" aria-label="What do you have?" style={{ display: "flex", gap: 4, padding: 4, borderRadius: 14, background: C.night2, border: `1px solid ${C.line}`, margin: "14px 0" }}>
+      {[["plow", "Plow truck"], ["hand", "Snowblower / shovel"]].map(([k, l]) => (
+        <button key={k} role="tab" aria-selected={value === k} onClick={() => onChange(k)} style={{ flex: k === "hand" ? 1.35 : 1, minHeight: 46, borderRadius: 11, border: "none",
+          cursor: "pointer", font: `600 14px ${FB}`, color: value === k ? C.ice : C.mist, background: value === k ? C.slate2 : "transparent",
+          boxShadow: value === k ? E.low : "none", WebkitTapHighlightColor: "transparent" }}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+// Snowblower / shovel sign-up: about you + license, how you get paid, agreement. That's it.
+function HandSetup({ onBack }) {
+  const { state, dispatch } = useStore();
+  const LIVE = isLive(state);
+  const [step, setStep] = useState(1);
+  const [name, setName] = useState(state.profile.name || "");
+  const [phone, setPhone] = useState(fmtPhone(state.profile.phone || ""));
+  const [tools, setTools] = useState([]);
+  const [license, setLicense] = useState(null);     // null | pending | approved | rejected
+  const [method, setMethod] = useState(PAYOUT_METHODS[0].id);
+  const [handle, setHandle] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // Came back after leaving part-way? The license they already sent still counts.
+  useEffect(() => { if (LIVE) driverDocsOrNull(state.userId).then((d) => { const l = d?.find((x) => x.kind === "license"); if (l) setLicense((v) => v || l.status); }); }, []);
+  useEffect(() => { window.scrollTo(0, 0); return () => window.scrollTo(0, 0); }, [step]); // each step starts at the top
+  const hasLicense = license === "pending" || license === "approved";
+  const missing = validators.name(name) !== true ? "Add your name" : validators.phone(phone) !== true ? "Add your phone number"
+    : !tools.length ? "Pick what you have" : !hasLicense ? "Add your license" : "";
+  const payErr = validatePayoutHandle(method, handle);
+
+  const finish = async (rec) => {
+    if (saving) return;
+    setSaving(true);
+    const truck = handLabel(tools), clean = normalizePayoutHandle(method, handle);
+    dispatch({ type: "ACCEPT_LEGAL", rec });
+    let paySaved = true;
+    if (LIVE) {
+      // The database won't switch anyone on as a driver until the signed agreement is saved.
+      const signed = await recordLegalAcceptance(state.userId, rec);
+      const res = signed?.error ? signed : await becomeDriver(state.userId, { name: name.trim(), phone, truck, tools }, null);
+      if (res?.error) { setSaving(false); dispatch({ type: "TOAST", msg: `Couldn't finish setup — ${res.error.message}` }); return; }
+      const p = await updateMyProfile(state.userId, { payout_method: method, payout_handle: clean });
+      paySaved = !p?.error;
+      crewSignup().catch(() => {});   // lets DRIFT know there's a license to check
+    }
+    if (paySaved) dispatch({ type: "DRIVER_PATCH", patch: { payoutMethod: method, payoutHandle: clean } });
+    dispatch({ type: "SET_PROFILE", patch: { name: name.trim(), phone } });
+    dispatch({ type: "DRIVER_PATCH", patch: { crewReady: license === "approved", license } });
+    dispatch({ type: "DRIVER_ONBOARD_DONE", name: name.trim(), truck, tools, docs: { license: "received" } });
+    dispatch({ type: "TOAST", msg: paySaved ? `You're signed up, ${name.trim().split(" ")[0]}.` : "You're signed up. Your payout info didn't save, so add it in Account." });
+  };
+
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "4px 0 16px" }}>
+        <button aria-label="Back" onClick={() => (step === 1 ? onBack() : setStep(step - 1))} disabled={saving} style={{ ...miniBtn, minHeight: 34, padding: "0 12px" }}>‹</button>
+        <div style={{ flex: 1 }}><Steps n={3} i={step - 1} /></div>
+      </div>
+
+      {step === 1 && (
+        <Fade k="h1">
+          <Eyebrow color={C.push}>Step 1 · About you</Eyebrow>
+          <h2 style={h2}>Who's clearing snow?</h2>
+          <p style={sub}>So customers know who's coming. You need to be 18 or older.</p>
+          <div style={{ display: "grid", gap: 12, margin: "16px 0" }}>
+            <Field label="Full name" icon="user" value={name} onChange={setName} validate={validators.name} placeholder="Jordan Smith" />
+            <Field label="Phone" icon="mobile" value={phone} inputMode="tel" format={fmtPhone} onChange={setPhone} validate={validators.phone} placeholder="(218) 555-0123" />
+            <div>
+              <div style={{ font: `600 12px ${FB}`, color: C.mist, marginBottom: 6 }}>What do you have? Pick both if you can.</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                {HAND_OPTIONS.map((t) => {
+                  const on = tools.includes(t.id);
+                  return (
+                    <button key={t.id} type="button" aria-pressed={on} onClick={() => setTools((ts) => (on ? ts.filter((x) => x !== t.id) : [...ts, t.id]))}
+                      style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "14px", borderRadius: 14, minHeight: TAP, cursor: "pointer",
+                        background: on ? C.push + "14" : C.slate, border: `1.5px solid ${on ? C.push : C.line}`, font: `700 14px ${FB}`, color: on ? C.push : C.ice, WebkitTapHighlightColor: "transparent" }}>
+                      {t.label}
+                      <span style={{ width: 22, height: 22, borderRadius: 7, display: "grid", placeItems: "center", background: on ? C.push : "transparent",
+                        border: `2px solid ${on ? C.push : C.line}`, color: C.onPush }}>{on && <Icon e="check" s={12} />}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {LIVE ? <DocUpload key={license || "none"} kind="license" label="Driver's license" status={license} hint="A clear photo of the front" onDone={() => setLicense("pending")} />
+              : <button type="button" onClick={() => setLicense("pending")} style={{ ...miniBtn, width: "100%", minHeight: TAP }}>{hasLicense ? "License added (demo)" : "Driver's license · Upload"}</button>}
+            <p style={{ font: `400 13px/1.45 ${FB}`, color: C.mistDim, margin: 0 }}>Kept private. DRIFT checks it before your first job. Customers never see it.</p>
+          </div>
+          <div style={{ position: "sticky", bottom: 16 }}>
+            <Btn full kind="good" onClick={() => setStep(2)} disabled={!!missing}>{missing || "Continue"}</Btn>
+          </div>
+        </Fade>
+      )}
+
+      {step === 2 && (
+        <Fade k="h2">
+          <Eyebrow color={C.push}>Step 2 · Get paid</Eyebrow>
+          <h2 style={h2}>Where should we send your money?</h2>
+          <p style={sub}>You keep 80% of every offer, the full ${CALLOUT_FEE} call-out and all of your tips. DRIFT pays you weekly.</p>
+          <div style={{ margin: "16px 0" }}>
+            <PayoutPicker {...{ method, setMethod, handle, setHandle, touched, setTouched }} methods={PAYOUT_METHODS.filter((m) => !m.comingSoon)} />
+          </div>
+          <div style={{ position: "sticky", bottom: 16 }}>
+            <Btn full kind="good" onClick={() => { if (payErr) setTouched(true); else setStep(3); }}>Continue</Btn>
+          </div>
+        </Fade>
+      )}
+
+      {step === 3 && (
+        <Fade k="h3">
+          <Eyebrow color={C.push}>Step 3 · Your agreement</Eyebrow>
+          <h2 style={h2}>You work for yourself</h2>
+          <p style={sub}>DRIFT connects you with customers. It isn't your employer or your insurer. Check each point to finish.</p>
+          <div style={{ height: 16 }} />
+          <DriverConsent hand busy={saving} agreeLabel={saving ? "Saving…" : "Agree and finish"} onAgree={finish} />
+          <div style={{ height: 24 }} />
+        </Fade>
+      )}
+    </div>
+  );
+}
+
 function DriverOnboarding() {
   const { state, dispatch } = useStore();
-  const [step, setStep] = useState(0); // 0 intro, 1 identity, 2 equipment, 3 contractor agreement, 4 payout
+  const adding = !!state.addPlow; // already earning with a snowblower or shovel, now adding a plow truck
+  const [crew, setCrew] = useState(adding ? "plow" : CREW_START);
+  const [step, setStep] = useState(adding ? 1 : 0); // 0 intro, 1 identity, 2 equipment, 3 contractor agreement, 4 payout
   const [browsing, setBrowsing] = useState(false); // look at open jobs before any paperwork
   const market = useMarket();
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [name, setName] = useState(adding ? state.driver.name || "" : "");
+  const [phone, setPhone] = useState(adding ? fmtPhone(state.profile.phone || "") : "");
   const [truck, setTruck] = useState("");
-  const [tools, setTools] = useState([]);
+  const [tools, setTools] = useState(adding ? ["Plow truck", ...(state.driver.tools || [])] : []);
   const [valid, setValid] = useState({});
   const [uploads, setUploads] = useState({});
   const setV = (k, v) => setValid(s => ({ ...s, [k]: v }));
@@ -5453,41 +5614,46 @@ function DriverOnboarding() {
 
   if (browsing) return (
     <div style={{ padding: `10px ${S.xl}px 0`, flex: 1 }}>
-      <JobsPreview onBack={() => setBrowsing(false)} onSetup={() => { setBrowsing(false); setStep(1); }} />
+      <JobsPreview crew={crew} onBack={() => setBrowsing(false)} onSetup={() => { setBrowsing(false); setStep(1); }} />
     </div>
+  );
+
+  if (crew === "hand" && step > 0) return (
+    <div style={{ padding: `0 ${S.xl}px`, flex: 1 }}><HandSetup onBack={() => setStep(0)} /></div>
   );
 
   return (
     <div style={{ padding: `0 ${S.xl}px`, flex: 1, display: "flex", flexDirection: "column" }}>
       {step > 0 && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "4px 0 16px" }}>
-          <button onClick={() => setStep(step - 1)} style={{ ...miniBtn, minHeight: 34, padding: "0 12px" }}>‹</button>
+          <button onClick={() => (adding && step === 1 ? dispatch({ type: "ADD_PLOW", v: false }) : setStep(step - 1))} style={{ ...miniBtn, minHeight: 34, padding: "0 12px" }}>‹</button>
           <div style={{ flex: 1 }}><Steps n={TOTAL} i={step - 1} /></div>
         </div>
       )}
 
       {step === 0 && (
         <Fade k="di" style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", paddingBottom: 24 }}>
+          <CrewTabs value={crew} onChange={(k) => { setCrew(k); try { localStorage.setItem("drift.crew", k); } catch { /* private mode */ } }} />
           <div style={{ position: "relative", height: 170, marginBottom: S.lg, borderRadius: 22, overflow: "hidden",
             background: isLight ? "radial-gradient(120% 100% at 50% 0%, #2B5446 0%, #1C3A30 74%)" : "radial-gradient(120% 100% at 50% 0%, #202026 0%, #141418 74%)",
             color: "#F5F5F7", border: `1px solid ${C.push}44` }}>
             <HeroSnow />
             <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
-              <div style={{ fontSize: 50, color: "#F5F5F7" }}><Icon e="plowtruck" s={50} /></div>
+              <div style={{ fontSize: 50, color: "#F5F5F7" }}><Icon e={crew === "hand" ? "snowflake" : "plowtruck"} s={50} /></div>
             </div>
           </div>
           <h1 style={{ ...H(38), margin: "0 0 10px", textAlign: "center" }}>
-            Plow on your <span style={{ color: C.amber }}>own schedule</span></h1>
+            {crew === "hand" ? "Earn" : "Plow"} on your <span style={{ color: C.amber }}>own schedule</span></h1>
           <p style={{ ...sub, maxWidth: 300, margin: "0 auto 16px", textAlign: "center", fontSize: 15 }}>
-            Turn on when the snow flies. Take the jobs you want. You're your own boss.
+            {crew === "hand" ? "Clear sidewalks and dig out cars near you. No plow truck needed." : "Turn on when the snow flies. Take the jobs you want. You're your own boss."}
           </p>
-          {market && (market.openNow || 0) + (market.openScheduled || 0) > 0 &&
+          {crew !== "hand" && market && (market.openNow || 0) + (market.openScheduled || 0) > 0 &&
             <div style={{ font: `500 12px ${FM}`, letterSpacing: ".08em", textTransform: "uppercase", color: C.mist, textAlign: "center", marginBottom: 8 }}>Right now in Duluth</div>}
-          <DemandStrip m={market} style={{ marginBottom: 12 }} />
+          <DemandStrip m={crew === "hand" ? {} : market} style={{ marginBottom: 12 }} />
           <div style={{ display: "grid", gap: 10, marginBottom: S.xl }}>
             {[["cash", "80% of every offer + $10 per job", "The call-out fee and all tips are yours"],
               ["bolt", "Work when you want", "Go online during storms — take only the jobs you like"],
-              ["bank", "Paid through Stripe", "Payouts to your bank via Stripe Connect"]].map(([i, t, d]) => (
+              crew === "hand" ? ["bank", "Paid weekly", "Venmo, Cash App, Apple Cash or PayPal"] : ["bank", "Paid through Stripe", "Payouts to your bank via Stripe Connect"]].map(([i, t, d]) => (
               <div key={t} style={{ display: "flex", gap: 12, alignItems: "center", background: C.slate,
                 border: `1px solid ${C.line}`, borderRadius: 14, padding: 13 }}>
                 <span style={{ fontSize: 19 }}><Icon e={i} s={19} /></span>
@@ -5498,7 +5664,7 @@ function DriverOnboarding() {
           </div>
           <Btn full kind="good" onClick={() => setBrowsing(true)}>See open jobs and pay first</Btn>
           <div style={{ height: 8 }} />
-          <Btn full kind="dark" onClick={() => setStep(1)}>Start driver setup · about 3 min</Btn>
+          <Btn full kind="dark" onClick={() => setStep(1)}>{crew === "hand" ? "Sign up · about 2 min" : "Start driver setup · about 3 min"}</Btn>
           <button onClick={() => dispatch({ type: "ROLE", role: "rider" })}
             style={{ width: "100%", marginTop: S.md, background: "transparent", border: "none", cursor: "pointer",
               color: C.mist, font: `600 14px ${FB}`, padding: 12 }}>I need a plow instead →</button>
@@ -5642,7 +5808,8 @@ function DemandStrip({ m, style }) {
 }
 
 // Browse open jobs before any paperwork: approximate spots + what each one pays.
-function JobsPreview({ onSetup, onBack }) {
+function JobsPreview({ onSetup, onBack, crew }) {
+  const hand = crew === "hand";
   const { state } = useStore();
   const LIVE = isLive(state);
   const [d, setD] = useState(null);
@@ -5661,7 +5828,7 @@ function JobsPreview({ onSetup, onBack }) {
     }
     previewJobs().then(setD).catch((e) => setErr(e.message));
   }, [LIVE]);
-  const jobs = d?.jobs || [];
+  const jobs = (d?.jobs || []).filter((j) => !hand || HAND_JOBS.includes(j.kind));
   const total = jobs.reduce((t, j) => t + (j.pay || 0), 0);
   const markers = jobs.filter((j) => j.lat != null).map((j) => ({ lat: j.lat, lng: j.lng, label: `$${j.pay}` }));
   return (
@@ -5683,20 +5850,20 @@ function JobsPreview({ onSetup, onBack }) {
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ font: `600 14.5px ${FB}`, color: C.ice }}>{kindLabel(j.kind)}{j.sqft ? ` · ${j.sqft.toLocaleString()} sq ft` : ""}</div>
               <div style={{ font: `400 12.5px ${FB}`, color: C.mist, marginTop: 3 }}>
-                {[j.scheduledFor ? `Scheduled ${fmtWindowLocal(new Date(j.scheduledFor).getTime())}` : "Needs a plow now", j.depth ? `${j.depth} snow` : null].filter(Boolean).join(" · ")}</div>
+                {[j.scheduledFor ? `Scheduled ${fmtWindowLocal(new Date(j.scheduledFor).getTime())}` : hand ? "Needed now" : "Needs a plow now", j.depth ? `${j.depth} snow` : null].filter(Boolean).join(" · ")}</div>
             </div>
             <Icon e="lock" s={15} color={C.mistDim} />
           </button>
         ))}
       </div>
       <div style={{ position: "sticky", bottom: 16, marginTop: 18 }}>
-        <Btn full kind="good" onClick={onSetup}>Finish setup to take jobs · about 3 min</Btn>
+        <Btn full kind="good" onClick={onSetup}>Finish setup to take jobs · about {hand ? 2 : 3} min</Btn>
       </div>
       {pick && (
         <Sheet onClose={() => setPick(null)}>
           <div style={{ font: `800 48px/1 ${FD}`, color: C.push }}>${pick.pay}</div>
           <div style={{ font: `600 15px ${FB}`, color: C.ice, marginTop: 6 }}>{kindLabel(pick.kind)}{pick.sqft ? ` · ${pick.sqft.toLocaleString()} sq ft` : ""}</div>
-          <p style={{ ...sub, fontSize: 14, margin: "10px 0 16px" }}>To take a job you need three quick things: a photo of your license, your truck, and the contractor agreement. Then jobs like this one ring your phone.</p>
+          <p style={{ ...sub, fontSize: 14, margin: "10px 0 16px" }}>To take a job you need three quick things: a photo of your license, {hand ? "how you want to get paid" : "your truck"}, and the contractor agreement. {hand ? "Once DRIFT approves your license, jobs" : "Then jobs"} like this one ring your phone.</p>
           <Btn full kind="good" onClick={onSetup}>Finish setup</Btn>
           <div style={{ height: 8 }} />
           <Btn full kind="dark" onClick={() => setPick(null)}>Keep looking</Btn>
@@ -6025,8 +6192,49 @@ function addJobMiles(jobId, prev, next) {
 }
 function jobMiles(jobId) { try { return Number(localStorage.getItem(milesKey(jobId)) || 0); } catch { return 0; } }
 
+// Snowblower / shovel drivers: has DRIFT approved the license yet? Checks when the app
+// opens or comes back to the front, and every 45 seconds while they wait.
+function useCrewStatus() {
+  const { state, dispatch } = useStore();
+  const on = isLive(state) && isHandCrew(state.driver.tools), ready = state.driver.crewReady === true;
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    const load = () => driverDocsOrNull(state.userId).then((docs) => {
+      if (!live || !docs) return;   // no signal: keep what we knew
+      const l = docs.find((d) => d.kind === "license");
+      dispatch({ type: "DRIVER_PATCH", patch: { crewReady: handCrewReady(docs), license: l?.status || "missing", licenseNote: l?.note || "" } });
+    }).catch(() => {});
+    load();
+    const back = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", back);
+    const iv = ready ? null : setInterval(load, 45000);
+    return () => { live = false; document.removeEventListener("visibilitychange", back); if (iv) clearInterval(iv); };
+  }, [on, ready, state.userId]);
+}
+
+// Shown instead of "Go online" until the license is approved.
+function CrewHoldCard({ onGoAccount }) {
+  const { state } = useStore();
+  const { license, licenseNote } = state.driver;
+  if (license === undefined) return <div style={{ marginBottom: 14 }}><Skeleton h={68} r={18} /></div>;
+  const wait = license === "pending";
+  return (
+    <div role="status" style={{ marginBottom: 14, padding: "16px", borderRadius: 18, background: C.amber + "14", border: `1.5px solid ${C.amber}66` }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 9, font: `700 17px ${FB}`, color: C.ice }}>
+        <span style={{ color: C.amber, display: "flex" }}><Icon e={wait ? "hourglass" : "warning"} s={18} /></span>
+        {wait ? "We're checking your license" : license === "rejected" ? "We need a new license photo" : "Add your license"}</div>
+      <p style={{ font: `400 14px/1.5 ${FB}`, color: C.mist, margin: "8px 0 0" }}>
+        {wait ? "You can go online as soon as it's approved. Turn on notifications below and we'll let you know."
+          : license === "rejected" ? (licenseNote || "The last one didn't work. Send a clear photo of the front.") : "DRIFT checks it before your first job."}</p>
+      {!wait && <div style={{ marginTop: 12 }}><Btn full kind="good" onClick={onGoAccount}>Add a photo</Btn></div>}
+    </div>
+  );
+}
+
 function DriverApp() {
   const { state } = useStore();
+  useCrewStatus();
   const [tab, setTab] = useState("drive");
   const [sub, setSub] = useState(null);
   const driverTabs = [
@@ -6459,7 +6667,7 @@ function NearbySheet({ here, onClose, onAdded, queued }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let on = true;
-    const load = () => listLiveBoard().then(({ data }) => on && setPool((data || []).filter((r) => r.customer_id !== state.userId).map((r) => rowToOrder(r))));
+    const load = () => listLiveBoard().then(({ data }) => on && setPool((data || []).filter((r) => r.customer_id !== state.userId).map((r) => rowToOrder(r)).filter((o) => fitsMe(state.driver, o))));
     load(); const unsub = subscribeOpenJobs(load);
     return () => { on = false; unsub(); };
   }, []);
@@ -6499,7 +6707,7 @@ function RouteBoard({ here }) {
   const [busy, setBusy] = useState(null);
   const [confirmDrop, setConfirmDrop] = useState(null);
   const [now, setNow] = useState(Date.now());
-  const load = () => listScheduledJobs().then(({ data }) => setRows((data || []).filter((r) => r.customer_id !== state.userId).map((r) => rowToOrder(r))));
+  const load = () => listScheduledJobs().then(({ data }) => setRows((data || []).filter((r) => r.customer_id !== state.userId).map((r) => rowToOrder(r)).filter((o) => o.driverId === state.userId || fitsMe(state.driver, o))));
   useEffect(() => { load(); const unsub = subscribeOpenJobs(load); const iv = setInterval(() => setNow(Date.now()), 30000); return () => { unsub(); clearInterval(iv); }; }, []);
   if (!rows) return <div style={{ display: "grid", gap: 8 }}><Skeleton h={64} r={14} /><Skeleton h={64} r={14} /></div>;
   const mine = rows.filter((r) => r.driverId === state.userId).sort((a, b) => a.scheduledFor - b.scheduledFor);
@@ -6660,6 +6868,7 @@ function DriverDrive({ onGoAccount }) {
   const { state, dispatch } = useStore();
   const LIVE = isLive(state);
   const online = state.driverOnline;
+  const hand = isHandCrew(state.driver.tools), held = crewHeld(state);
   const o = state.order;
   // Contractor agreement must be signed (current version) before going online.
   const [gate, setGate] = useState(false);
@@ -6691,7 +6900,7 @@ function DriverDrive({ onGoAccount }) {
       if (!on) return;
       if (error) { setPoolError(true); return; }
       setPoolError(false);
-      const rows = (data || []).filter(r => r.customer_id !== state.userId).map(r => rowToOrder(r));
+      const rows = (data || []).filter(r => r.customer_id !== state.userId).map(r => rowToOrder(r)).filter(o => fitsMe(state.driver, o));
       // A job that was open last refresh but is gone now — and that WE didn't pass —
       // was taken by another driver. One quiet note so the feed doesn't feel dead.
       if (primed.current) {
@@ -6794,6 +7003,7 @@ function DriverDrive({ onGoAccount }) {
   // Going online: strongly nudge Home Screen + notifications first (they can skip).
   const toggle = async () => {
     unlockRinger();
+    if (!online && held) return;
     if (!online && !hasCurrentAcceptance(state.legal?.driver)) { setGate(true); return; }
     if (!online && LIVE) {
       const pushOn = await pushEnabled().catch(() => false);
@@ -6810,14 +7020,15 @@ function DriverDrive({ onGoAccount }) {
         {online ? "Online" : "Offline"}
       </div>
       <h1 style={{ ...H(30), color: C.ice, margin: "6px 0 4px" }}>
-        {online ? "Watching for requests" : "Ready to plow?"}</h1>
+        {online ? "Watching for requests" : hand ? "Ready to work?" : "Ready to plow?"}</h1>
       <p style={{ font: `400 15px ${FB}`, color: C.mist, margin: "0 0 16px" }}>
         {online ? (LIVE ? `${pool.length} open request${pool.length === 1 ? "" : "s"} nearby` : `${SNOW_DEPTH_IN}" down · 12 open requests nearby`)
-          : LIVE ? "Go online to see requests from customers near you." : `${SNOW_DEPTH_IN}" down in Duluth — demand is high right now.`}</p>
+          : LIVE ? (held ? "You're signed up. One last check before your first job." : "Go online to see requests from customers near you.") : `${SNOW_DEPTH_IN}" down in Duluth — demand is high right now.`}</p>
 
+      {held && !online && <CrewHoldCard onGoAccount={onGoAccount} />}
       {!online && view === "live" && <DriverSetupChecklist onGoAccount={onGoAccount} />}
 
-      {view === "live" && <DriverStormCard onRoute={() => setView("route")} />}
+      {view === "live" && !hand && <DriverStormCard onRoute={() => setView("route")} />}
 
       {/* live jobs vs scheduled routes */}
       <div role="tablist" style={{ display: "flex", gap: 4, padding: 4, borderRadius: 14, background: C.night2, border: `1px solid ${C.line}`, marginBottom: 14 }}>
@@ -6843,7 +7054,7 @@ function DriverDrive({ onGoAccount }) {
       </div>
 
       {/* THE primary action — oversized for gloves */}
-      <button onClick={toggle} aria-pressed={online}
+      {!(held && !online) && <button onClick={toggle} aria-pressed={online}
         style={{ width: "100%", marginTop: 14, minHeight: 68, borderRadius: 18, cursor: "pointer",
           font: `700 19px ${FB}`, letterSpacing: "-.01em",
           display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
@@ -6852,7 +7063,7 @@ function DriverDrive({ onGoAccount }) {
           transition: `background .25s ${EASE}, color .25s`, WebkitTapHighlightColor: "transparent" }}>
         <Icon e={online ? "pause" : "play"} s={20} />
         {online ? "Go offline" : "Go online"}
-      </button>
+      </button>}
 
       {/* today at a glance — one card, three numbers */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", marginTop: 14, background: C.slate,
@@ -6929,7 +7140,7 @@ function DriverDrive({ onGoAccount }) {
       {browseJob && <IncomingJob key={"b" + browseJob.jobId} order={browseJob} busy={claiming} here={here} browse
         onAccept={() => acceptLive(browseJob)} onPass={() => setBrowseJob(null)} />}
       {nudge && <GoOnlineNudge onClose={() => setNudge(false)} onGo={() => { setNudge(false); goOnline(true); }} />}
-      {gate && <ConsentGate role="driver" onClose={() => setGate(false)}
+      {gate && <ConsentGate role="driver" hand={hand} onClose={() => setGate(false)}
         onAgree={async (rec) => {
           setGate(false);
           if (LIVE) {
@@ -6977,7 +7188,9 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
   const jobAt = prop?.center?.lat != null ? prop.center : (prop?.lat != null ? { lat: prop.lat, lng: prop.lng } : null);
   const drive = driveEstimate(here, jobAt);
   const jt = JOB_TYPES[order.jobType || "driveway"];
-  const toolMatch = !state.driver.tools?.length || state.driver.tools.includes(order.tool || jt.tool);
+  const gearOk = canDo(state.driver.tools, order.jobType || "driveway", order.tool || jt.tool);
+  const held = crewHeld(state);              // license not approved yet (snowblower / shovel drivers)
+  const toolMatch = gearOk && !held;
   const hazards = (prop?.hazards || []).map(h => MODIFIERS.hazards[h]?.label).filter(Boolean);
   const steep = prop?.grade === "steep";
   const markedHazards = hazardLabels(prop);
@@ -7159,7 +7372,13 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
           </div>
         ))}
 
-        {!toolMatch && (
+        {held && gearOk && (
+          <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 8, padding: "11px 14px", borderRadius: 14,
+            background: C.slate, border: `1px solid ${C.line}`, font: `500 13px ${FB}`, color: C.mist }}>
+            <span style={{ color: C.amber, display: "flex" }}><Icon e="hourglass" s={15} /></span>
+            You can take this once DRIFT approves your license.</div>
+        )}
+        {!gearOk && (
           <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 8, padding: "11px 14px", borderRadius: 14,
             background: C.slate, border: `1px solid ${C.line}`, font: `500 13px ${FB}`, color: C.mist }}>
             <span style={{ color: C.danger, display: "flex" }}><Icon e="warning" s={15} /></span>
@@ -7913,39 +8132,14 @@ function payoutMethodSub(driver) {
   return `${m.label} · ${driver.payoutHandle}`;
 }
 
-function PayoutMethodSheet({ onClose }) {
-  const { state, dispatch } = useStore();
-  const d = state.driver || {};
-  // Start on the driver's saved method if it's a real (selectable) one, else the first app method.
-  const savedReal = PAYOUT_METHODS.find((m) => m.id === d.payoutMethod && !m.comingSoon);
-  const [method, setMethod] = useState(savedReal ? savedReal.id : PAYOUT_METHODS[0].id);
-  const [handle, setHandle] = useState(d.payoutHandle || "");
-  const [touched, setTouched] = useState(false);
-  const [saving, setSaving] = useState(false);
+// Pick an app and type your handle. Used in Account and in snowblower / shovel sign-up.
+function PayoutPicker({ method, setMethod, handle, setHandle, touched, setTouched, methods = PAYOUT_METHODS }) {
   const def = payoutMethodDef(method);
   const err = def.comingSoon ? "" : validatePayoutHandle(method, handle);
-  const ready = !err && !def.comingSoon;
-  const save = async () => {
-    if (def.comingSoon) return;
-    if (err) { setTouched(true); return; }
-    setSaving(true);
-    const clean = normalizePayoutHandle(method, handle);
-    const patch = { payout_method: method, payout_handle: clean };
-    if (isLive(state)) {
-      const { error } = await updateMyProfile(state.userId, patch);
-      if (error) { setSaving(false); dispatch({ type: "TOAST", msg: `Couldn't save — ${error.message}` }); return; }
-    }
-    dispatch({ type: "DRIVER_PATCH", patch: { payoutMethod: method, payoutHandle: clean } });
-    setSaving(false);
-    dispatch({ type: "TOAST", msg: `${def.label} payout saved` });
-    onClose();
-  };
   return (
-    <Sheet onClose={onClose}>
-      <h3 style={{ ...H(24), margin: "0 0 4px" }}>How you get paid</h3>
-      <p style={{ ...sub, margin: "0 0 16px" }}>Pick where your earnings go and save your handle. DRIFT sends your weekly earnings there — nothing to set up, no Stripe account needed.</p>
+    <>
       <div style={{ display: "grid", gap: 8 }}>
-        {PAYOUT_METHODS.map((m) => {
+        {methods.map((m) => {
           const on = method === m.id;
           const soon = !!m.comingSoon;
           return (
@@ -7986,6 +8180,42 @@ function PayoutMethodSheet({ onClose }) {
             Double-check this — it's exactly where your money goes. DRIFT sends your {def.label} payout by hand each week.</p>
         </div>
       )}
+    </>
+  );
+}
+
+function PayoutMethodSheet({ onClose }) {
+  const { state, dispatch } = useStore();
+  const d = state.driver || {};
+  // Start on the driver's saved method if it's a real (selectable) one, else the first app method.
+  const savedReal = PAYOUT_METHODS.find((m) => m.id === d.payoutMethod && !m.comingSoon);
+  const [method, setMethod] = useState(savedReal ? savedReal.id : PAYOUT_METHODS[0].id);
+  const [handle, setHandle] = useState(d.payoutHandle || "");
+  const [touched, setTouched] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const def = payoutMethodDef(method);
+  const err = def.comingSoon ? "" : validatePayoutHandle(method, handle);
+  const ready = !err && !def.comingSoon;
+  const save = async () => {
+    if (def.comingSoon) return;
+    if (err) { setTouched(true); return; }
+    setSaving(true);
+    const clean = normalizePayoutHandle(method, handle);
+    const patch = { payout_method: method, payout_handle: clean };
+    if (isLive(state)) {
+      const { error } = await updateMyProfile(state.userId, patch);
+      if (error) { setSaving(false); dispatch({ type: "TOAST", msg: `Couldn't save — ${error.message}` }); return; }
+    }
+    dispatch({ type: "DRIVER_PATCH", patch: { payoutMethod: method, payoutHandle: clean } });
+    setSaving(false);
+    dispatch({ type: "TOAST", msg: `${def.label} payout saved` });
+    onClose();
+  };
+  return (
+    <Sheet onClose={onClose}>
+      <h3 style={{ ...H(24), margin: "0 0 4px" }}>How you get paid</h3>
+      <p style={{ ...sub, margin: "0 0 16px" }}>Pick where your earnings go and save your handle. DRIFT sends your weekly earnings there — nothing to set up, no Stripe account needed.</p>
+      <PayoutPicker {...{ method, setMethod, handle, setHandle, touched, setTouched }} />
       <div style={{ marginTop: 16 }}>
         <Btn full kind="good" disabled={!ready || saving} onClick={save}>{saving ? "Saving…" : "Save payout method"}</Btn>
       </div>
@@ -8207,6 +8437,7 @@ function DriverAccount({ onReferral }) {
   const [regularsOpen, setRegularsOpen] = useState(false);
   const [payMethodOpen, setPayMethodOpen] = useState(false);
   const LIVE = isLive(state);
+  const hand = isHandCrew(state.driver.tools);
   const [fresh, setFresh] = useState(null); // latest rating / jobs from the database
   useEffect(() => { if (LIVE) getProfile(state.userId).then(({ data }) => data && setFresh(profileToDriver(data))); }, [LIVE, state.userId]);
   const d = fresh ? { ...base, rating: fresh.rating, reviews: fresh.reviews, jobs: fresh.jobs, lateCancels: fresh.lateCancels } : base;
@@ -8227,7 +8458,7 @@ function DriverAccount({ onReferral }) {
     <section style={{ paddingTop: 18 }}>
       <div style={{ display: "flex", gap: 14, alignItems: "center", marginBottom: 16 }}>
         <div style={{ width: 56, height: 56, borderRadius: 16, background: C.slate, border: `1px solid ${C.line}`,
-          display: "grid", placeItems: "center", fontSize: 26 }}><Icon e="pickup" s={26} /></div>
+          display: "grid", placeItems: "center", fontSize: 26 }}><Icon e={hand ? "user" : "pickup"} s={26} /></div>
         <div style={{ minWidth: 0 }}><div style={{ font: `700 19px ${FB}` }}>{d.name}</div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 3, flexWrap: "wrap" }}>
             {d.rating ? <><Stars v={Number(d.rating)} size={13} /><span style={{ font: `600 12px ${FB}`, color: C.mist }}>{d.rating} · {d.jobs} jobs</span></>
@@ -8249,7 +8480,7 @@ function DriverAccount({ onReferral }) {
       </ListGroup>
 
       <ListGroup style={{ marginBottom: 14 }}>
-        <ListRow icon="user" tint={C.amber} title="Profile and equipment" sub="Name, phone, truck and gear" onClick={() => setEditOpen(true)} last={!LIVE} />
+        <ListRow icon="user" tint={C.amber} title="Profile and equipment" sub={hand ? "Name, phone and gear" : "Name, phone, truck and gear"} onClick={() => setEditOpen(true)} last={!LIVE} />
         {LIVE && <ListRow icon="star" tint={C.amber} title="Your reviews"
           sub={d.reviews ? `${d.rating} average · ${d.reviews} review${d.reviews === 1 ? "" : "s"}` : "What customers say will show here"}
           onClick={() => setReviewsOpen(true)} />}
@@ -8273,7 +8504,8 @@ function DriverAccount({ onReferral }) {
           You'll only be offered jobs your gear can handle.
         </p>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {Array.from(new Map(Object.values(JOB_TYPES).map(jt => [jt.tool, jt])).values()).map(jt => {
+          {hand ? HAND_OPTIONS.filter((t) => d.tools.includes(t.id)).map((t) => <Chip key={t.id} color={C.push}>{t.label}</Chip>)
+          : Array.from(new Map(Object.values(JOB_TYPES).map(jt => [jt.tool, jt])).values()).map(jt => {
             const has = d.tools?.includes(jt.tool);
             return (
               <div key={jt.id} style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 11px", borderRadius: 20,
@@ -8287,7 +8519,7 @@ function DriverAccount({ onReferral }) {
       </Card>
 
       {LIVE && <DriverDocsCard />}
-      {LIVE && <div style={{ marginBottom: 14 }}>{INSURANCE_NOTE}</div>}
+      {LIVE && <div style={{ marginBottom: 14 }}>{hand ? HAND_INSURANCE_NOTE : INSURANCE_NOTE}</div>}
       {/* documents (demo only) */}
       {!LIVE && <Card style={{ marginBottom: 14 }}>
         <Eyebrow>Documents</Eyebrow>
@@ -8489,7 +8721,7 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
           </div>
           <h1 style={{ ...H(36), margin: "28px 0 8px", color: C.ice }}>
             {mode === "forgot" ? <>Reset your <span style={{ color: C.amber }}>password</span></>
-              : title && mode !== "signup" ? title : mode === "signup" ? (role === "driver" ? <>Plow for <span style={{ color: C.amber }}>DRIFT</span></> : <>Create your <span style={{ color: C.amber }}>account</span></>)
+              : title && mode !== "signup" ? title : mode === "signup" ? (role === "driver" ? <>Earn with <span style={{ color: C.amber }}>DRIFT</span></> : <>Create your <span style={{ color: C.amber }}>account</span></>)
               : <>Welcome <span style={{ color: C.amber }}>back</span></>}</h1>
           <div style={{ font: `400 16px/1.5 ${FB}`, color: C.mist }}>
             {subtitle && mode !== "forgot" && mode !== "signup" ? subtitle : mode === "forgot" ? "Enter your email and we'll send you a link to set a new one."
@@ -8499,7 +8731,7 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
 
         {mode === "signup" && (
           <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>
-            {[["customer", "I need plowing"], ["driver", "I plow & earn"]].map(([id, label]) => {
+            {[["customer", "I need plowing"], ["driver", "I want to earn"]].map(([id, label]) => {
               const on = role === id;
               return (
                 <button key={id} onClick={() => setRole(id)} style={{ flex: 1, cursor: "pointer", padding: "13px 8px",
@@ -8550,7 +8782,7 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
         )}
         {onDriveSignup && (
           <button onClick={onDriveSignup} style={{ width: "100%", marginTop: 2, background: "transparent", border: "none", cursor: "pointer",
-            color: C.mist, font: `600 14px ${FB}`, padding: 8 }}>Have a plow? Sign up to drive</button>
+            color: C.mist, font: `600 14px ${FB}`, padding: 8 }}>Want to earn with DRIFT? Sign up</button>
         )}
 
         {mode === "code" ? null : mode === "forgot" ? <button onClick={() => { setErr(""); setInfo(""); setMode("signin"); }}
@@ -8991,7 +9223,7 @@ function Shell({ startEntered = false }) {
                 <button onClick={() => dispatch({ type: "ROLE", role: onboarding ? "driver" : "rider" })}
                   style={{ background: "none", border: "none", cursor: "pointer", font: `600 13px ${FB}`, color: C.mist,
                     padding: "8px 4px", WebkitTapHighlightColor: "transparent" }}>
-                  {onboarding ? "Drive with DRIFT" : "I need a plow"}</button>
+                  {onboarding ? "Earn with DRIFT" : "I need a plow"}</button>
               )}
               <Bell count={unreadCount(state)} onClick={() => setNotifOpen(true)} />
             </div>
@@ -9020,7 +9252,7 @@ function Shell({ startEntered = false }) {
 
           {onboarding ? <Onboarding />
             : state.role === "rider" ? <RiderApp />
-            : !state.driverOnboarded ? <DriverOnboarding />
+            : !state.driverOnboarded || state.addPlow ? <DriverOnboarding key={state.addPlow ? "add" : "new"} />
             : <DriverApp />}
           <Toast msg={state.toast} />
           {!inSetup && <FloatingBugButton />}

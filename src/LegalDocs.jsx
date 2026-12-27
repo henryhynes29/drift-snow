@@ -15,7 +15,7 @@
 import React, { useState } from "react";
 import { C, FD, FB, E } from "./theme.js";
 import Icon from "./Icon.jsx";
-import { DOCS, LEGAL_VERSION, LEGAL_UPDATED, CUSTOMER_KEY_POINTS, DRIVER_ACKS, EMAIL } from "./legal.js";
+import { DOCS, LEGAL_VERSION, LEGAL_UPDATED, CUSTOMER_KEY_POINTS, DRIVER_ACKS, HAND_ACKS, EMAIL } from "./legal.js";
 
 // ---------- a record of what was agreed (store it; it's your proof) ----------
 export function makeAcceptance(role, docIds) {
@@ -134,15 +134,17 @@ export function CustomerConsent({ onAgree, agreeLabel = "Agree and continue", on
 }
 
 // ---------- DRIVER: five specific acknowledgments, each required ----------
-export function DriverConsent({ onAgree, agreeLabel = "Agree and continue", onOpen }) {
+// hand: signing up with a shovel or snowblower (no plow truck).
+export function DriverConsent({ onAgree, agreeLabel = "Agree and continue", onOpen, hand, busy }) {
+  const list = hand ? HAND_ACKS : DRIVER_ACKS;
   const [acks, setAcks] = useState({});
   const [reading, setReading] = useState(null);
   const open = onOpen || setReading;
-  const all = DRIVER_ACKS.every(a => acks[a.id]);
+  const all = list.every(a => acks[a.id]);
   return (
     <div>
       <div style={{ display: "grid", gap: 8 }}>
-        {DRIVER_ACKS.map((a) => {
+        {list.map((a) => {
           const on = !!acks[a.id];
           return (
             <button key={a.id} type="button" role="checkbox" aria-checked={on}
@@ -162,18 +164,19 @@ export function DriverConsent({ onAgree, agreeLabel = "Agree and continue", onOp
       <p style={{ font: `400 13px/1.5 ${FB}`, color: C.mist, margin: "14px 2px" }}>
         These are summaries. The full{" "}
         <DocLink id="driverAgreement" onOpen={open}>Independent Contractor Agreement, Release and Waiver</DocLink>{" "}
-        controls — please read it. Here's how we handle your information, including your location while online:{" "}
+        {hand && <>and the <DocLink id="handAddendum" onOpen={open}>Shovel and Snowblower Addendum</DocLink>{" "}</>}
+        {hand ? "control" : "controls"} — please read {hand ? "them" : "it"}. Here's how we handle your information, including your location while online:{" "}
         <DocLink id="privacy" onOpen={open}>Privacy Policy</DocLink>.
       </p>
-      <AgreeButton tone="push" disabled={!all} onClick={() => onAgree(makeAcceptance("driver", ["driverAgreement"]))}>
-        {all ? agreeLabel : `Check all ${DRIVER_ACKS.length} to continue`}</AgreeButton>
+      <AgreeButton tone="push" disabled={!all || busy} onClick={() => onAgree(makeAcceptance("driver", hand ? ["driverAgreement", "handAddendum"] : ["driverAgreement"]))}>
+        {all ? agreeLabel : `Check all ${list.length} to continue`}</AgreeButton>
       {!onOpen && reading && <LegalReader docId={reading} onClose={() => setReading(null)} />}
     </div>
   );
 }
 
 // ---------- gate sheet: shown before booking / going online if not yet agreed ----------
-export function ConsentGate({ role, onAgree, onClose }) {
+export function ConsentGate({ role, hand, onAgree, onClose }) {
   return (
     <div role="dialog" aria-modal="true" aria-label="Agreement required"
       style={{ position: "fixed", inset: 0, zIndex: 70, background: C.scrim, display: "flex", alignItems: "flex-end",
@@ -190,7 +193,7 @@ export function ConsentGate({ role, onAgree, onClose }) {
             ? "DRIFT is an app that connects you with customers. You work for yourself — please confirm each point."
             : "DRIFT is an app that connects you with independent local plow operators. Here's what that means."}</p>
         {role === "driver"
-          ? <DriverConsent onAgree={onAgree} agreeLabel="Agree and go online" />
+          ? <DriverConsent hand={hand} onAgree={onAgree} agreeLabel="Agree and go online" />
           : <CustomerConsent onAgree={onAgree} agreeLabel="Agree and book" />}
       </div>
     </div>
@@ -200,7 +203,7 @@ export function ConsentGate({ role, onAgree, onClose }) {
 // ---------- hub: every document, from Account ----------
 export function LegalHub({ onClose, acceptance }) {
   const [reading, setReading] = useState(null);
-  const rows = [["customerTerms", "doc"], ["customerRelease", "warning"], ["driverAgreement", "handshake"], ["privacy", "lock"]];
+  const rows = [["customerTerms", "doc"], ["customerRelease", "warning"], ["driverAgreement", "handshake"], ["handAddendum", "doc"], ["privacy", "lock"]];
   return (
     <div role="dialog" aria-modal="true" aria-label="Legal"
       style={{ position: "fixed", inset: 0, zIndex: 75, background: C.night, display: "flex", justifyContent: "center" }}>

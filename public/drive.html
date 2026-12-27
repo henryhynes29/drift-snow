@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Drive with DRIFT — Plow driveways in Duluth on your own schedule</title>
+<title>Earn with DRIFT — Plow, snowblow or shovel in Duluth on your own schedule</title>
 <meta name="description" content="Have a plow? Pick up paid driveway jobs around Duluth and Superior. See open jobs and pay before you sign up. 80% of the offer + $10 call-out + all tips." />
 <link rel="canonical" href="https://driftplowing.com/drive.html" />
 <meta name="theme-color" content="#06080C" />
-<meta property="og:title" content="Drive with DRIFT — your plow, your schedule" />
+<meta property="og:title" content="Earn with DRIFT — plow, snowblower or shovel, your schedule" />
 <meta property="og:description" content="Plow driveways around Duluth when it snows. Pick your jobs, keep 80% plus a $10 call-out, all tips." />
 <link rel="preload" href="/fonts/big-shoulders-display-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="/fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
@@ -135,6 +135,11 @@
     .fleet{padding:22px}
   }
 [hidden]{display:none!important}
+  /* two tabs: plow truck, or snowblower / shovel */
+  .crew{display:inline-grid;grid-template-columns:1fr 1.35fr;gap:4px;padding:4px;margin:18px 0 4px;border-radius:16px;background:var(--panel);border:1px solid var(--lineHard);width:100%;max-width:440px}
+  .crew button{min-height:48px;border:none;border-radius:12px;background:transparent;color:var(--mist);font:600 15px var(--fb);cursor:pointer}
+  .crew button[aria-selected=true]{background:var(--amber);color:var(--onAmber);font-weight:700}
+  body:not(.hand) .h-only,body.hand .p-only{display:none!important}
 </style>
 </head>
 <body>
@@ -146,23 +151,29 @@
 </div></nav>
 
 <header class="hero"><div class="snow"></div><div class="wrap" style="position:relative">
-  <div class="mono">Drive with DRIFT · Duluth &amp; Superior</div>
-  <h1>Your plow.<br />Your schedule.<br /><em>Your call.</em></h1>
-  <p class="sub">Customers name a price for their driveway. You see the job, the property map and your pay before you tap Accept. Take the ones worth it and skip the rest.</p>
+  <div class="mono">Earn with DRIFT · Duluth &amp; Superior</div>
+  <div class="crew" role="tablist" aria-label="What do you have?">
+    <button type="button" role="tab" data-crew="plow" aria-selected="true">Plow truck</button>
+    <button type="button" role="tab" data-crew="hand" aria-selected="false">Snowblower / shovel</button>
+  </div>
+  <h1><span class="p-only">Your plow.</span><span class="h-only">Your shovel.</span><br />Your schedule.<br /><em>Your call.</em></h1>
+  <p class="sub h-only">Clear sidewalks and dig out cars for neighbors when it snows. No plow truck needed. You see the job and your pay before you tap Accept.</p>
+  <p class="sub p-only">Customers name a price for their driveway. You see the job, the property map and your pay before you tap Accept. Take the ones worth it and skip the rest.</p>
   <div class="ctas">
     <a class="btn" data-app href="/?drive=1">See open jobs and pay</a>
-    <a class="btn ghost" href="#calc">What could I make?</a>
+    <a class="btn ghost p-only" href="#calc">What could I make?</a>
+    <a class="btn ghost h-only" href="#pay">How pay works</a>
   </div>
-  <p class="have-acct">Already driving with DRIFT? <a data-app href="/?signin=driver">Sign in</a></p>
-  <div class="live" id="live" hidden>
+  <p class="have-acct">Already signed up? <a data-app href="/?signin=driver">Sign in</a></p>
+  <div class="live p-only" id="live" hidden>
     <div class="hot"><b id="m-open">—</b><span>open jobs right now</span></div>
     <div><b id="m-pay">—</b><span>waiting to be earned</span></div>
     <div><b>80%</b><span>+ $10 call-out per job</span></div>
   </div>
-  <div class="livecap mono" id="livecap" hidden><span class="dot"></span>Live from the DRIFT app</div>
+  <div class="livecap mono p-only" id="livecap" hidden><span class="dot"></span>Live from the DRIFT app</div>
 </div></header>
 
-<section id="calc"><div class="wrap">
+<section id="calc" class="p-only"><div class="wrap">
   <div class="mono">Earnings calculator</div>
   <h2>What one storm is worth</h2>
   <p class="lead">Slide to match how you'd work. You see real offers before you accept, so this is just to get a feel for it.</p>
@@ -220,21 +231,21 @@
       </div>
       <div class="fact">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></svg>
-        <div><h3>All of your tips</h3><p>DRIFT never takes a cut of tips. Payouts go to your bank through Stripe.</p></div>
+        <div><h3>All of your tips</h3><p>DRIFT never takes a cut of tips. <span class="p-only">Payouts go to your bank through Stripe.</span><span class="h-only">Paid weekly by Venmo, Cash App, Apple Cash or PayPal.</span></p></div>
       </div>
     </div>
   </div>
 </div></section>
 
 <section><div class="wrap">
-  <div class="mono">Built for plow guys</div>
+  <div class="mono"><span class="p-only">Built for plow guys</span><span class="h-only">Built for storm days</span></div>
   <h2>The app does the busywork</h2>
   <p class="lead">Everything you need on a storm night, and nothing you don't.</p>
   <div class="perks">
     <div class="perk"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/></svg></div>
       <h3>Your home zone</h3><p>Set how far you'll drive. You only get pinged for jobs inside it.</p></div>
     <div class="perk"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M4.9 6l14.2 12M4.9 18L19.1 6"/></svg></div>
-      <h3>Storm mode</h3><p>The night before a storm you see how many plows are booked and build your route.</p></div>
+      <h3>Storm mode</h3><p>The night before a storm you see what's booked and build your route.</p></div>
     <div class="perk"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></svg></div>
       <h3>Build regulars</h3><p>Customers can favorite you. Next storm, their job comes to you first.</p></div>
     <div class="perk"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></div>
@@ -246,7 +257,7 @@
   </div>
 </div></section>
 
-<section><div class="wrap">
+<section class="p-only"><div class="wrap">
   <div class="fleet">
     <div>
       <div class="mono" style="color:var(--steel)">Run a plow company?</div>
@@ -269,7 +280,7 @@
   <div class="steps">
     <div class="step"><div class="n">1</div><h3>Create an account</h3><p>Name, email and a password.</p></div>
     <div class="step"><div class="n">2</div><h3>See open jobs</h3><p>Browse what's booked and what it pays before any paperwork.</p></div>
-    <div class="step"><div class="n">3</div><h3>Quick setup</h3><p>License photo, your truck and gear, and the agreement. About 3 minutes.</p></div>
+    <div class="step"><div class="n">3</div><h3>Quick setup</h3><p class="p-only">License photo, your truck and gear, and the agreement. About 3 minutes.</p><p class="h-only">License photo, how you want to get paid, and the agreement. About 2 minutes. DRIFT approves your license before your first job.</p></div>
     <div class="step"><div class="n">4</div><h3>Go online</h3><p>Accept a job, get directions, snap before and after photos, done.</p></div>
   </div>
 </div></section>
@@ -279,8 +290,10 @@
     <h2 style="font-size:32px;margin:0 0 16px">Good to know</h2>
     <ul>
       <li><span><b>You work for yourself.</b> Drivers are independent contractors, not DRIFT employees. You decide when you're online and which jobs you take.</span></li>
-      <li><span><b>You bring the gear.</b> Your own truck, plow, fuel and tools.</span></li>
-      <li><span><b>Insurance is on you.</b> DRIFT doesn't insure drivers, and most personal auto policies don't cover plowing for pay. Check with your agent, or compare snow-plowing business coverage at <a href="https://www.nextinsurance.com/" target="_blank" rel="noopener noreferrer">NEXT Insurance</a>.</span></li>
+      <li><span><b>You bring the gear.</b> <span class="p-only">Your own truck, plow, fuel and tools.</span><span class="h-only">Your own snowblower or shovel, and a way to get to the job.</span></span></li>
+      <li class="h-only"><span><b>You're responsible for your work.</b> You don't need commercial insurance for these jobs, but DRIFT doesn't insure you. If you cause damage or hurt someone, that's on you.</span></li>
+      <li class="h-only"><span><b>18 and up.</b> You need to be at least 18 to sign up.</span></li>
+      <li class="p-only"><span><b>Insurance is on you.</b> DRIFT doesn't insure drivers, and most personal auto policies don't cover plowing for pay. Check with your agent, or compare snow-plowing business coverage at <a href="https://www.nextinsurance.com/" target="_blank" rel="noopener noreferrer">NEXT Insurance</a>.</span></li>
       <li><span><b>Taxes.</b> You'll get a 1099 through Stripe. The app logs your miles on jobs so tax time is easier.</span></li>
     </ul>
   </div>
@@ -290,7 +303,7 @@
   <div class="mono">The next storm is coming</div>
   <h2>Be ready when it hits</h2>
   <p class="lead">Set up now and your phone rings when customers near you book.</p>
-  <a class="btn" data-app href="/?drive=1">Start driving</a>
+  <a class="btn" data-app href="/?drive=1">Sign up to earn</a>
 </div></section>
 
 <footer><div class="wrap">
@@ -300,12 +313,21 @@
 
 <script>
 (function () {
+  // Plow truck, or snowblower / shovel. /drive.html?crew=hand opens the second tab.
+  function setCrew(k) {
+    document.body.classList.toggle("hand", k === "hand");
+    document.querySelectorAll("[data-crew]").forEach(function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-crew") === k)); });
+    document.querySelectorAll('a[href*="drive=1"]').forEach(function (a) { var u = new URL(a.href); u.searchParams.set("crew", k); a.href = u.pathname + u.search; });
+  }
+  document.querySelectorAll("[data-crew]").forEach(function (b) { b.addEventListener("click", function () { setCrew(b.getAttribute("data-crew")); }); });
+
   // Keep the ?ref= tag (who sent them) on the links into the app.
   var ref = new URLSearchParams(location.search).get("ref");
   if (ref) {
     ref = ref.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40);
     document.querySelectorAll("a[data-app]").forEach(function (a) { a.href = a.getAttribute("href") + "&ref=" + encodeURIComponent(ref); });
   }
+  setCrew(new URLSearchParams(location.search).get("crew") === "hand" ? "hand" : "plow");
 
   // Calculator
   var $ = function (id) { return document.getElementById(id); };

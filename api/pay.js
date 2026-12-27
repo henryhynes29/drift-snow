@@ -14,10 +14,11 @@
 //   4. tip       customer tips -> saved card is charged, 100% goes to the driver.
 //   5. connect-* driver payout setup (embedded Stripe onboarding) and status.
 //   6. sweep     nightly cleanup of abandoned holds (Vercel cron).
+import { isHandCrew, canDo, handCrewReady, handLabel } from "./_crew.js";
 import {
   stripe, admin, HttpError, cents, requireUser, getJob, updateJob, getProfile,
   updateProfile, readJson, send, driverPayoutsReady, payDriverForJob, markAuthorized, announceJob,
-  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast,
+  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, approvedHandCrew, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast,
 } from "./_lib.js";
 import { snowCheck, autoPlowCheck } from "./_weather.js";
 
@@ -180,7 +181,7 @@ const ACTIONS = {
     if (job.status === "scheduled") return { sent: job.payment_status === "not_required" ? await announceScheduled(job) : 0 };
     if (job.status !== "requested" || !["not_required", "authorized"].includes(job.payment_status)) return { sent: 0 };
     if (job.payment_status === "not_required" && !job.announced_at && !job.exclusive_until) {
-      const favs = await onlineFavorites(job.customer_id);
+      const favs = await onlineFavorites(job.customer_id, job);
       const dibs = favs.length ? favs : await onlineElites(job);
       if (dibs.length) job = await updateJob(job.id, { preferred_driver_ids: dibs,
         exclusive_until: new Date(Date.now() + (favs.length ? FIRST_DIBS_MINUTES : ELITE_DIBS_MINUTES) * 60 * 1000).toISOString() });
@@ -626,6 +627,10 @@ const ACTIONS = {
     if (!["authorized", "not_required"].includes(job.payment_status)) throw new HttpError(409, "This job isn't ready yet");
     if (job.customer_id === user.id) throw new HttpError(409, "That's your own job");
     if (job.driver_id === user.id) return { job, already: true };
+    if (isHandCrew(me.tools)) {
+      if (!canDo(me.tools, job.job_type, job.tool)) throw new HttpError(403, "This one needs a plow truck");
+      if (!(await approvedHandCrew([user.id])).has(user.id)) throw new HttpError(403, "You can take jobs once DRIFT approves your license");
+    }
     const noShow = job.driver_id && !job.checked_in_at && now >= start - CHECKIN_DEADLINE_MIN * MIN;
     if (job.driver_id && !noShow) throw new HttpError(409, "Another driver already has this one");
     const { count } = await admin.from("jobs").select("id", { count: "exact", head: true })
@@ -699,6 +704,18 @@ const ACTIONS = {
 
   // Backup for the cron: any signed-in app can nudge the scheduler (at most every 90 seconds).
   async tick() { return await throttledTick(); },
+
+  // A snowblower / shovel driver just sent in their license: tell the owner it's ready to check.
+  async "crew-signup"(user) {
+    const me = await getProfile(user.id);
+    if (!me?.is_driver || me.suspended || !isHandCrew(me.tools)) return { sent: 0 };
+    const { data } = await admin.from("driver_documents").select("kind, status, uploaded_at").eq("user_id", user.id)
+      .order("uploaded_at", { ascending: false });
+    const lic = (data || []).find((d) => d.kind === "license");
+    if (handCrewReady(data || []) || lic?.status !== "pending" || Date.now() - new Date(lic.uploaded_at).getTime() > H) return { sent: 0 };
+    return { sent: await pushTo(await ownerIds(), { title: "License to approve", body: `${me.name || "Someone new"} signed up to earn with a ${handLabel(me.tools).toLowerCase()}.`,
+      tag: `crew-${user.id}`, url: "/?admin=1" }, { ttl: 24 * 3600 }) };
+  },
 
   // ---------- drivers: look at open jobs before finishing setup ----------
   // Any signed-in user. Approximate spots only (rounded ~half a mile), no address

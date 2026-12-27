@@ -92,7 +92,7 @@ const FAQ = {
       ["Is there overnight parking in Cloquet in winter?", "Not on city streets or in alleys from midnight to 6 a.m., November 1 through March 31, according to local reporting on the city's rule."],
     ] },
     { id: "driving", title: "Driving for DRIFT", kicker: "For plow operators", qs: [
-      ["How do I start driving for DRIFT?", `Go to the ${L("plow-jobs-duluth-mn", "plow jobs page")} or tap "Drive with us." You can see open jobs and what they pay before you fill anything out.`],
+      ["How do I start driving for DRIFT?", `Go to the ${L("plow-jobs-duluth-mn", "plow jobs page")} or tap "Earn with DRIFT." You can see open jobs and what they pay before you fill anything out.`],
       ["How much do drivers make?", `80% of every offer, plus the full $10 call-out fee and 100% of tips. On a typical two-car driveway that's around $${DRV} per job before tips. ${L("learn/how-much-do-snow-plow-drivers-make-duluth", "See the math")}.`],
       ["How do I get paid?", "Through Stripe, straight to your bank. You can set up payouts as yourself or as your business."],
       ["Do I need my own insurance?", `Yes. DRIFT doesn't insure drivers, and many personal auto policies exclude plowing for pay. ${L("learn/snow-plow-insurance-minnesota", "Read about plow insurance")}.`],

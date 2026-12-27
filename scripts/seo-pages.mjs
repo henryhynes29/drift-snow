@@ -200,7 +200,7 @@ ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x)}</script
 <body>
 <nav><div class="wrap">
   <a class="logo" href="/"><span class="mark"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">${ICON.snow}</svg></span>DRIFT</a>
-  <div class="navlinks"><a href="/#how">How it works</a><a href="/snow-plowing-cost-duluth/">Prices</a><a href="/faq/">FAQ</a><a href="/learn/">Learn</a><a href="/drive.html">Drive with us</a></div>
+  <div class="navlinks"><a href="/#how">How it works</a><a href="/snow-plowing-cost-duluth/">Prices</a><a href="/faq/">FAQ</a><a href="/learn/">Learn</a><a href="/drive.html">Earn with DRIFT</a></div>
   ${isDriver(page) ? `<a class="btn sm" href="${DRIVE}">Start driving</a>` : `<a class="btn sm" href="${APP}">Get a plow</a>`}
 </div></nav>`;
 }
@@ -277,7 +277,7 @@ function articleSection(page) {
     ${t.length > 2 ? `<div class="card"><div class="mono" style="margin-bottom:10px">In this guide</div><ul class="toc">${t.map(([id, l]) => `<li><a href="#${id}">${esc(l)}</a></li>`).join("")}</ul></div>` : ""}
     ${page.facts?.length ? `<div class="facts" style="margin-top:10px">${page.facts.map(([b, s]) => `<div class="fact"><b>${esc(b)}</b><span>${s}</span></div>`).join("")}</div>` : ""}
     <div class="card" style="margin-top:10px">${isDriver(page)
-      ? `<div style="font-weight:700;font-size:17px">Have a plow?</div><p style="color:var(--mist);font-size:14.5px;margin:6px 0 14px">See open jobs and what they pay before you sign anything.</p><a class="btn sm" style="width:100%" href="${DRIVE}">Drive with DRIFT</a>`
+      ? `<div style="font-weight:700;font-size:17px">Have a plow?</div><p style="color:var(--mist);font-size:14.5px;margin:6px 0 14px">See open jobs and what they pay before you sign anything.</p><a class="btn sm" style="width:100%" href="${DRIVE}">Earn with DRIFT</a>`
       : `<div style="font-weight:700;font-size:17px">Need a plow?</div><p style="color:var(--mist);font-size:14.5px;margin:6px 0 14px">Map your driveway once and book every storm in a tap. No contract.</p><a class="btn sm" style="width:100%" href="${APP}">Map my driveway</a>`}</div>
   </aside>
 </div></section>`;
@@ -362,7 +362,7 @@ function footer(all) {
       <p style="margin:14px 0 0"><a href="/about/" style="display:inline;margin-right:14px">About</a><a href="/contact/" style="display:inline;margin-right:14px">Contact</a><a href="/faq/" style="display:inline;margin-right:14px">FAQ</a><a href="/learn/" style="display:inline">Learning center</a></p>
       <p style="margin:10px 0 0;font-size:13px"><a href="/terms/" style="display:inline;margin-right:14px">Terms</a><a href="/privacy/" style="display:inline">Privacy</a></p></div>
     <div><p class="fh">Areas</p>${cities.map((c) => `<a href="/${c.slug}/">${esc(c.short)}</a>`).join("")}</div>
-    <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/drive.html">Drive with DRIFT</a></div>
+    <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/drive.html">Earn with DRIFT</a></div>
     <div><p class="fh">Learn</p>${learn.slice(0, 9).map((g) => `<a href="/${g.slug}/">${esc(g.short)}</a>`).join("")}<a href="/learn/">All guides →</a></div>
   </div>
 </div></footer>
@@ -471,7 +471,7 @@ ${grp(["faq", "hub"]).map(line).join("\n")}
 
 ## For plow operators
 ${grp(["jobs"]).map(line).join("\n")}
-- [Drive with DRIFT](${SITE}/drive.html): Sign up to plow, see open jobs and pay first.
+- [Earn with DRIFT](${SITE}/drive.html): Sign up to plow, see open jobs and pay first.
 `);
 }
 
