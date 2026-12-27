@@ -841,11 +841,14 @@ function Drivers() {
   const [rows, setRows] = useState(null);
   const [open, setOpen] = useState(null);
   const [q, setQ] = useState("");
+  const [crew, setCrew] = useState("all"); // all | plow | hand
   const load = () => api("drivers").then((d) => setRows(d.drivers)).catch((e) => setRows({ error: e.message }));
   useEffect(() => { load(); }, []);
   if (!rows) return <p style={{ color: C.mist }}>Loading…</p>;
   if (rows.error) return <p style={{ color: C.danger }}>{rows.error}</p>;
-  const shown = rows.filter((r) => `${r.name} ${r.email} ${r.phone} ${r.truck}`.toLowerCase().includes(q.toLowerCase()));
+  const of = (k) => rows.filter((r) => k === "all" || (r.crew || "plow") === k);
+  const toCheck = of("hand").filter((r) => r.license === "pending" && r.registration === "missing").length;
+  const shown = of(crew).filter((r) => `${r.name} ${r.email} ${r.phone} ${r.truck}`.toLowerCase().includes(q.toLowerCase()));
   const reachable = rows.filter((r) => r.notificationsOn).length;
   const installed = rows.filter((r) => r.appInstalled).length;
   return (
@@ -854,13 +857,19 @@ function Drivers() {
         <Tile label="Can get job alerts" value={`${reachable} / ${rows.length}`} tone={reachable > 0 ? "good" : "amber"} sub="Notifications turned on" />
         <Tile label="App installed" value={`${installed} / ${rows.length}`} sub="Added to home screen" />
       </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+        {[["all", "Everyone"], ["plow", "Plows"], ["hand", "Snowblowers & shovels"]].map(([k, l]) => (
+          <button key={k} aria-pressed={crew === k} onClick={() => setCrew(k)} style={{ ...btn(crew === k ? "good" : undefined), minHeight: 42 }}>{l} · {of(k).length}</button>))}
+      </div>
+      {toCheck > 0 && <p style={{ font: `600 14px ${FB}`, color: C.amber, margin: "0 0 12px" }}>
+        {toCheck === 1 ? "1 snowblower/shovel sign-up is" : `${toCheck} snowblower/shovel sign-ups are`} waiting for you to approve their license. Tap their name to check it.</p>}
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search drivers" style={search()} />
       <Table rows={shown} onRow={(r) => setOpen(r.id)} cols={[
         ["Driver", (r) => <><div style={{ font: `600 14px ${FB}` }}>{r.name || "—"}</div><div style={{ font: `400 12px ${FB}`, color: C.mist }}>{r.email}</div></>],
         ["Phone", (r) => r.phone || "—"],
-        ["Truck", (r) => r.truck || "—"],
+        ["Truck or gear", (r) => r.truck || "—"],
         ["License", (r) => <Chip tone={docTone(r.license)}>{r.license}</Chip>],
-        ["Registration", (r) => <Chip tone={docTone(r.registration)}>{r.registration}</Chip>],
+        ["Registration", (r) => r.crew === "hand" && r.registration === "missing" ? <Chip>not needed</Chip> : <Chip tone={docTone(r.registration)}>{r.registration}</Chip>],
         ["Payouts", (r) => { const ok = r.payouts_ready || (r.payout_method && r.payout_method !== "bank" && r.payout_handle); return <Chip tone={ok ? "good" : "warn"}>{ok ? "set up" : "not set up"}</Chip>; }],
         ["Alerts", (r) => r.notificationsOn
           ? <Chip tone="good">on{r.deviceCount > 1 ? ` · ${r.deviceCount}` : ""}</Chip>

@@ -283,7 +283,7 @@ function MapStart({ onStart, goDrive }) {
       <Btn big onClick={start} style={{ width: "100%", marginTop: 14 }}>Map my driveway <span aria-hidden>→</span></Btn>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginTop: 12, font: `400 13px ${BODY}`, color: L.dim }}>
         <span>No contract · charged only when it's done</span>
-        <button className="lp-link" onClick={goDrive} style={{ fontSize: 13, color: L.mist }}>Have a plow? Drive with us →</button>
+        <button className="lp-link" onClick={goDrive} style={{ fontSize: 13, color: L.mist }}>Earn with DRIFT →</button>
       </div>
     </div>
   );
@@ -807,6 +807,7 @@ function ServicesTabs() {
 // ============================================================
 export default function Landing({ onStart, onLegal }) {
   const goDrive = () => { if (typeof window !== "undefined") window.location.href = "/drive.html"; };
+  const goHand = () => { if (typeof window !== "undefined") window.location.href = "/drive.html?crew=hand"; };
   const [faqOpen, setFaqOpen] = useState(0);
   const [areaOpen, setAreaOpen] = useState(false);
 
@@ -922,7 +923,12 @@ export default function Landing({ onStart, onLegal }) {
           .lp-truck,.lp-snow{display:none!important}
           .lp-clean{clip-path:none!important}
         }
+        .lp-earn{text-decoration:none;color:${L.amber}!important;font-weight:700!important}
+        .lp-tabs{display:none}
         @media(max-width:900px){
+          .lp-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 16px 10px;padding:4px;border-radius:14px;background:${L.bg2};border:1px solid ${L.line}}
+          .lp-tabs a{display:grid;place-items:center;min-height:44px;border-radius:11px;text-decoration:none;font:600 15px ${BODY};color:${L.ice}}
+          .lp-tabs a[aria-current]{background:${L.panel};box-shadow:0 1px 4px rgba(22,32,27,.14)}
           .lp-hero{grid-template-columns:1fr!important;padding-top:44px!important;gap:56px!important}
           .lp-driver{grid-template-columns:1fr!important}
           .lp-money{grid-template-columns:1fr!important}
@@ -985,12 +991,17 @@ export default function Landing({ onStart, onLegal }) {
             <a className="lp-link" href="#area" style={{ textDecoration: "none" }}>Service area</a>
             <a className="lp-link" href="/faq/" style={{ textDecoration: "none" }}>FAQ</a>
             <a className="lp-link" href="/learn/" style={{ textDecoration: "none" }}>Learn</a>
-            <button className="lp-link" onClick={goDrive}>Drive with us</button>
+            <a className="lp-link lp-earn" href="/drive.html">Earn with DRIFT</a>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             <a className="lp-link" href="/?signin=1" style={{ textDecoration: "none", fontWeight: 600, whiteSpace: "nowrap" }}>Sign in</a>
             <Btn onClick={onStart} style={{ padding: "10px 18px", fontSize: 14, background: L.ice, color: L.cream }}>Get started</Btn>
           </div>
+        </div>
+        {/* phones: the links above are hidden, so these two are always on screen */}
+        <div className="lp-tabs">
+          <a href="#top" aria-current="page">Get a plow</a>
+          <a href="/drive.html">Earn with DRIFT</a>
         </div>
       </nav>
 
@@ -1120,11 +1131,11 @@ export default function Landing({ onStart, onLegal }) {
             background: `radial-gradient(circle, ${L.gold}22, transparent 70%)`, pointerEvents: "none" }} />
           {/* left: pitch */}
           <div className="lp-dcol" style={{ position: "relative", padding: "52px 42px" }}>
-            <div style={{ font: `600 11px ${MONO}`, letterSpacing: ".16em", textTransform: "uppercase", color: L.gold, marginBottom: 14 }}>For drivers · earn with your plow</div>
+            <div style={{ font: `600 11px ${MONO}`, letterSpacing: ".16em", textTransform: "uppercase", color: L.gold, marginBottom: 14 }}>Earn with DRIFT</div>
             <h2 style={{ font: `900 clamp(36px,5vw,52px)/.92 ${DISPLAY}`, textTransform: "uppercase", color: L.cream, margin: "0 0 18px" }}>
-              Got a plow?<br /><span style={{ color: L.gold }}>Get paid for it.</span></h2>
+              Plow, blower<br />or shovel?<br /><span style={{ color: L.gold }}>Get paid for it.</span></h2>
             <p style={{ font: `400 16px/1.55 ${BODY}`, color: "rgba(244,241,234,.74)", maxWidth: 420, margin: "0 0 26px" }}>
-              Already clearing your own drive? Take jobs from neighbors when it snows. Go online when you want, pick the offers you like, cash out through Stripe.</p>
+              Already clearing your own drive? Take jobs from neighbors when it snows. Go online when you want, pick the offers you like and get paid every week.</p>
             {/* stat grid with chips */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               {[["%", "80%", "of every offer"], ["+", "$10", "call-out per job"], ["★", "100%", "of your tips"], ["○", "$0", "to sign up"]].map(([si, big, small]) => (
@@ -1135,8 +1146,9 @@ export default function Landing({ onStart, onLegal }) {
                 </div>
               ))}
             </div>
-            <Btn big onClick={goDrive} style={{ width: "100%", marginTop: 20 }}>Start driving <span aria-hidden>→</span></Btn>
-            <div style={{ textAlign: "center", font: `500 12.5px ${BODY}`, color: "rgba(244,241,234,.55)", marginTop: 12 }}>You're your own boss · drive when you want · no quotas</div>
+            <Btn big onClick={goDrive} style={{ width: "100%", marginTop: 20 }}>I have a plow <span aria-hidden>→</span></Btn>
+            <Btn big ghost onClick={goHand} style={{ width: "100%", marginTop: 10, color: L.cream, borderColor: "rgba(244,241,234,.3)" }}>I have a snowblower or shovel <span aria-hidden>→</span></Btn>
+            <div style={{ textAlign: "center", font: `500 12.5px ${BODY}`, color: "rgba(244,241,234,.55)", marginTop: 12 }}>You're your own boss · work when you want · no quotas</div>
           </div>
           {/* right: earnings tile (looks like the driver app) */}
           <div className="lp-dcol lp-dcol-r" style={{ position: "relative", padding: "52px 42px", display: "grid", alignContent: "center", borderLeft: "1px solid rgba(255,255,255,.08)" }}>
@@ -1235,7 +1247,7 @@ export default function Landing({ onStart, onLegal }) {
           </div>
           <div className="lp-ctas" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <Btn big onClick={onStart}>Map my driveway <span aria-hidden>→</span></Btn>
-            <Btn big ghost onClick={goDrive} style={{ color: L.cream, borderColor: "rgba(244,241,234,.3)" }}>I have a plow</Btn>
+            <Btn big ghost onClick={goDrive} style={{ color: L.cream, borderColor: "rgba(244,241,234,.3)" }}>Earn with DRIFT</Btn>
           </div>
         </div>
       </section>
@@ -1265,7 +1277,7 @@ export default function Landing({ onStart, onLegal }) {
           </nav>
           <div style={{ display: "flex", gap: "12px 26px", flexWrap: "wrap" }}>
             <button className="lp-link" onClick={onStart}>Get a plow</button>
-            <button className="lp-link" onClick={goDrive}>Drive with DRIFT</button>
+            <button className="lp-link" onClick={goDrive}>Earn with DRIFT</button>
             <a className="lp-link" href="/?signin=driver">Driver sign in</a>
             {[["customerTerms", "Terms"], ["customerRelease", "Release & Waiver"], ["driverAgreement", "Driver Agreement"], ["privacy", "Privacy"]].map(([id, label]) => (
               <button key={id} className="lp-link" onClick={() => onLegal && onLegal(id)}>{label}</button>

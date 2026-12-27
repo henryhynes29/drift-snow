@@ -11,6 +11,7 @@ import Stripe from "stripe";
 import webpush from "web-push";
 import { createClient } from "@supabase/supabase-js";
 import { cityForPoint, areaName } from "./_cities.js";
+import { isHandCrew, canDo, handCrewReady, HAND_JOBS } from "./_crew.js";
 
 // STRIPE_API_BASE is only for local testing against a fake Stripe server.
 const testBase = process.env.STRIPE_API_BASE ? new URL(process.env.STRIPE_API_BASE) : null;
@@ -172,7 +173,23 @@ export function inZone(driver, job) {
   }
   return true;
 }
-const ZONE_COLS = "id, home_lat, home_lng, home_radius_mi, service_cities, is_online, area_alerts";
+// Which snowblower / shovel drivers have been approved (license checked by the owner).
+export async function approvedHandCrew(ids) {
+  if (!ids.length) return new Set();
+  const { data } = await admin.from("driver_documents").select("user_id, kind, status, uploaded_at")
+    .in("user_id", ids).order("uploaded_at", { ascending: false });
+  return new Set(ids.filter((id) => handCrewReady((data || []).filter((d) => d.user_id === id))));
+}
+// Plow drivers always stay in the list. Snowblower / shovel drivers only stay for jobs
+// they can do, and only once approved.
+export async function ableTo(drivers, job) {
+  const hand = drivers.filter((d) => isHandCrew(d.tools));
+  if (!hand.length) return drivers;
+  const fits = hand.filter((d) => canDo(d.tools, job?.job_type, job?.tool));
+  const ok = await approvedHandCrew(fits.map((d) => d.id));
+  return drivers.filter((d) => !isHandCrew(d.tools) || ok.has(d.id));
+}
+const ZONE_COLS = "id, tools, home_lat, home_lng, home_radius_mi, service_cities, is_online, area_alerts";
 // Drivers to alert about a job, filtered to those whose home zone covers it.
 //   online: true  -> only drivers currently toggled online (the loud, live pool)
 //   online: false -> any active driver regardless of online state
@@ -184,7 +201,7 @@ export async function driversFor(job, { online = true } = {}) {
   if (online) q = q.eq("is_online", true);
   if (job.customer_id) q = q.neq("id", job.customer_id);
   const { data } = await q;
-  return (data || []).filter((d) => inZone(d, job));
+  return await ableTo((data || []).filter((d) => inZone(d, job)), job);
 }
 
 // Online Elite drivers whose zone covers this job.
@@ -215,7 +232,7 @@ export async function markAuthorized(job, pi) {
     return { authorized: true, job: updated };
   }
   // First dibs: the customer's favorite drivers (2 min). If none are online, Elite drivers nearby (1 min).
-  const favs = await onlineFavorites(job.customer_id);
+  const favs = await onlineFavorites(job.customer_id, job);
   const elites = favs.length ? [] : await onlineElites(job);
   const dibs = favs.length ? favs : elites;
   const dibsMin = favs.length ? FIRST_DIBS_MINUTES : ELITE_DIBS_MINUTES;
@@ -231,15 +248,15 @@ export async function markAuthorized(job, pi) {
 }
 
 // The customer's favorite drivers who are online and allowed to drive right now.
-export async function onlineFavorites(customerId) {
+export async function onlineFavorites(customerId, job) {
   try {
     if (!admin || !customerId) return [];
     const { data: favs } = await admin.from("favorite_drivers").select("driver_id").eq("customer_id", customerId);
     const ids = (favs || []).map((f) => f.driver_id);
     if (!ids.length) return [];
-    const { data: ok } = await admin.from("profiles").select("id")
+    const { data: ok } = await admin.from("profiles").select("id, tools")
       .in("id", ids).eq("is_driver", true).eq("is_online", true).eq("suspended", false);
-    return (ok || []).map((p) => p.id);
+    return (await ableTo(ok || [], job)).map((p) => p.id);
   } catch { return []; }
 }
 
@@ -319,9 +336,9 @@ export async function announceJob(job) {
     const onlineIds = inZoneAll.filter((d) => d.is_online).map((d) => d.id);
     const offlineIds = inZoneAll.filter((d) => !d.is_online && d.area_alerts !== false).map((d) => d.id);
     let n = 0;
-    if (onlineIds.length) n += await pushTo(onlineIds, { title: `New plow request · $${pay}`,
+    if (onlineIds.length) n += await pushTo(onlineIds, { title: `New ${HAND_JOBS.includes(job.job_type) ? "snow job" : "plow request"} · $${pay}`,
       body: `${kind}${where} — open DRIFT to accept`, tag: `job-${job.id}`, url: `/?offer=${job.id}` });
-    if (offlineIds.length) n += await pushTo(offlineIds, { title: `Plow job near you · $${pay}`,
+    if (offlineIds.length) n += await pushTo(offlineIds, { title: `${HAND_JOBS.includes(job.job_type) ? "Snow" : "Plow"} job near you · $${pay}`,
       body: `${kind}${where} — a job just came up in your area. Open DRIFT to grab it.`, tag: `job-${job.id}`, url: `/?offer=${job.id}` },
       { ttl: 1800, urgency: "high" });
     return n;
@@ -362,9 +379,18 @@ export async function openJobsBlast() {
     if (!claimed?.length) return 0;
 
     // All active drivers who haven't opted out of area alerts — zone ignored on purpose.
-    const { data: drivers } = await admin.from("profiles").select("id, area_alerts")
+    const { data: drivers } = await admin.from("profiles").select("id, area_alerts, tools")
       .eq("is_driver", true).eq("suspended", false);
-    const ids = (drivers || []).filter((d) => d.area_alerts !== false).map((d) => d.id);
+    const willing = (drivers || []).filter((d) => d.area_alerts !== false);
+    const ids = willing.filter((d) => !isHandCrew(d.tools)).map((d) => d.id);
+    // Snowblower / shovel drivers hear about it only if there's work they can do.
+    const handJobs = jobs.filter((j) => HAND_JOBS.includes(j.job_type));
+    if (handJobs.length) {
+      const hand = [...await approvedHandCrew(willing.filter((d) => isHandCrew(d.tools)).map((d) => d.id))];
+      const pay = handJobs.reduce((sum, j) => sum + Math.round(Number(j.driver_pay || 0)), 0);
+      await pushTo(hand, { title: `${handJobs.length} open snow job${handJobs.length === 1 ? "" : "s"} right now`,
+        body: `$${pay} in sidewalks and dig-outs waiting. Open DRIFT to grab one.`, tag: "open-blast", url: "/?route=1" }, { ttl: 1800, urgency: "high" });
+    }
     if (!ids.length) return 0;
 
     const total = jobs.reduce((sum, j) => sum + Math.round(Number(j.driver_pay || 0)), 0);

@@ -78,6 +78,7 @@ export const removeCard = (pm) => pay("card-remove", { pm });
 // Customer (payments off): tell online drivers about a new offer.
 export const announceJob = (jobId) => pay("announce", { jobId }).catch(() => null);
 // Driver routes (scheduled plows) — the server checks every rule (deadlines, limits).
+export const crewSignup = () => pay("crew-signup");
 export const schedClaim = (jobId) => pay("sched-claim", { jobId });
 export const schedBackout = (jobId) => pay("sched-backout", { jobId });
 export const schedCheckin = () => pay("sched-checkin");

@@ -193,6 +193,27 @@ export const DOCS = {
     ],
   },
 
+  // ------------------------------------------------------------------ SHOVEL + SNOWBLOWER ADDENDUM
+  // Added to the Driver Agreement for people with no plow truck. DRAFT FOR ATTORNEY REVIEW.
+  handAddendum: {
+    id: "handAddendum",
+    title: "Shovel and Snowblower Addendum",
+    who: "driver",
+    updated: "December 27, 2026",
+    intro: `This Addendum is part of the Independent Contractor Agreement between you and ${ENTITY} ("DRIFT"). It applies if you signed up to do jobs with a shovel or a walk-behind snowblower. If the two conflict, this Addendum controls for those jobs.`,
+    sections: [
+      { h: "1. Insurance certification", p: [
+        `The statement in Section 7 of the Agreement that you carry commercial general liability insurance does not apply to you for jobs you do with a shovel or walk-behind snowblower. DRIFT does not require that coverage for those jobs. The rest of Section 7 still applies: DRIFT provides no insurance for you, your equipment, or your work, and whether to carry insurance is your decision.`,
+      ] },
+      { h: "2. You're still responsible for your work", loud: true, p: [
+        `YOU ARE PERSONALLY RESPONSIBLE FOR DAMAGE OR INJURIES YOU CAUSE, as the Agreement says. Without insurance, you could have to pay for them yourself.`,
+      ] },
+      { h: "3. Who can sign up, and which jobs you can take", p: [
+        `You must be at least 18. You send DRIFT a photo of your license, and you can't take jobs until it's approved. You may only take jobs that don't need a plow truck. To take plow jobs, you must first finish plow driver sign-up, which includes the full Agreement and its insurance certification.`,
+      ] },
+    ],
+  },
+
   // ------------------------------------------------------------------ PRIVACY POLICY
   privacy: {
     id: "privacy",
@@ -271,4 +292,15 @@ export const DRIVER_ACKS = [
   { id: "risk", title: "I accept the risks and release DRIFT", text: "Plowing and winter driving are dangerous. I assume those risks and release DRIFT from claims — including claims based on DRIFT's own ordinary negligence." },
   { id: "indem", title: "I'll cover claims from my work", text: "I'll defend and indemnify DRIFT against claims arising from my work, my vehicle, my helpers, or damage and injuries I cause." },
   { id: "arb", title: "Disputes go to individual arbitration", text: "No class or collective actions. I can opt out of arbitration by email within 30 days." },
+];
+
+// Shovel / snowblower sign-up: same points, minus the commercial insurance certification
+// (replaced by the addendum) and with wording that fits the work.
+export const HAND_ACKS = [
+  DRIVER_ACKS[0],
+  { id: "ins", title: "DRIFT provides no insurance", text: "DRIFT doesn't insure me, my equipment or my work. I don't have to carry commercial insurance for shovel and snowblower jobs, but I'm personally responsible for damage or injuries I cause." },
+  { id: "hand", title: "I'm 18 or older, and I'll stick to these jobs", text: "I'll only take jobs I can do with a shovel or snowblower. Plow jobs need a separate sign-up." },
+  { id: "risk", title: "I accept the risks and release DRIFT", text: "Snow removal and winter driving are dangerous. I assume those risks and release DRIFT from claims, including claims based on DRIFT's own ordinary negligence." },
+  { id: "indem", title: "I'll cover claims from my work", text: "I'll defend and indemnify DRIFT against claims arising from my work, my equipment, my helpers, or damage and injuries I cause." },
+  DRIVER_ACKS[5],
 ];

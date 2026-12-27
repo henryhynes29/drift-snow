@@ -5,6 +5,7 @@
 // Uses the service-role key, so it can read across all accounts — which is
 // exactly why every action checks the owner list first.
 import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo } from "./_lib.js";
+import { isHandCrew } from "./_crew.js";
 import { forecastSnow, sendSnowAlert } from "./_weather.js";
 
 const OWNERS = (process.env.OWNER_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -319,6 +320,7 @@ const ACTIONS = {
         const mySubs = subsFor(d.id);
         return {
           ...d,
+          crew: isHandCrew(d.tools) ? "hand" : "plow",
           level: driverLevel(d),
           jobsDone: mine.filter((j) => j.status === "completed").length,
           earned: round2(mine.filter((j) => j.payment_status === "captured").reduce((s, j) => s + num(j.driver_pay) + num(j.tip), 0)),
@@ -356,9 +358,16 @@ const ACTIONS = {
 
   async "review-document"({ id, status, note }) {
     if (!["approved", "rejected", "pending"].includes(status)) throw new HttpError(400, "Bad status");
-    const { error } = await admin.from("driver_documents")
-      .update({ status, note: note || null, reviewed_at: new Date().toISOString() }).eq("id", id);
+    const { data: doc, error } = await admin.from("driver_documents")
+      .update({ status, note: note || null, reviewed_at: new Date().toISOString() }).eq("id", id).select("user_id, kind").maybeSingle();
     if (error) throw new HttpError(500, error.message);
+    // Snowblower / shovel drivers are waiting on this to start, so tell them.
+    if (doc?.kind === "license" && status !== "pending") {
+      const p = await getProfile(doc.user_id).catch(() => null);
+      if (p?.is_driver && isHandCrew(p.tools)) await pushTo([doc.user_id], status === "approved"
+        ? { title: "You're approved", body: "Open DRIFT and go online to start taking jobs.", tag: "crew-ok", url: "/" }
+        : { title: "We need a new license photo", body: note || "Open DRIFT and add a clearer one.", tag: "crew-ok", url: "/" }, { ttl: 24 * 3600 });
+    }
     return { ok: true };
   },
 
