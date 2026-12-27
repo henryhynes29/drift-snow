@@ -6826,7 +6826,7 @@ function DriverSetupChecklist({ onGoAccount }) {
   const hasZone = Array.isArray(d.serviceCities) && d.serviceCities.length > 0;
   const items = [
     { k: "pay", done: hasPayout, label: "Set how you get paid", sub: hasPayout ? payoutMethodDef(d.payoutMethod).label : "Venmo, Cash App, Apple Cash or PayPal", go: onGoAccount },
-    { k: "gear", done: hasEquipment, label: "Add your truck & tools", sub: hasEquipment ? (d.truck || `${(d.tools || []).length} tools`) : "So you only get jobs you're equipped for", go: onGoAccount },
+    { k: "gear", done: hasEquipment, label: isHandCrew(d.tools) ? "Add your gear" : "Add your truck & tools", sub: hasEquipment ? (d.truck || `${(d.tools || []).length} tools`) : "So you only get jobs you're equipped for", go: onGoAccount },
     { k: "alerts", done: pushOn, label: "Turn on job alerts", sub: pushOn ? "You'll hear new jobs" : "Don't miss jobs while you're online", go: async () => {
         setBusy(true); try { const ok = await enablePush(); setPushOn(ok); dispatch({ type: "TOAST", msg: ok ? "Alerts on — you'll hear new jobs" : "Allow notifications in your browser to turn these on" }); } catch { /* denied */ } setBusy(false); } },
     { k: "zone", done: hasZone, label: "Pick your cities", sub: hasZone ? zoneText(d) : "Choose where you want jobs (optional)", go: onGoAccount },
