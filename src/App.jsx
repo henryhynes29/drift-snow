@@ -618,10 +618,12 @@ function reducer(s, a) {
           driver: { ...s.driver, id: a.userId, name: d.name || a.profile?.name || "",
             truck: d.truck || "", tools: d.tools || [], rating: d.rating ?? null, reviews: d.reviews || 0, jobs: d.jobs ?? 0, lng: null, lat: null,
             lateCancels: d.lateCancels || 0, home: d.home || null, homeRadius: d.homeRadius ?? null,
-            serviceCities: Array.isArray(d.serviceCities) ? d.serviceCities : [], areaAlerts: d.areaAlerts !== false, rigPhoto: d.rigPhoto || null } };
+            serviceCities: Array.isArray(d.serviceCities) ? d.serviceCities : [], areaAlerts: d.areaAlerts !== false, rigPhoto: d.rigPhoto || null,
+            payoutMethod: d.payoutMethod || "bank", payoutHandle: d.payoutHandle || "" } };
       }
       return { ...s, ...real, ...mine, userId: a.userId, role: "rider", profile: a.profile || s.profile,
-        driver: { ...s.driver, id: a.userId, name: a.profile?.name || "", rating: null, jobs: 0, truck: "", tools: [], lng: null, lat: null } };
+        driver: { ...s.driver, id: a.userId, name: a.profile?.name || "", rating: null, jobs: 0, truck: "", tools: [], lng: null, lat: null,
+          payoutMethod: a.driver?.payoutMethod || "bank", payoutHandle: a.driver?.payoutHandle || "" } };
     }
     case "SET_ORDER": return { ...s, order: a.order, addingTo: null };
     // Book something else while a plow is still going (it stays saved; see it under active plows).
