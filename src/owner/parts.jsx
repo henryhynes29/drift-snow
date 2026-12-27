@@ -266,12 +266,14 @@ export function TodayStats({ go }) {
 
 // ---------- people ----------
 export function DriversPanel() {
-  const o = useOwner(), nav = useNav(), [q, setQ] = useState(""), [f, setF] = useState("all");
+  const o = useOwner(), nav = useNav(), [q, setQ] = useState(""), [f, setF] = useState("all"), [crew, setCrew] = useState("all");
   return <Loaded r={o.drivers} what="drivers">{({ drivers }) => {
     const TEST = { all: () => true, online: (d) => d.is_online, review: (d) => d.license === "pending" || d.registration === "pending", alerts: (d) => !d.notificationsOn, payout: (d) => !payoutSetUp(d), suspended: (d) => d.suspended };
-    const found = drivers.filter((d) => `${d.name} ${d.email} ${d.phone} ${d.truck}`.toLowerCase().includes(q.trim().toLowerCase())), shown = found.filter(TEST[f]);
+    const kind = (k) => drivers.filter((d) => k === "all" || (d.crew || "plow") === k);
+    const found = kind(crew).filter((d) => `${d.name} ${d.email} ${d.phone} ${d.truck}`.toLowerCase().includes(q.trim().toLowerCase())), shown = found.filter(TEST[f]);
     return <div className="o-page" style={{ gap: 14 }}>
       <Stats><Stat label="Can get job alerts" value={`${drivers.filter((d) => d.notificationsOn).length} of ${drivers.length}`} sub="Notifications on" /><Stat label="Have the app" value={`${drivers.filter((d) => d.appInstalled).length} of ${drivers.length}`} sub="On their home screen" /></Stats>
+      <Seg label="What they have" value={crew} onChange={setCrew} options={[["all", "Everyone"], ["plow", "Plows"], ["hand", "Snowblowers & shovels"]].map(([k, l]) => [k, l, kind(k).length])} />
       <Search value={q} onChange={setQ} placeholder="Search drivers" />
       <Seg label="Show drivers" value={f} onChange={setF} options={[["all", "All"], ["online", "Online"], ["review", "Documents to review"], ["alerts", "Alerts off"], ["payout", "No payout info"], ["suspended", "Suspended"]].map(([k, l]) => [k, l, found.filter(TEST[k]).length])} />
       <Card className="list">{shown.length ? shown.map((d) => <Row key={d.id} title={d.name || d.email || "Driver"} sub={[d.truck, plural(d.jobsDone, "job"), `${money(d.earned)} earned`, !d.notificationsOn && "alerts off", !payoutSetUp(d) && "no payout info", (d.license === "pending" || d.registration === "pending") && "documents to review"].filter(Boolean).join(" · ")}
