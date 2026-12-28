@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, createContext, useContext, useReducer } from "react";
-import { MAP_ENABLED, hazardsChecked, hazardLabels, shovelMapUrl, SHOVEL_COLOR } from "./mapConfig.js";
+import { MAP_ENABLED, hazardsChecked, hazardLabels, shovelMapUrl, sizeOnly, SHOVEL_COLOR } from "./mapConfig.js";
 import { readExtras, splitMoney, extraLabel, isShovel, shovelSqft, saltAdd, partsOpenAt, EXTRA_JOB, SPLIT_AFTER_MIN } from "../api/_extras.js";
 // The map library is big (~1.6 MB) — load it only when a map is actually on screen.
 const MapDesignerLazy = React.lazy(() => import("./PropertyMap.jsx"));
@@ -1844,7 +1844,6 @@ function Onboarding() {
     try { localStorage.removeItem("drift.prefill"); } catch { /* ignore */ }
     dispatch({ type: "ONBOARD_DONE", profile: fp, property });
     track("map_done");
-    dispatch({ type: "TOAST", msg: "Driveway saved. Here's your price." });
     window.scrollTo(0, 0);
   };
 
@@ -1880,11 +1879,7 @@ function Onboarding() {
 
       {step === 1 && (
         <Fade k="map" style={{ paddingTop: 18 }}>
-          <Eyebrow>Set up once, about a minute</Eyebrow>
-          <h2 style={h2}>Where should we plow?</h2>
-          <p style={sub}>Find your house, outline the driveway, and mark anything a plow could hit. Then you'll see your price.</p>
-          <div style={{ height: 14 }} />
-          <MapPropertyDesigner existing={prefill} saveLabel="See my price" autoStart
+          <MapPropertyDesigner existing={prefill} saveLabel="Continue" autoStart
             onQuote={(sqft) => quoteJob({ jobType: "driveway", sqft }).riderTotal}
             onDone={finish} />
         </Fade>
@@ -2451,7 +2446,7 @@ function RiderHome({ go }) {
               <div style={{ font: `600 17px/1.2 ${FB}`, textShadow: "0 1px 8px rgba(0,0,0,.5)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 {prop.addr || prop.label}</div>
               <div style={{ display: "flex", gap: 6, marginTop: 7, flexWrap: "wrap" }}>
-                {sqft > 0 && <span style={heroChip()}>{sqft.toLocaleString()} sq ft</span>}
+                {sqft > 0 && <span style={heroChip()}>{sizeOnly(prop) ? `${sizeOnly(prop)} driveway` : `${sqft.toLocaleString()} sq ft`}</span>}
                 {prop.grade && prop.grade !== "flat" && <span style={heroChip()}>{MODIFIERS.grade[prop.grade].label}</span>}
                 {hazardsChecked(prop)
                   ? <span style={heroChip("#3DDC84")}><Icon e="check" s={11} strokeWidth={2.6} /> {hazardLabels(prop).length ? `${hazardLabels(prop).length} hazard${hazardLabels(prop).length > 1 ? "s" : ""} marked` : "Hazards checked"}</span>
@@ -7562,7 +7557,7 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
         </div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
           <div style={{ font: `400 13px ${FB}`, color: C.mist, flex: 1 }}>
-            {order.jobType === "sidewalk" ? "Clear the purple areas the customer marked." : <>Follow the customer's outline — {plowN || 1} plow area{(plowN || 1) !== 1 ? "s" : ""}{pushN ? `, ${pushN} snow pile spot${pushN !== 1 ? "s" : ""}` : ""}.</>}</div>
+            {order.jobType === "sidewalk" ? "Clear the purple areas the customer marked." : sizeOnly(prop) ? <b style={{ color: C.ice }}>Not outlined. The customer picked “{sizeOnly(prop)} driveway”, so the size is a guess. The pin marks the house.</b> : <>Follow the customer's outline — {plowN || 1} plow area{(plowN || 1) !== 1 ? "s" : ""}{pushN ? `, ${pushN} snow pile spot${pushN !== 1 ? "s" : ""}` : ""}.</>}</div>
           {!preAccept && (
             <button onClick={() => { const ok = openDirections(jobAt ? { ...jobAt, addr: prop?.addr } : { addr: prop?.addr }); if (!ok) dispatch({ type: "TOAST", msg: "No address on this job yet" }); }}
               style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 13px", borderRadius: 12,
@@ -8031,6 +8026,7 @@ function DriverActiveJob() {
           </svg>
         </div>
         )}
+        {o.jobType !== "sidewalk" && sizeOnly(o.property) && <div style={{ marginTop: 8, font: `600 14px/1.45 ${FB}`, color: C.ice }}>Not outlined. The customer picked “{sizeOnly(o.property)} driveway”. The pin marks the house; message them if you're unsure what to clear.</div>}
         <div style={{ display: "flex", gap: 12, marginTop: 8, font: `600 11px ${FB}` }}>
           {o.jobType === "sidewalk" ? <span style={{ color: SHOVEL_COLOR }}>■ Shovel these</span>
             : <><span style={{ color: C.plow }}>■ Plow these</span><span style={{ color: C.push }}>■ Push snow here</span></>}

@@ -152,9 +152,9 @@ function PlowTruck() {
 
 function PlowedHeadline() {
   return (
-    <h1 style={{ margin: "26px 0 22px", position: "relative", lineHeight: .86, letterSpacing: "-.01em", textTransform: "uppercase" }}>
-      <span style={{ display: "block", font: `800 clamp(46px,7.4vw,92px)/.9 ${DISPLAY}`, color: L.ice }}>Your driveway,</span>
-      <span className="lp-word" style={{ position: "relative", display: "inline-block", font: `900 clamp(92px,15vw,196px)/.84 ${DISPLAY}`,
+    <h1 style={{ margin: "0 0 18px", position: "relative", lineHeight: .86, textAlign: "center", letterSpacing: "-.01em", textTransform: "uppercase" }}>
+      <span style={{ display: "block", font: `800 clamp(46px,7vw,84px)/.9 ${DISPLAY}`, color: L.ice }}>Your driveway,</span>
+      <span className="lp-word" style={{ position: "relative", display: "inline-block", textAlign: "left", font: `900 min(26vw,clamp(92px,14vw,168px))/.84 ${DISPLAY}`,
         paddingRight: ".04em", paddingBottom: ".06em" }}>
         {/* snow-covered word (underneath) */}
         <span className="lp-snowword" aria-hidden>Plowed.</span>
@@ -202,18 +202,19 @@ function ForecastStrip() {
   );
 }
 
-// ---------- start mapping (hero) ----------
-// No instant price: customers get their recommended price by outlining their
-// driveway on the map. Typing an address here checks we cover it and opens the
-// app's map right on their house.
+// ---------- start here (hero) ----------
+// Pick an address (or use GPS) and the app's map opens right on their house. No
+// price calculator here on purpose: the price comes from outlining the driveway.
 const milesApart = (a, b, c, d) => {
   const r = (x) => (x * Math.PI) / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2;
   return 7917.6 * Math.asin(Math.sqrt(h));
 };
-function MapStart({ onStart, goDrive }) {
+function MapStart({ onStart }) {
   const [q, setQ] = useState("");
   const [sugs, setSugs] = useState([]);
   const [place, setPlace] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [finding, setFinding] = useState(false);
   useEffect(() => {
     if (!MAP_ENABLED || q.trim().length < 4 || place?.address === q) { setSugs([]); return; }
     const t = setTimeout(async () => {
@@ -229,62 +230,89 @@ function MapStart({ onStart, goDrive }) {
     }, 220);
     return () => clearTimeout(t);
   }, [q]);
-  const pick = (s) => {
-    const inArea = TOWNS.some(([, lat, lng]) => milesApart(lat, lng, s.lat, s.lng) < 12);
-    setPlace({ ...s, inArea }); setQ(s.address); setSugs([]);
-  };
-  const start = () => {
-    if (place?.inArea) { try { localStorage.setItem("drift.prefill", JSON.stringify({ address: place.address, center: { lat: place.lat, lng: place.lng } })); } catch { /* private mode */ } }
+  const go = (p) => {
+    try {
+      if (p) localStorage.setItem("drift.prefill", JSON.stringify({ address: p.address, center: { lat: p.lat, lng: p.lng } }));
+      else localStorage.removeItem("drift.prefill");   // don't reopen an address from an earlier visit
+    } catch { /* private mode: they can search again on the map */ }
     onStart();
   };
-  const where = place ? [place.hood, place.town].filter(Boolean).join(", ") : "";
-  const steps = [["pin", "Find your house"], ["edit", "Outline the driveway"], ["cash", "Get your recommended price"]];
+  const covered = (lat, lng) => TOWNS.some(([, a, b]) => milesApart(a, b, lat, lng) < 12);
+  // Picking an address is the whole step: go straight to the map.
+  const pick = (s) => {
+    const inArea = covered(s.lat, s.lng);
+    setPlace({ ...s, inArea }); setQ(s.address); setSugs([]); setMsg("");
+    if (inArea) go(s);
+  };
+  const start = () => {
+    if (place && !place.inArea) return;
+    if (!place && q.trim() && sugs.length) { setMsg("Tap your address in the list."); return; }
+    go(place);
+  };
+  const locate = () => {
+    if (!navigator.geolocation) { setMsg("Your device won't share its location. Type your address instead."); return; }
+    setFinding(true); setMsg("");
+    navigator.geolocation.getCurrentPosition(async (p) => {
+      const lat = p.coords.latitude, lng = p.coords.longitude;
+      if (!covered(lat, lng)) { setFinding(false); setMsg("You're outside our area right now. Type the address you want plowed."); return; }
+      let address = "";
+      try {
+        const j = await (await fetch(`https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?types=address&limit=1&access_token=${MAPBOX_TOKEN}`)).json();
+        address = (j.features?.[0]?.place_name || "").replace(/, United States$/, "");
+      } catch { /* the map still opens in the right place */ }
+      go({ address, lat, lng });
+    }, (e) => { setFinding(false); setMsg(e.code === 1 ? "Location is blocked. Type your address instead." : "Couldn't find you. Type your address instead."); },
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+  };
+  const note = place && !place.inArea ? "That's outside our area for now. We're in the Twin Ports, Hermantown, Proctor, Esko and Cloquet." : msg;
   return (
-    <div className="lp-rise lp-pc" style={{ animationDelay: "1.3s", maxWidth: 560, borderRadius: 24, padding: "20px 20px 18px",
-      background: L.panel, border: `1px solid ${L.line}`,
-      boxShadow: "0 24px 60px rgba(22,32,27,.10)" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-        <Mono style={{ color: L.amber }}>Your price in 2 minutes</Mono>
-        <Mono style={{ color: L.dim, fontSize: 10.5 }}>Free to set up</Mono>
-      </div>
-      <div className="lp-msteps" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, marginTop: 14 }}>
-        {steps.map(([ic, t], k) => (
-          <div key={t} style={{ display: "flex", alignItems: "center", gap: 9, padding: "10px 11px", borderRadius: 12,
-            background: L.bg2, border: `1px solid ${L.line}` }}>
-            <span style={{ width: 26, height: 26, borderRadius: 8, flexShrink: 0, display: "grid", placeItems: "center",
-              background: k === 2 ? L.gold : L.amber, color: k === 2 ? L.onGold : L.onAmber }}><EmojiIcon e={ic} s={14} strokeWidth={2.2} /></span>
-            <span style={{ font: `600 13px/1.25 ${BODY}`, color: L.ice }}>{t}</span>
-          </div>
-        ))}
-      </div>
-      <div style={{ font: `400 14px/1.5 ${BODY}`, color: L.mist, margin: "14px 2px 0" }}>
-        Outline your driveway on a satellite map once. We measure it and recommend a fair price from its size, slope and the snow. You can always offer more or less.</div>
-      <div style={{ position: "relative", marginTop: 14 }}>
-        <span aria-hidden style={{ position: "absolute", left: 14, top: 15, color: L.mist, display: "flex" }}><EmojiIcon e="pin" s={18} /></span>
-        <input value={q} onChange={(e) => { setQ(e.target.value); if (place) setPlace(null); }} placeholder="Start with your address"
-          aria-label="Your address" autoComplete="street-address" style={{ width: "100%", boxSizing: "border-box", minHeight: 52, padding: "0 14px 0 42px",
-            borderRadius: 14, background: L.bg2, border: `1px solid ${L.lineHard}`, color: L.ice, font: `400 16px ${BODY}`, outline: "none" }} />
+    // position + z-index: the address list has to sit on top of whatever comes next on the page
+    <div id="start" className="lp-pc" style={{ position: "relative", zIndex: 10, width: "100%", maxWidth: 480, margin: "0 auto" }}>
+      <div style={{ position: "relative" }}>
+        <span aria-hidden style={{ position: "absolute", left: 16, top: 19, color: L.mist, display: "flex" }}><EmojiIcon e="pin" s={20} /></span>
+        <input id="start-address" value={q} onChange={(e) => { setQ(e.target.value); setMsg(""); if (place) setPlace(null); }} placeholder="Your address"
+          onKeyDown={(e) => { if (e.key === "Enter") { if (sugs.length) pick(sugs[0]); else start(); } }}
+          aria-label="Your address" aria-describedby="start-note" autoComplete="street-address" style={{ width: "100%", boxSizing: "border-box", height: 58, padding: "0 16px 0 46px",
+            borderRadius: 16, background: L.panel, border: `1.5px solid ${L.lineHard}`, color: L.ice, font: `400 17px ${BODY}`, outline: "none" }} />
         {sugs.length > 0 && (
-          <div role="listbox" style={{ position: "absolute", zIndex: 5, left: 0, right: 0, top: 56, borderRadius: 14, overflow: "hidden",
-            background: L.panel2, border: `1px solid ${L.lineHard}`, boxShadow: "0 20px 50px rgba(0,0,0,.5)" }}>
+          <div role="listbox" aria-label="Addresses" style={{ position: "absolute", zIndex: 5, left: 0, right: 0, top: 64, borderRadius: 16, overflow: "hidden",
+            background: L.panel, border: `1px solid ${L.lineHard}`, boxShadow: "0 16px 36px rgba(22,32,27,.2)" }}>
             {sugs.map((s) => (
-              <button key={s.address} role="option" onClick={() => pick(s)} style={{ display: "block", width: "100%", textAlign: "left", padding: "12px 14px",
-                background: "none", border: "none", borderBottom: `1px solid ${L.line}`, color: L.ice, font: `400 14.5px ${BODY}`, cursor: "pointer" }}>{s.address}</button>
+              <button key={s.address} role="option" aria-selected="false" onClick={() => pick(s)} style={{ display: "block", width: "100%", textAlign: "left", padding: "14px 16px", minHeight: 48,
+                background: "none", border: "none", borderBottom: `1px solid ${L.line}`, color: L.ice, font: `400 15px/1.35 ${BODY}`, cursor: "pointer" }}>{s.address}</button>
             ))}
           </div>
         )}
       </div>
-      {place && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, font: `500 14px ${BODY}`, color: place.inArea ? L.good : L.amberHot }}>
-          <EmojiIcon e={place.inArea ? "checkfill" : "warning"} s={16} />
-          {place.inArea ? `We cover ${where || "your area"}. Your map will open right on your house.` : "That's outside our area for now. We're in the Twin Ports, Hermantown, Proctor, Esko and Cloquet."}
-        </div>
-      )}
-      <Btn big onClick={start} style={{ width: "100%", marginTop: 14 }}>Map my driveway <span aria-hidden>→</span></Btn>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginTop: 12, font: `400 13px ${BODY}`, color: L.dim }}>
-        <span>No contract · charged only when it's done</span>
-        <button className="lp-link" onClick={goDrive} style={{ fontSize: 13, color: L.mist }}>Earn with DRIFT →</button>
+      <div id="start-note" aria-live="polite" style={{ font: `500 14px/1.45 ${BODY}`, color: "#9A4A12", textAlign: "center", margin: note ? "10px 0 0" : 0 }}>{note}</div>
+      <Btn big onClick={start} style={{ width: "100%", height: 58, marginTop: 10 }}>See my price</Btn>
+      <div style={{ textAlign: "center", marginTop: 4 }}>
+        <button className="lp-link" onClick={locate} disabled={finding} style={{ display: "inline-flex", alignItems: "center", gap: 7, minHeight: 44, padding: "0 12px", color: L.amber, font: `600 15px ${BODY}` }}>
+          <EmojiIcon e="target" s={17} /> {finding ? "Finding you…" : "Use my location"}</button>
       </div>
+      <div style={{ font: `400 14px/1.5 ${BODY}`, color: L.mist, textAlign: "center", marginTop: 2 }}>Example: 2-car driveway, ${EX.total} total</div>
+    </div>
+  );
+}
+// Any other "See my price" button on the page brings them back to the address box.
+const toAddress = () => {
+  const el = document.getElementById("start-address"); if (!el) return;
+  el.focus({ preventScroll: true });
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+// Phones: once the address box has scrolled away, keep a button in reach.
+function StickyStart() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const el = document.getElementById("start");
+    if (!el || !("IntersectionObserver" in window)) return;
+    const io = new IntersectionObserver(([e]) => setShow(!e.isIntersecting && e.boundingClientRect.top < 0));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return (
+    <div className="lp-sticky" inert={show ? undefined : ""} style={{ transform: show ? "none" : "translateY(110%)" }}>
+      <Btn big onClick={toAddress} style={{ width: "100%", height: 54 }}>See my price</Btn>
     </div>
   );
 }
@@ -485,7 +513,7 @@ function DemoMap() {
       </div>
       <div style={{ font: `400 11px/1.45 ${BODY}`, color: P.mist, marginTop: 10 }}>Tap the corners of your drive. No measuring, no phone calls.</div>
       <div style={{ display: "grid", gap: 6, marginTop: 12 }}>
-        {[["Driveway", "620 sq ft", P.amber], ["Snow goes", "Left side of the yard", P.steel], ["Hazards", "Curb at the street", P.mist]].map(([k, v, c]) => (
+        {[["Driveway", "620 sq ft", P.amber], ["Hazards", "Curb at the street", P.mist]].map(([k, v, c]) => (
           <div key={k} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 9, background: "#14181F", border: "1px solid #20252E" }}>
             <span style={{ width: 7, height: 7, borderRadius: 2, background: c }} />
             <span style={{ font: `500 10px ${BODY}`, color: P.mist, flex: 1 }}>{k}</span>
@@ -925,11 +953,15 @@ export default function Landing({ onStart, onLegal }) {
         }
         .lp-earn{text-decoration:none;color:${L.amber}!important;font-weight:700!important}
         .lp-tabs{display:none}
+        .lp-sticky{display:none;position:fixed;z-index:45;left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(247,244,237,.94);border-top:1px solid ${L.line};transition:transform .25s ease}
         @media(max-width:900px){
           .lp-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 16px 10px;padding:4px;border-radius:14px;background:${L.bg2};border:1px solid ${L.line}}
           .lp-tabs a{display:grid;place-items:center;min-height:44px;border-radius:11px;text-decoration:none;font:600 15px ${BODY};color:${L.ice}}
           .lp-tabs a[aria-current]{background:${L.panel};box-shadow:0 1px 4px rgba(22,32,27,.14)}
-          .lp-hero{grid-template-columns:1fr!important;padding-top:44px!important;gap:56px!important}
+          .lp-hero{padding-top:30px!important}
+          .lp-nav-cta{display:none}
+          .lp-sticky{display:block!important}
+          .lp-foot{padding-bottom:120px!important}
           .lp-driver{grid-template-columns:1fr!important}
           .lp-money{grid-template-columns:1fr!important}
           .lp-guides{grid-template-columns:1fr!important}
@@ -959,7 +991,6 @@ export default function Landing({ onStart, onLegal }) {
           .lp-town{transform:scale(1.8)}
           .lp-st{display:none}
           .lp-lake{font-size:20px!important}
-          .lp-msteps{grid-template-columns:1fr!important}
           .lp-proof{grid-template-columns:1fr!important}
           .lp-proof>div{border-left:none!important;padding-left:0!important}
           .lp-proof>div:nth-child(n+2){border-top:1px solid ${L.line}}
@@ -995,7 +1026,7 @@ export default function Landing({ onStart, onLegal }) {
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             <a className="lp-link" href="/?signin=1" style={{ textDecoration: "none", fontWeight: 600, whiteSpace: "nowrap" }}>Sign in</a>
-            <Btn onClick={onStart} style={{ padding: "10px 18px", fontSize: 14, background: L.ice, color: L.cream }}>Get started</Btn>
+            <span className="lp-nav-cta"><Btn onClick={toAddress} style={{ padding: "10px 18px", fontSize: 14, background: L.ice, color: L.cream }}>See my price</Btn></span>
           </div>
         </div>
         {/* phones: the links above are hidden, so these two are always on screen */}
@@ -1014,23 +1045,14 @@ export default function Landing({ onStart, onLegal }) {
             <path d="M0 150 Q120 95 240 140 T520 110" /><path d="M0 185 Q120 130 240 175 T520 145" />
             <path d="M0 115 Q120 60 240 105 T520 75" /><path d="M0 220 Q120 165 240 210 T520 180" /><path d="M0 255 Q120 200 240 245 T520 215" /></g>
         </svg>
-        <div className="lp-hero" style={{ position: "relative", zIndex: 2, maxWidth: 1120, margin: "0 auto", padding: "72px 22px 96px",
-          display: "grid", gridTemplateColumns: "1.25fr .75fr", gap: 40, alignItems: "center" }}>
-          <div>
-            <div className="lp-rise" style={{ display: "inline-flex", alignItems: "center", gap: 10, padding: "7px 14px", borderRadius: 999,
-              border: `1px solid ${L.line}`, background: L.panel }}>
-              <span className="lp-strobe" style={{ width: 7, height: 7, borderRadius: "50%", background: L.amber }} />
-              <Mono style={{ color: L.mist }}><span className="lp-pill">Snow plowing · Duluth · Superior · Hermantown</span></Mono>
-            </div>
-            <PlowedHeadline />
-            <p className="lp-rise" style={{ animationDelay: "1.2s", font: `400 clamp(17px,1.8vw,20px)/1.55 ${BODY}`, color: L.mist, maxWidth: 540, margin: "0 0 26px" }}>
-              On-demand snow plowing in Duluth, Superior and Hermantown from local plow operators. Map your driveway once, book every storm
-              in one tap, track the truck live, and pay only when it's done. <span style={{ color: L.ice }}>No contracts. Ever.</span>
-            </p>
-            <MapStart onStart={onStart} goDrive={goDrive} />
-            <ForecastStrip />
-          </div>
-          <div className="lp-rise" style={{ animationDelay: ".3s" }}><PhoneDemo /></div>
+        <div className="lp-hero" style={{ position: "relative", zIndex: 2, maxWidth: 1120, margin: "0 auto", padding: "64px 22px 80px" }}>
+          <PlowedHeadline />
+          <p style={{ font: `400 clamp(17px,1.6vw,19px)/1.5 ${BODY}`, color: L.mist, maxWidth: 480, margin: "0 auto 22px", textAlign: "center" }}>
+            Snow plowing in Duluth, Superior and Hermantown. Pay per storm, only when it's done. <span style={{ color: L.ice }}>No contracts.</span>
+          </p>
+          <MapStart onStart={onStart} />
+          <div style={{ display: "flex", justifyContent: "center" }}><ForecastStrip /></div>
+          <div style={{ marginTop: 64 }}><PhoneDemo /></div>
         </div>
       </header>
 
@@ -1246,11 +1268,13 @@ export default function Landing({ onStart, onLegal }) {
               Map your driveway in two minutes. It's free until you book your first plow.</p>
           </div>
           <div className="lp-ctas" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <Btn big onClick={onStart}>Map my driveway <span aria-hidden>→</span></Btn>
+            <Btn big onClick={toAddress}>See my price</Btn>
             <Btn big ghost onClick={goDrive} style={{ color: L.cream, borderColor: "rgba(244,241,234,.3)" }}>Earn with DRIFT</Btn>
           </div>
         </div>
       </section>
+
+      <StickyStart />
 
       {/* ============ FOOTER (dark anchor) ============ */}
       <footer className="lp-foot" style={{ background: "#0C0F0D", color: "rgba(244,241,234,.7)", padding: "44px 22px 48px" }}>
