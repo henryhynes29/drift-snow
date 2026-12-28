@@ -95,9 +95,20 @@ function TestMode({ t }) {
       {q.trim().length > 1 && !found.length && <p style={{ margin: "8px 0 0", color: "var(--mid)" }}>Nobody matches that.</p>}
     </div></Card></Section>;
 }
+// Who said they're plowing, the evening before snow.
+const SAID = [["yes", "In"], ["maybe", "Maybe"], ["out", "Out"], [null, "No answer"]];
+function StormCheckin() {
+  const r = useLoad("storm-checkins", null, 180000), nav = useNav(), [pick, setPick] = useState("yes"), d = r.data;
+  if (!d?.asked) return null;
+  const said = (k) => d.drivers.filter((x) => x.answer === k), list = said(pick);
+  return <Section title="Who's plowing tomorrow" note={`Drivers were asked about the ${Math.round(d.inches)}" on the way.`}><Card>
+    <Seg label="Answer" value={pick} onChange={setPick} options={SAID.map(([k, l]) => [k, l, said(k).length])} />
+    {list.length ? list.map((x) => <Row key={x.id} title={x.name} sub={x.answer && x.alertsOn === false ? "Alerts are off on their phone" : undefined} onClick={() => nav.open("driver", { id: x.id, name: x.name })} />) : <p className="o-empty">Nobody here.</p>}
+  </Card></Section>;
+}
 function Home({ go, test }) {
   const o = useOwner(), versions = useVersions();
-  return <div className="o-page b-home"><Hero go={go} /><VersionsHome v={versions} /><TestMode t={test} />
+  return <div className="o-page b-home"><Hero go={go} /><VersionsHome v={versions} /><StormCheckin /><TestMode t={test} />
     <div className="b-two"><Section title="Needs you" right={o.needs.length > 0 && <button type="button" className="b-more" onClick={() => go("needs")}>See all {o.needs.length}</button>}><NeedsList limit={4} onMore={() => go("needs")} /></Section>
       <Section title="Live map" right={<button type="button" className="b-more" onClick={() => go("map")}>Open map</button>}><MapPanel height={270} bare /></Section></div>
     <Section title="Today"><TodayStats go={go} /></Section></div>;

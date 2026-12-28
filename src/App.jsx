@@ -17,9 +17,9 @@ import { PREVIEW, PREVIEW_NOTE } from "./lib/preview.js";
 import { recordLegalAcceptance, loadProperties, saveProperties, propertiesFromJobs, withPropertyIds, newPropertyId, myActivePlows, myUnfinishedBookings, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, driverCards, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadUnseenReceipt, myRating, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, holdSavedCard, pickCard, listCards, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
-  crewSignup, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, takePlowOnly, takePart, addExtras, tellAccepted, messageSent, reportJobProblem, messageDrift, deleteMyAccount } from "./lib/payments.js";
+  crewSignup, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, takePlowOnly, takePart, addExtras, tellAccepted, messageSent, reportJobProblem, messageDrift, deleteMyAccount, cantFinish, stormCheckin } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
-import { uploadJobPhoto, uploadDriverDoc, myDriverDocs, driverDocsOrNull, signedUrl, uploadIssuePhoto, uploadRigPhoto } from "./lib/photos.js";
+import { uploadDriverDoc, myDriverDocs, driverDocsOrNull, signedUrl, uploadIssuePhoto, uploadRigPhoto } from "./lib/photos.js";
 import { unlockRinger, startRing, stopRing, keepAwake, isStandalone, isIOS, canPromptInstall, promptInstall,
   onInstallChange, pushSupported, enablePush, pushEnabled, localAlert } from "./lib/alerts.js";
 import { track, setTrackUser, logError, reportBug, fbTrack } from "./lib/track.js";
@@ -30,6 +30,7 @@ import { snowDepthNow, nextStorm, refreshConditions, fetchSnowForecast } from ".
 import { HAND_TOOLS, HAND_JOBS, isHandCrew, canDo, handCrewReady, handLabel } from "../api/_crew.js";
 import { CITIES, cityById, cityForPoint } from "./lib/cities.js";
 import { deliverExternal } from "./lib/notify.js";
+import { addPhoto, queueArrival, sendFinish, dropFinish, startOutbox, setOutboxUser, onOutbox, photoPending, finishPending, pendingPhotos, localPhotoUrl } from "./lib/outbox.js";
 import { PRICE_BUMP } from "./lib/estimate.js";
 import { surgePct as marketSurgePct, surgeLabel as marketSurgeLabel, SURGE, refreshMarket } from "./lib/market.js";
 import Landing from "./Landing.jsx";
@@ -406,13 +407,13 @@ const OLD_OWNER = typeof window !== "undefined" && new URLSearchParams(window.lo
 
 // ---- Deep links: notification taps + home-screen shortcuts ----------------
 // ?chat=<job id> (a new message, either side) · ?job=<id> (customer job) · ?offer=<id> (driver: a new request) · ?route=1
-// (driver: scheduled route / check-in) · ?go=book|jumpstart|drive · ?rebook=1
-const deepLink = { job: null, chat: null, offer: null, route: false, go: null, rebook: false, stay: false, confirm: null, code: null, property: null, auto: false };
+// (driver: scheduled route / check-in) · ?checkin=1 (driver: plowing tomorrow?) · ?go=book|jumpstart|drive · ?rebook=1
+const deepLink = { job: null, chat: null, offer: null, route: false, go: null, rebook: false, stay: false, confirm: null, code: null, property: null, auto: false, checkin: false };
 const linkListeners = new Set();
 function readLink(search) {
   const q = new URLSearchParams(search || "");
   Object.assign(deepLink, { job: q.get("job"), chat: q.get("chat"), offer: q.get("offer"), route: q.has("route"), go: q.get("go"), rebook: q.has("rebook"),
-    stay: q.has("stay"), confirm: q.get("confirm"), code: q.get("code"), property: q.get("property"), auto: q.has("auto") });
+    stay: q.has("stay"), confirm: q.get("confirm"), code: q.get("code"), property: q.get("property"), auto: q.has("auto"), checkin: q.has("checkin") });
   // A promo code in the URL (e.g. /fox21 → /?go=book&code=FOX21) is captured once
   // and remembered, so it survives sign-in and the mapping flow before checkout.
   rememberPromo(q.get("code"));
@@ -436,7 +437,7 @@ function useDeepLink() {
   useEffect(() => { linkListeners.add(setL); return () => linkListeners.delete(setL); }, []);
   return l;
 }
-const consumeLink = (k) => { deepLink[k] = (k === "route" || k === "rebook" || k === "stay" || k === "auto") ? false : null; };
+const consumeLink = (k) => { deepLink[k] = (k === "route" || k === "rebook" || k === "stay" || k === "auto" || k === "checkin") ? false : null; };
 // Set when the customer arrived from an auto-plow "it snowed — send your plow" nudge,
 // so the booking screen can show the right context. Read once, then cleared.
 let autoPlowBookContext = false;
@@ -492,6 +493,7 @@ const initial = {
   profile: { name: "", phone: "", email: "" },
   payment: null,                    // { brand, last4 } once added
   driverOnline: false,
+  driverStandby: false,
   driverOnboarded: false,           // drivers finish onboarding before going online
   properties: [],                   // fresh customer starts with none
   activeProperty: null,
@@ -666,7 +668,8 @@ function bumpToday(payouts = [], amt = 0) {
 function reducer(s, a) {
   switch (a.type) {
     case "ROLE": return { ...s, role: a.role };
-    case "ONLINE": return { ...s, driverOnline: a.v };
+    // standby = switched off after a quiet hour. Jobs still show and ring while the app is open.
+    case "ONLINE": return { ...s, driverOnline: a.v, driverStandby: !a.v && !!a.standby };
     case "OFFLINE": return { ...s, offline: a.v, queued: a.v ? s.queued : 0 };
     case "DRIVER_ONBOARD_DONE": return {
       ...s, driverOnboarded: true, addPlow: false,
@@ -3144,7 +3147,9 @@ function PaymentSheet({ amount, jobId, onAuthorized, onClose, scheduled, note })
 const hideContact = (t) => String(t || "")
   .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email hidden]")
   .replace(/(\+?1[ .-]?)?\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}/g, "[number hidden]");
-function JobChat({ jobId, senderId, peerName, seed }) {
+function JobChat({ jobId, senderId, peerName, seed, quick }) {
+  const { dispatch } = useStore();
+  const [sending, setSending] = useState(null); // the one-tap message going out right now
   const live = supabaseEnabled && !!jobId && !!senderId;
   const [msgs, setMsgs] = useState(live || (supabaseEnabled && senderId) ? [] : (seed || []));
   const [text, setText] = useState("");
@@ -3164,17 +3169,18 @@ function JobChat({ jobId, senderId, peerName, seed }) {
     return () => { on = false; unsub(); clearInterval(iv); };
   }, [jobId, senderId]);
 
-  const send = async () => {
-    const body = hideContact(text.trim()); // the database does this too
-    if (!body) return;
-    setText("");
+  const send = async (ready) => {
+    const body = hideContact((ready || text).trim()); // the database does this too
+    if (!body || sending) return;
+    if (ready) setSending(ready); else setText("");
     if (live) {
-      const { data, error } = await sendMessage(jobId, senderId, body);
+      const { data, error } = await Promise.resolve(sendMessage(jobId, senderId, body)).catch((e) => ({ error: e }));
       if (data) { add([data]); messageSent(data.id); }   // show it right away, then notify the other person
-      else if (error) { setText(body); }           // keep what they typed so they can resend
+      else if (error) { if (!ready) setText(body); dispatch({ type: "TOAST", msg: "Didn't send. Check your signal and try again." }); } // keep what they typed so they can resend
     } else {
       setMsgs(c => [...c, { me: true, t: body }]);
     }
+    setSending(null);
   };
 
   return (
@@ -3190,13 +3196,20 @@ function JobChat({ jobId, senderId, peerName, seed }) {
           </div>
         ))}
       </div>
+      {quick?.length > 0 && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+        {quick.map((q) => {
+          const last = msgs[msgs.length - 1], done = !!last?.me && last.t === q;   // just sent: no accidental double
+          return <button key={q} onClick={() => send(q)} disabled={!!sending || done} style={{ ...miniBtn, minHeight: 48, padding: "0 14px", fontSize: 14.5, opacity: done ? .6 : 1 }}>
+            {sending === q ? "Sending…" : done ? `Sent: ${q}` : q}</button>;
+        })}
+      </div>}
       <div style={{ font: `400 12px ${FB}`, color: C.mistDim, margin: "6px 2px 0" }}>Phone numbers and emails are hidden. Keep it in DRIFT so your job and payment stay covered.</div>
       <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
         <input id="chat-input" value={text} onChange={e => setText(e.target.value)} aria-label={`Message ${peerName}`}
           onKeyDown={e => { if (e.key === "Enter") send(); }} placeholder="Type a message…"
           style={{ flex: 1, minWidth: 0, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 10, padding: "11px 12px",
             color: C.ice, font: `500 16px ${FB}`, outline: "none" }} />
-        <Btn sm onClick={send}>Send</Btn>
+        <Btn sm onClick={() => send()}>Send</Btn>
       </div>
     </div>
   );
@@ -5051,7 +5064,11 @@ function PhotoThumb({ photos }) {
 // a generated "photo" — a snowy vs cleared driveway gradient, deterministic by seed
 function RealPhoto({ path, style }) {
   const [url, setUrl] = useState(null);
-  useEffect(() => { let on = true; signedUrl("job-photos", path).then((u) => on && setUrl(u)); return () => { on = false; }; }, [path]);
+  useEffect(() => {
+    const mine = localPhotoUrl(path);          // taken on this phone: show it now, uploaded or not
+    if (mine) { setUrl(mine); return; }
+    let on = true; signedUrl("job-photos", path).then((u) => on && setUrl(u)); return () => { on = false; };
+  }, [path]);
   return url
     ? <img src={url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", ...style }} />
     : <div style={{ width: "100%", height: "100%", background: C.slate, ...style }} />;
@@ -6615,6 +6632,8 @@ function DriverApp() {
     { id: "account", label: "Account", icon: "id" },
   ];
   const openTab = (t) => { setSub(null); setTab(t); };
+  const link = useDeepLink();
+  useEffect(() => { if (link.checkin) { openTab("drive"); consumeLink("checkin"); } }, [link.checkin]);
   return (
     <>
       <div style={{ padding: "0 20px", flex: 1 }}>
@@ -7228,7 +7247,7 @@ function DriverSetupChecklist({ onGoAccount }) {
     { k: "pay", done: hasPayout, label: "Set how you get paid", sub: hasPayout ? payoutMethodDef(d.payoutMethod).label : "Venmo, Cash App, Apple Cash or PayPal", go: onGoAccount },
     { k: "gear", done: hasEquipment, label: isHandCrew(d.tools) ? "Add your gear" : "Add your truck & tools", sub: hasEquipment ? (d.truck || `${(d.tools || []).length} tools`) : "So you only get jobs you're equipped for", go: onGoAccount },
     { k: "alerts", done: pushOn, label: "Turn on job alerts", sub: pushOn ? "You'll hear new jobs" : "Don't miss jobs while you're online", go: async () => {
-        setBusy(true); try { const ok = await enablePush(); setPushOn(ok); dispatch({ type: "TOAST", msg: ok ? "Alerts on — you'll hear new jobs" : "Allow notifications in your browser to turn these on" }); } catch { /* denied */ } setBusy(false); } },
+        setBusy(true); try { await enablePush(state.userId); setPushOn(true); dispatch({ type: "TOAST", msg: "Alerts on — you'll hear new jobs" }); } catch (e) { dispatch({ type: "TOAST", msg: e.message }); } setBusy(false); } },
     { k: "zone", done: hasZone, label: "Pick your cities", sub: hasZone ? zoneText(d) : "Choose where you want jobs (optional)", go: onGoAccount },
   ];
   items.unshift({ k: "profile", done: !!d.rigPhoto && hasEquipment, label: "Set up your profile",
@@ -7281,6 +7300,7 @@ function DriverDrive({ onGoAccount }) {
   const { state, dispatch } = useStore();
   const LIVE = isLive(state);
   const online = state.driverOnline;
+  const standby = !online && !!state.driverStandby, watching = online || standby; // standby still sees and hears jobs
   const hand = isHandCrew(state.driver.tools), held = crewHeld(state);
   const o = state.order;
   // Contractor agreement must be signed (current version) before going online.
@@ -7308,7 +7328,7 @@ function DriverDrive({ onGoAccount }) {
   const seen = useRef(new Set()), primed = useRef(false);
   const prevPool = useRef(new Map());   // jobId -> order, to spot ones taken by someone else
   useEffect(() => {
-    if (!LIVE || !online) { setPool([]); primed.current = false; prevPool.current = new Map(); return; }
+    if (!LIVE || !watching) { setPool([]); primed.current = false; prevPool.current = new Map(); return; }
     let on = true;
     const load = () => listLiveBoard().then(({ data, error }) => {
       if (!on) return;
@@ -7335,17 +7355,17 @@ function DriverDrive({ onGoAccount }) {
     load();
     const unsub = subscribeOpenJobs(load);
     return () => { on = false; unsub(); };
-  }, [LIVE, online, state.userId, poolRetry]);
+  }, [LIVE, watching, state.userId, poolRetry]);
   // Live: show where the driver actually is (asks for location once they go online or open the route).
   const [here, setHere] = useState(null);
   useEffect(() => {
-    if (!LIVE || !(online || openList || view === "route") || typeof navigator === "undefined" || !navigator.geolocation) return;
+    if (!LIVE || !(watching || openList || view === "route") || typeof navigator === "undefined" || !navigator.geolocation) return;
     const id = navigator.geolocation.watchPosition(
       (p) => setHere({ lng: p.coords.longitude, lat: p.coords.latitude }),
       () => {}, { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 });
     return () => navigator.geolocation.clearWatch(id);
-  }, [LIVE, online, openList, view]);
-  const liveOffer = LIVE && online && !o && !browseJob && view === "live"
+  }, [LIVE, watching, openList, view]);
+  const liveOffer = LIVE && watching && !o && !browseJob && view === "live"
     ? pool.find(j => !passed.has(j.jobId) && !seen.current.has(j.jobId) && (!j.expiresAt || j.expiresAt > Date.now())) : null;
   // A tapped "new request" notification opens that job.
   useEffect(() => {
@@ -7360,7 +7380,7 @@ function DriverDrive({ onGoAccount }) {
   const working = o && ["accepted", "enroute", "plowing", "arrived_done"].includes(o.state);
 
   const [nudge, setNudge] = useState(false); // "Don't miss jobs" sheet when going online without alerts
-  if (working) return <DriverActiveJob />;
+  if (working) return <DriverActiveJob key={o.jobId || o.id} />; // a fresh screen for each job
 
   const goOnline = (v) => {
     dispatch({ type: "ONLINE", v });
@@ -7385,6 +7405,7 @@ function DriverDrive({ onGoAccount }) {
         return;
       }
       setClaiming(false); setBrowseJob(null);
+      if (!online) goOnline(true);
       stayOnline();
       if (!r.started) {
         setView("route");
@@ -7431,17 +7452,19 @@ function DriverDrive({ onGoAccount }) {
 
   return (
     <Fade k="drive"><section style={{ paddingTop: 10, paddingBottom: 28 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, font: `500 14px ${FB}`, color: online ? C.push : C.mist }}>
-        <span style={{ width: 8, height: 8, borderRadius: "50%", background: online ? C.push : C.mistDim,
+      <div style={{ display: "flex", alignItems: "center", gap: 8, font: `500 14px ${FB}`, color: online ? C.push : standby ? C.amber : C.mist }}>
+        <span style={{ width: 8, height: 8, borderRadius: "50%", background: online ? C.push : standby ? C.amber : C.mistDim,
           animation: online ? "pulse 1.6s infinite" : "none" }} />
-        {online ? "Online" : "Offline"}
+        {online ? "Online" : standby ? "On standby" : "Offline"}
       </div>
       <h1 style={{ ...H(30), color: C.ice, margin: "6px 0 4px" }}>
-        {online ? "Watching for requests" : hand ? "Ready to work?" : "Ready to plow?"}</h1>
+        {online ? "Watching for requests" : standby ? "Still watching for you" : hand ? "Ready to work?" : "Ready to plow?"}</h1>
       <p style={{ font: `400 15px ${FB}`, color: C.mist, margin: "0 0 16px" }}>
         {online ? (LIVE ? `${pool.length} open request${pool.length === 1 ? "" : "s"} nearby` : `${SNOW_DEPTH_IN}" down · 12 open requests nearby`)
+          : standby ? "It's been a quiet hour. New jobs still show up here, and taking one puts you back online."
           : LIVE ? (held ? "You're signed up. One last check before your first job." : "Go online to see requests from customers near you.") : `${SNOW_DEPTH_IN}" down in Duluth — demand is high right now.`}</p>
 
+      {view === "live" && <StormCheckinCard onGoAccount={onGoAccount} onRoute={() => setView("route")} />}
       {held && !online && <CrewHoldCard onGoAccount={onGoAccount} />}
       {!online && view === "live" && <DriverSetupChecklist onGoAccount={onGoAccount} />}
 
@@ -7458,7 +7481,7 @@ function DriverDrive({ onGoAccount }) {
 
       {view === "route" ? <RouteBoard here={here} /> : <>
       <div style={{ borderRadius: 20, overflow: "hidden", border: `1px solid ${C.line}` }}>
-        {LIVE ? (MAP_ENABLED ? (online && pool.length ? <JobsMap jobs={pool} here={here} height={230} onPick={setBrowseJob} /> :
+        {LIVE ? (MAP_ENABLED ? (watching && pool.length ? <JobsMap jobs={pool} here={here} height={230} onPick={setBrowseJob} /> :
           <LiveMap center={here || DULUTH_CENTER} height={210}
             markers={here ? [{ lng: here.lng, lat: here.lat, size: 30, kind: "truck", pulse: online }] : []} />
         ) : <StormMap blips={[]} height={1.75} />)
@@ -7479,8 +7502,10 @@ function DriverDrive({ onGoAccount }) {
           border: online ? `1px solid ${C.line}` : "none",
           transition: `background .25s ${EASE}, color .25s`, WebkitTapHighlightColor: "transparent" }}>
         <Icon e={online ? "pause" : "play"} s={20} />
-        {online ? "Go offline" : "Go online"}
+        {online ? "Go offline" : standby ? "Go back online" : "Go online"}
       </button>}
+      {standby && <button onClick={() => { keepAwake(false); dispatch({ type: "ONLINE", v: false }); dispatch({ type: "TOAST", msg: "You're offline" }); }}
+        style={{ display: "block", margin: "6px auto 0", minHeight: 48, padding: "0 18px", background: "none", border: "none", cursor: "pointer", font: `600 15px ${FB}`, color: C.mist }}>Go offline</button>}
 
       {/* today at a glance — one card, three numbers */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", marginTop: 14, background: C.slate,
@@ -7497,15 +7522,15 @@ function DriverDrive({ onGoAccount }) {
       <DriverAlertsCard />
 
       {/* couldn't reach the job pool */}
-      {LIVE && online && poolError && pool.length === 0 && (
+      {LIVE && watching && poolError && pool.length === 0 && (
         <div style={{ marginTop: 18 }}>
-          <ErrorState title="Can't load jobs right now" body="We couldn't reach the job pool. Check your connection — you're still online."
+          <ErrorState title="Can't load jobs right now" body="We couldn't reach the job pool. Check your connection. We'll keep trying."
             onRetry={() => setPoolRetry(n => n + 1)} retryLabel="Retry" />
         </div>
       )}
 
       {/* open jobs nearby — tap one to see the details and accept */}
-      {LIVE && online && pool.length > 0 && (
+      {LIVE && watching && pool.length > 0 && (
         <div style={{ marginTop: 18 }}>
           <Eyebrow>Open jobs nearby</Eyebrow>
           <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
@@ -7514,13 +7539,13 @@ function DriverDrive({ onGoAccount }) {
           </div>
         </div>
       )}
-      {LIVE && online && (outsideZone > 0 || showAll) && (
+      {LIVE && watching && (outsideZone > 0 || showAll) && (
         <button onClick={() => setShowAll(v => !v)} style={{ ...miniBtn, width: "100%", minHeight: 44, marginTop: 10 }}>
           {showAll ? "Only show jobs in my home zone" : `${outsideZone} more job${outsideZone > 1 ? "s" : ""} outside your home zone · show`}</button>
       )}
 
       {/* waiting state — calm, not empty */}
-      {online && !incoming && !(LIVE && pool.length) && (
+      {watching && !incoming && !(LIVE && pool.length) && (
         <div style={{ marginTop: 18 }}>
           <div style={{ font: `500 13px ${FB}`, color: C.mist, textAlign: "center", marginBottom: 10 }}>
             Listening for nearby requests…</div>
@@ -7728,8 +7753,8 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
           // "On site" time estimate removed — it was way off and drivers can judge
           // the job themselves from the distance, area, and the customer's outline.
           const tiles = [
-            { k: "dist", label: "Distance", v: drive ? (drive.mi < 10 ? drive.mi.toFixed(1) : Math.round(drive.mi)) : "—",
-              unit: drive ? "mi" : "", l: drive ? `~${drive.mins} min drive` : "turn on location" },
+            { k: "dist", label: "Drive", v: drive ? `~${drive.mins}` : "—",
+              unit: drive ? "min" : "", l: drive ? `${miText(drive.mi)} away` : "turn on location" },
             { k: "area", label: jt.basis === "linear" ? "Walkway" : "Area", ...areaTile },
           ];
           return (
@@ -7935,10 +7960,163 @@ function ClusterRoute() {
   );
 }
 
+// ---- "You plowing tomorrow?" — asked the evening before snow ----
+const CHECKIN = [["yes", "Yes"], ["maybe", "Maybe"], ["out", "Out"]];
+function StormCheckinCard({ onGoAccount, onRoute }) {
+  const { state, dispatch } = useStore();
+  const LIVE = isLive(state), d = state.driver || {}, hand = isHandCrew(d.tools);
+  const [s, setS] = useState(null), [busy, setBusy] = useState(null), [alertsOn, setAlertsOn] = useState(null), [locOff, setLocOff] = useState(false), [zone, setZone] = useState(false);
+  useEffect(() => {
+    if (!LIVE) return;
+    let on = true;
+    const load = () => stormCheckin().then((r) => on && setS(r.ask ? r : null)).catch(() => {});
+    load();
+    pushEnabled().then((v) => on && setAlertsOn(v)).catch(() => on && setAlertsOn(false));
+    try { navigator.permissions?.query({ name: "geolocation" }).then((p) => on && setLocOff(p.state === "denied")).catch(() => {}); } catch { /* older phones */ }
+    const back = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", back);
+    return () => { on = false; document.removeEventListener("visibilitychange", back); };
+  }, [LIVE, state.userId]);
+  if (!s) return null;
+  const answer = async (a) => {
+    setBusy(a);
+    try { setS(await stormCheckin(a, !!alertsOn)); }
+    catch (e) { dispatch({ type: "TOAST", msg: e.status ? e.message : "Didn't send. Check your signal and try again." }); }
+    setBusy(null);
+  };
+  const turnOn = async () => {
+    setBusy("alerts");
+    try { await enablePush(state.userId); setAlertsOn(true); if (s.answer) await stormCheckin(s.answer, true); dispatch({ type: "TOAST", msg: "Job alerts are on for this phone" }); }
+    catch (e) { dispatch({ type: "TOAST", msg: e.message }); }
+    setBusy(null);
+  };
+  const coming = s.answer === "yes" || s.answer === "maybe";
+  const fix = [
+    alertsOn === false && ["bell", "Job alerts are off on this phone", busy === "alerts" ? "…" : "Turn on", turnOn],
+    !(d.payoutHandle && (d.payoutMethod || "bank") !== "bank") && ["cash", "We don't know how to pay you yet", "Add it", onGoAccount],
+    locOff && ["pin", "Location is off for DRIFT. Turn it on in your phone's settings so you can check in at jobs."],
+  ].filter(Boolean);
+  const said = { yes: "You're in for tomorrow", maybe: "You're a maybe for tomorrow", out: "Got it, you're out tomorrow" }[s.answer];
+  return (
+    <section aria-label="Tomorrow's snow" style={{ marginBottom: 14, padding: 16, borderRadius: 18, background: C.slate, border: `1.5px solid ${s.answer ? C.line : C.amber}` }}>
+      <div style={{ font: `700 18px/1.25 ${FB}`, color: C.ice }}>{said || (hand ? "You working tomorrow?" : "You plowing tomorrow?")}</div>
+      <p style={{ font: `400 14px/1.45 ${FB}`, color: C.mist, margin: "4px 0 12px" }}>{s.sample ? "This is a sample. " : ""}About {Math.round(s.inches)}" of snow is coming.{s.answer ? " Change your answer any time." : ""}</p>
+      <div role="group" aria-label="Your answer" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8 }}>
+        {CHECKIN.map(([k, l]) => { const on = s.answer === k; return (
+          <button key={k} aria-pressed={on} disabled={!!busy} onClick={() => answer(k)} style={{ minHeight: 56, borderRadius: 14, cursor: "pointer", font: `700 16px ${FB}`, WebkitTapHighlightColor: "transparent",
+            background: on ? C.push : C.night2, color: on ? C.onPush : C.ice, border: `1px solid ${on ? C.push : C.line}` }}>{busy === k ? "…" : l}</button>); })}
+      </div>
+      {coming && fix.length > 0 && <div style={{ marginTop: 14 }}>
+        <div style={{ font: `600 14px ${FB}`, color: C.ice }}>Fix {fix.length === 1 ? "this" : "these"} tonight</div>
+        {fix.map(([icon, text, label, go]) => (
+          <div key={icon} style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 52, font: `400 14px/1.4 ${FB}`, color: C.mist }}>
+            <span style={{ color: C.amber, display: "flex" }}><Icon e={icon} s={18} /></span><span style={{ flex: 1 }}>{text}</span>
+            {go && <button onClick={go} disabled={!!busy} style={{ ...miniBtn, minHeight: 44, padding: "0 14px", flexShrink: 0 }}>{label}</button>}
+          </div>))}
+      </div>}
+      {coming && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 12 }}>
+        <button onClick={() => setZone(true)} style={{ ...miniBtn, minHeight: 48 }}>Where I'll work</button>
+        <button onClick={onRoute} style={{ ...miniBtn, minHeight: 48 }}>Scheduled jobs</button>
+      </div>}
+      {zone && <HomeZoneSheet onClose={() => setZone(false)} />}
+    </section>
+  );
+}
+
+// ---- Can't finish? Hand the job to DRIFT and move on ----
+function CantFinishSheet({ job, onClose, onSent }) {
+  const { dispatch } = useStore();
+  const [done, setDone] = useState(null), [note, setNote] = useState(""), [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const real = (k) => (job.photos?.[k] || []).filter((p) => p.path);
+      const r = await cantFinish(job.jobId, done, note, { before: real("before"), after: real("after") });
+      dispatch({ type: "TOAST", msg: r.alreadyDone ? "This job is already finished" : "Sent to DRIFT. You can move on" });
+      onSent();
+    } catch (e) { dispatch({ type: "TOAST", msg: e.status ? e.message : "No signal. Try again when you have a bar or two." }); setBusy(false); }
+  };
+  const opts = [[true, "checkfill", "It's done, but the app won't let me finish", "DRIFT checks it and settles your pay"], [false, "warning", "I couldn't do the job", "The customer isn't charged unless DRIFT decides otherwise"]];
+  return (
+    <Sheet onClose={onClose}>
+      <h3 style={{ ...H(24), margin: "0 0 4px" }}>Can't finish?</h3>
+      <p style={{ ...sub, fontSize: 14, marginBottom: 12 }}>Send it to DRIFT and head to your next job.</p>
+      <div style={{ display: "grid", gap: 8 }}>
+        {opts.map(([v, icon, label, about]) => { const on = done === v; return (
+          <button key={label} aria-pressed={on} onClick={() => setDone(v)} style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 14px", minHeight: 66, textAlign: "left", borderRadius: 14, cursor: "pointer",
+            background: on ? C.amber + "14" : C.slate, border: `1.5px solid ${on ? C.amber : C.line}`, WebkitTapHighlightColor: "transparent" }}>
+            <span style={{ color: on ? C.amber : C.mist, display: "flex" }}><Icon e={icon} s={20} /></span>
+            <span style={{ flex: 1 }}><span style={{ display: "block", font: `600 15px ${FB}`, color: C.ice }}>{label}</span>
+              <span style={{ display: "block", font: `400 13px/1.35 ${FB}`, color: C.mist, marginTop: 2 }}>{about}</span></span>
+          </button>); })}
+      </div>
+      {done !== null && <>
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={400} aria-label="What happened" placeholder="What happened? (optional)"
+          style={{ width: "100%", boxSizing: "border-box", margin: "12px 0", padding: 12, borderRadius: 12, background: C.night2, border: `1px solid ${C.line}`, color: C.ice, font: `400 16px/1.4 ${FB}`, resize: "vertical" }} />
+        <Btn full onClick={send} disabled={busy} style={{ minHeight: 56 }}>{busy ? "Sending…" : "Send to DRIFT"}</Btn>
+      </>}
+    </Sheet>
+  );
+}
+
+// ---- Just finished: the closest open job ----
+function NextJobCard({ here }) {
+  const { state, dispatch } = useStore();
+  const [pool, setPool] = useState([]), [open, setOpen] = useState(null), [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let on = true;
+    const load = () => listLiveBoard().then(({ data, error }) => { if (on && !error) setPool(poolFor(state.driver, data, state.userId).filter((j) => inMyZone(state.driver, j))); }).catch(() => {});
+    load(); const unsub = subscribeOpenJobs(load);
+    return () => { on = false; unsub(); };
+  }, [state.userId]);
+  const far = (j) => driveEstimate(here, jobLL(j))?.mi ?? 99;
+  const next = [...pool].sort((a, b) => far(a) - far(b))[0];
+  const say = (msg) => dispatch({ type: "TOAST", msg });
+  const take = async (job, { plowOnly } = {}) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      let row = null;
+      if (!plowOnly && await extrasGone(job)) say("The shoveling just went to its own request. Open the job again to see the new pay.");
+      else if (isDueScheduled(job)) {
+        const r = await takeScheduledNow(job, state.userId, plowOnly);
+        if (r.started) row = r.row; else say(`It's on your scheduled route. Start it from there. ${r.reason}`);
+      } else {
+        const { data, error } = await claimLive(job, plowOnly);
+        if (error || !data) say(error ? `Couldn't accept — ${error.message}` : "Another driver already took this one");
+        else row = (await fetchJob(data)).data || (await fetchJob(data)).data;
+        if (data && !row) say("It's yours. Tap Back online to open it.");
+      }
+      if (row) {
+        stayOnline();
+        dispatch({ type: "SET_ORDER", order: { ...rowToOrder(row, state.driver), state: "accepted", driver: state.driver, timeline: [{ k: "accepted", t: "now", label: "You accepted" }] } });
+        say("Job accepted — tap Navigate for directions");
+        return;
+      }
+    } catch (e) { say(e.message); }
+    setBusy(false); setOpen(null);
+  };
+  if (!next && !open) return null;
+  const dr = next && driveEstimate(here, jobLL(next));
+  return (
+    <div data-next style={{ marginBottom: 12 }}>
+      {next && <button onClick={() => setOpen(next)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 14, padding: "16px", borderRadius: 18, textAlign: "left", cursor: "pointer", background: C.slate,
+        border: `1.5px solid ${C.push}`, WebkitTapHighlightColor: "transparent" }}>
+        <span style={{ font: `800 40px/1 ${FD}`, color: C.ice }}>${driverNetPay(next.quote, state.driver)}</span>
+        <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", font: `700 16px ${FB}`, color: C.ice }}>Closest open job</span>
+          <span style={{ display: "block", font: `400 14px ${FB}`, color: C.mist, marginTop: 2 }}>{dr ? `About ${dr.mins} min away` : JOB_TYPES[next.jobType || "driveway"].label}</span></span>
+        <span style={{ font: `700 15px ${FB}`, color: C.push }}>See it</span>
+      </button>}
+      {open && <IncomingJob order={open} here={here} browse busy={busy} onAccept={(opt) => take(open, opt)} onPass={() => setOpen(null)} />}
+    </div>
+  );
+}
+
 function DriverActiveJob() {
   const { state, dispatch } = useStore();
   const LIVE = isLive(state);
   const o = state.order, q = o.quote;
+  const latest = useRef(o); latest.current = o;
   const [here, setHere] = useState(o.state === "plowing" || !!o.arrivedAt);
   const [checkingIn, setCheckingIn] = useState(false);
   const dPay = driverNetPay(q, state.driver); // take-home
@@ -7965,6 +8143,7 @@ function DriverActiveJob() {
     if (o.state === "accepted") dispatch({ type: "ORDER_STATE", patch: { state: "enroute" } });
     const unsub = subscribeToJob(o.jobId, (row) => {
       if (row?.status === "cancelled") {
+        dropFinish(o.jobId);
         dispatch({ type: "CLEAR_ORDER" });
         dispatch({ type: "TOAST", msg: row.payment_status === "captured" ? "The customer cancelled — you still get paid for the trip" : "The customer cancelled this job" });
       } else if (row?.status === "completed" && row.completed_by && row.completed_by !== "driver") {
@@ -8034,14 +8213,22 @@ function DriverActiveJob() {
       setHere(true);
       dispatch({ type: "ORDER_STATE", patch: { arrivedAt: Date.now() } });
       dispatch({ type: "TOAST", msg: "Checked in — take a before photo" });
-    } catch (e) { dispatch({ type: "TOAST", msg: e.message }); }
+    } catch (e) {
+      if (e.status && e.status < 500) dispatch({ type: "TOAST", msg: e.message });
+      else {   // no signal: they're here (their GPS says so), so let them work and send it later
+        queueArrival(o.jobId, at || gps); setHere(true);
+        dispatch({ type: "ORDER_STATE", patch: { arrivedAt: Date.now() } });
+        dispatch({ type: "TOAST", msg: "You're checked in. No signal, so we'll send it when it's back" });
+      }
+    }
     setCheckingIn(false);
   };
   // Auto check-in when the phone gets within 150 m of the driveway.
   useEffect(() => {
     if (LIVE && !here && gps && siteM != null && siteM <= AUTO_CHECKIN_M) checkIn(gps, true);
   }, [LIVE, here, siteM]);
-  const allChecked = checkableZones.length === 0 || checkableZones.every((_, i) => checks[i]);
+  // One thing to do needs no checklist: tapping Done says it.
+  const allChecked = checkableZones.length <= 1 || checkableZones.every((_, i) => checks[i]);
   const jobCenter = o.property?.center;
   const initEtaD = o.eta || 8;
   const progD = jobCenter ? Math.min(1, Math.max(0, 1 - eta / initEtaD)) : 0;
@@ -8049,38 +8236,55 @@ function DriverActiveJob() {
   const meLL = gps || driverLLD;
 
   const startPlow = () => dispatch({ type: "ORDER_STATE", patch: { state: "plowing" } });
-  // Save each photo to the job right away so the customer can see it too.
+  // Photos are saved on this phone first and uploaded in the background (src/lib/outbox.js).
   const savePhoto = (phase, photo) => {
+    const cur = latest.current.photos || { before: [], after: [] };
+    const photos = { ...cur, [phase]: [...(cur[phase] || []), photo] };
+    latest.current = { ...latest.current, photos };
     dispatch({ type: "ADD_PHOTO", phase, photo });
-    if (LIVE && o.jobId) {
-      const cur = o.photos || { before: [], after: [] };
-      patchJob(o.jobId, { photos: { ...cur, [phase]: [...(cur[phase] || []), photo] } });
-    }
+    return photos;
   };
+  // Once a photo is uploaded, add it to the job so the customer can see it too.
+  const [, bump] = useState(0);
+  useEffect(() => onOutbox(bump), []);
+  const sent = (k) => (o.photos?.[k] || []).filter((p) => p.path && !photoPending(p.path));
+  const sentKey = [...sent("before"), ...sent("after")].map((p) => p.path).join("|"), sentWas = useRef(o.photosOnJob ?? sentKey);
+  useEffect(() => {
+    if (!LIVE || !o.jobId || o.state === "arrived_done" || !sentKey || sentKey === sentWas.current) return;
+    sentWas.current = sentKey;
+    patchJob(o.jobId, { photos: { before: sent("before"), after: sent("after") } });
+  }, [sentKey]);
   const [finishing, setFinishing] = useState(false);
-  const complete = async () => {
+  const [cantOpen, setCantOpen] = useState(false);
+  const complete = async (photos = latest.current.photos) => {
     const err = siteError();
     if (err) { dispatch({ type: "TOAST", msg: err }); return; }
     if (LIVE && o.jobId) Promise.resolve(saveJobMiles(o.jobId, jobMiles(o.jobId))).catch(() => {}); // tax log
     if (LIVE && o.jobId && o.paymentStatus && o.paymentStatus !== "not_required") {
       setFinishing(true);
-      try { await completeJobPaid(o.jobId, o.photos, gps); }
-      catch (e) { setFinishing(false); dispatch({ type: "TOAST", msg: `Couldn't finish — ${e.message}` }); return; }
+      let r;
+      try { r = await sendFinish(o.jobId, photos, gps); }
+      catch (e) { setFinishing(false); dispatch({ type: "ORDER_STATE", jobId: o.jobId, patch: { finishError: e.message } }); return; }
       setFinishing(false);
+      // No signal: it's saved, and the app finishes it when the signal is back (see Shell).
+      if (r.waiting) { dispatch({ type: "ORDER_STATE", jobId: o.jobId, patch: { state: "arrived_done", sending: true, finishError: null } }); return; }
     }
     dispatch({ type: "COMPLETE", q: { ...q, driverPay: dPay }, size: o.size });
-    dispatch({ type: "ORDER_STATE", patch: { state: "arrived_done", completed: true } });
+    dispatch({ type: "ORDER_STATE", patch: { state: "arrived_done", completed: true, finishError: null } });
     dispatch({ type: "TOAST", msg: `Job complete · $${dPay} added to today` });
     notify(dispatch, { kind: "payment", title: `You earned $${dPay}`,
       body: `${o.property?.label || "Job"} complete · ${isLive(state) ? "sent to your payouts" : "paid out to your account"}.`, role: "driver" });
     notify(dispatch, { kind: "job", title: "Your property is plowed",
       body: `${o.property?.label || "Your driveway"} is clear. Photos are on your receipt.`, role: "rider" });
   };
+  // Start and Done open the camera themselves. The phone's own "Use photo" is the confirm step.
+  const beforeCam = useJobCamera({ phase: "before", jobId: o.jobId, guard: siteError, onCapture: (photo) => { savePhoto("before", photo); startPlow(); } });
+  const afterCam = useJobCamera({ phase: "after", jobId: o.jobId, guard: siteError, onCapture: (photo) => complete(savePhoto("after", photo)) });
 
   // ---- Queue: up to 3 live jobs, done in order ----
   const [queue, setQueue] = useState([]);
   const [nearbyOpen, setNearbyOpen] = useState(false);
-  const loadQueue = () => { if (LIVE) listMyQueue(state.userId).then(({ data }) => setQueue((data || []).filter((r) => r.id !== o.jobId))); };
+  const loadQueue = () => { if (LIVE) listMyQueue(state.userId).then(({ data }) => setQueue((data || []).filter((r) => r.id !== o.jobId && !finishPending(r.id)))); };
   useEffect(() => { loadQueue(); const iv = setInterval(loadQueue, 20000); return () => clearInterval(iv); }, [LIVE, o.jobId, o.state]);
   const startNext = () => {
     const next = queue[0];
@@ -8110,11 +8314,12 @@ function DriverActiveJob() {
       <Fade k="jobdone"><section style={{ paddingTop: 8 }}>
         <div style={{ textAlign: "center", margin: "20px 0" }}>
           <DoneCheck size={72} />
-          <h2 style={{ ...H(34), margin: "16px 0 0" }}>Job complete</h2>
-          <p style={{ ...sub, marginTop: 6 }}>Nice work. Payout added to today's earnings.</p>
+          <h2 style={{ ...H(34), margin: "16px 0 0" }}>{o.sending ? "Saved on your phone" : "Job complete"}</h2>
+          <p role="status" style={{ ...sub, marginTop: 6 }}>{o.sending ? "There's no signal right now. This job finishes by itself when it's back, so you can head out. Keep DRIFT open if you can."
+            : "Nice work. Payout added to today's earnings."}</p>
         </div>
         <div style={{ background: C.night2, border: `1px solid ${C.line}`, borderRadius: 14, padding: 18, marginBottom: 14 }}>
-          <Row label="You earned" value={`$${dPay}`} big />
+          <Row label={o.sending ? "You'll earn" : "You earned"} value={`$${dPay}`} big />
           <Row label="Effective rate" value={`$${dHourly}/hr`} amber />
         </div>
         {(o.photos?.before?.length || o.photos?.after?.length) ? (
@@ -8133,11 +8338,61 @@ function DriverActiveJob() {
         ) : null}
         {queue.length > 0
           ? <Btn full kind="good" onClick={startNext}>Next job · {queue[0].address || "up next"}</Btn>
-          : <Btn full kind="good" onClick={() => dispatch({ type: "CLEAR_ORDER" })}>Back online for more jobs</Btn>}
+          : <>{LIVE && !o.sending && <NextJobCard here={meLL} />}
+            <Btn full kind="good" onClick={() => dispatch({ type: "CLEAR_ORDER" })}>{o.sending ? "Back to my jobs" : "Back online for more jobs"}</Btn></>}
         {queue.length > 1 && <p style={{ ...sub, textAlign: "center", marginTop: 8 }}>{queue.length} jobs left in your queue</p>}
       </section></Fade>
     );
   }
+
+  const hand = ["sidewalk", "digout"].includes(o.jobType), before = o.photos?.before || [], after = o.photos?.after || [];
+  const big = { minHeight: 68, fontSize: 19, borderRadius: 18 };
+  const hint = (t) => <p style={{ font: `500 13px/1.45 ${FB}`, color: C.mist, margin: "8px 2px 0", textAlign: "center" }}>{t}</p>;
+  const cantFinishLink = LIVE && !o.disputedAt && (
+    <button onClick={() => setCantOpen(true)} style={{ display: "block", margin: "2px auto 0", minHeight: 48, padding: "0 18px", background: "none", border: "none", cursor: "pointer",
+      font: `600 15px ${FB}`, color: C.mist, WebkitTapHighlightColor: "transparent" }}>Can't finish?</button>
+  );
+  // At the property: the one thing to do next, right at the top.
+  const actionBlock = arrived && (
+    <div data-action style={{ marginBottom: 14 }}>
+      {beforeCam.input}{afterCam.input}
+      {o.finishError && <div role="alert" style={{ marginBottom: 10, padding: "12px 14px", borderRadius: 14, background: C.danger + "14", border: `1px solid ${C.danger}55`, font: `500 14px/1.45 ${FB}`, color: C.ice }}>
+        <b>This job didn't finish.</b> {o.finishError}</div>}
+      {o.state !== "plowing" ? <>
+        <Btn full kind="good" onClick={() => (before.length ? startPlow() : beforeCam.open())} disabled={beforeCam.busy} style={big}>
+          {!before.length && <Icon e="camera" s={20} />} {beforeCam.busy ? "Saving photo…" : hand ? "Start the job" : "Start plowing"}</Btn>
+        {hint(before.length ? "Your before photo is saved." : "Opens your camera for a quick before photo. The customer sees it as proof of how it looked.")}
+      </> : <>
+        {checkableZones.length > 1 && <div style={{ display: "grid", gap: 8, marginBottom: 10 }}>
+          {checkableZones.map((z, i) => (
+            <button key={i} aria-pressed={!!checks[i]} onClick={() => setChecks(c => ({ ...c, [i]: !c[i] }))}
+              style={{ display: "flex", gap: 12, alignItems: "center", textAlign: "left", cursor: "pointer",
+                background: C.slate, border: `1px solid ${checks[i] ? C.push : C.line}`, borderRadius: 14, padding: "16px 14px", minHeight: 58 }}>
+              <span style={{ width: 26, height: 26, borderRadius: 7, flexShrink: 0, display: "grid", placeItems: "center",
+                background: checks[i] ? C.push : "transparent", border: `2px solid ${checks[i] ? C.push : C.line}`,
+                color: C.onPush, fontWeight: 800 }}>{checks[i] ? <Icon e="check" s={13} /> : ""}</span>
+              <span style={{ font: `600 15px ${FB}`, color: C.ice }}>{z}</span>
+            </button>
+          ))}
+        </div>}
+        {!before.length ? <>
+          <Btn full onClick={beforeCam.open} disabled={beforeCam.busy} style={big}><Icon e="camera" s={20} /> {beforeCam.busy ? "Saving photo…" : "Add a before photo"}</Btn>
+          {hint("This job is missing its before photo. Add one, then you can finish.")}
+        </> : <>
+        <Btn full onClick={() => (after.length ? complete() : afterCam.open())} disabled={!allChecked || finishing || afterCam.busy || !onSite} style={big}>
+          {allChecked && onSite && !after.length && !afterCam.busy && !finishing && <Icon e="camera" s={20} />} {finishing ? "Finishing…" : afterCam.busy ? "Saving photo…" : !allChecked ? "Check off everything first"
+            : !onSite ? (siteM == null ? "Waiting for your location…" : "Finish at the property") : after.length ? `Finish · collect $${dPay}` : `Done · collect $${dPay}`}</Btn>
+        {hint(after.length ? "Your after photo is saved. The customer is charged when you finish." : "Opens your camera for the after photo, then finishes the job and charges the customer.")}
+        </>}
+      </>}
+      {before.length > 0 && <div style={{ marginTop: 14 }}>
+        <div style={{ font: `500 13px ${FB}`, color: C.mist, marginBottom: 8 }}>{o.state === "plowing" ? after.length ? "After photos" : "Want more than one after photo? Add extras here first." : "Before photos"}</div>
+        <PhotoCapture phase={o.state === "plowing" ? "after" : "before"} photos={o.state === "plowing" ? after : before} jobId={o.jobId} guard={siteError}
+          onCapture={(photo) => savePhoto(o.state === "plowing" ? "after" : "before", photo)} />
+      </div>}
+      {cantFinishLink}
+    </div>
+  );
 
   return (
     <section style={{ paddingTop: 18 }}>
@@ -8166,6 +8421,8 @@ function DriverActiveJob() {
           </div>
         </div>
       )}
+
+      {actionBlock}
 
       {MAP_ENABLED && jobCenter ? (
         <LiveMap center={jobCenter} height={220}
@@ -8216,8 +8473,10 @@ function DriverActiveJob() {
             {siteM == null ? "Turn on location for DRIFT. You're checked in automatically when you pull up."
               : siteM > ON_SITE_M ? `About ${fmtDist(siteM)} away · you'll be checked in automatically when you pull up`
               : "You're here — tap to check in"}</p>
+          {cantFinishLink}
         </div>
       )}
+      {cantOpen && <CantFinishSheet job={o} onClose={() => setCantOpen(false)} onSent={() => { setCantOpen(false); dropFinish(o.jobId); startNext(); }} />}
 
       {/* density routing: cluster of nearby jobs to batch (demo only for now) */}
       {!arrived && !LIVE && <ClusterRoute />}
@@ -8231,7 +8490,8 @@ function DriverActiveJob() {
         onReleased={() => { setProblemOpen(false); startNext(); }} />}
 
       {/* chat with the customer */}
-      <JobChat jobId={o.jobId} senderId={state.userId} peerName="your customer" seed={[]} />
+      <JobChat jobId={o.jobId} senderId={state.userId} peerName="your customer" seed={[]}
+        quick={arrived ? ["Please move your car", "All done"] : ["On my way", "Please move your car", "Running a few minutes late"]} />
 
       {/* property map with zones — the driver's instructions */}
       <div style={{ marginTop: 14 }}>
@@ -8288,67 +8548,15 @@ function DriverActiveJob() {
         </div>
       )}
 
-      {/* arrival -> before photo -> plow -> checklist + after photo -> complete */}
-      {arrived && (
-        <div style={{ marginTop: 14 }}>
-          {o.state !== "plowing" ? (
-            <>
-              <Eyebrow color={C.plow}>Before you start</Eyebrow>
-              <p style={{ font: `500 13px ${FB}`, color: C.mist, margin: "6px 0 10px" }}>
-                Snap a quick "before" photo. The customer sees it as proof of the starting conditions.
-              </p>
-              <PhotoCapture phase="before" photos={o.photos?.before || []} jobId={o.jobId} guard={siteError}
-                onCapture={(photo) => savePhoto("before", photo)} />
-              <div style={{ marginTop: 12 }}>
-                <Btn full kind="good" onClick={startPlow} disabled={!(o.photos?.before?.length)} style={{ minHeight: 64, fontSize: 18, borderRadius: 18 }}>
-                  {o.photos?.before?.length ? (["sidewalk", "digout"].includes(o.jobType) ? "Start the job" : "Start plowing") : "Take a before photo first"}
-                </Btn>
-              </div>
-            </>
-          ) : (
-            <>
-              {checkableZones.length > 0 && <>
-              <Eyebrow>Checklist</Eyebrow>
-              <div style={{ display: "grid", gap: 8, margin: "10px 0" }}>
-                {checkableZones.map((z, i) => (
-                  <button key={i} onClick={() => setChecks(c => ({ ...c, [i]: !c[i] }))}
-                    style={{ display: "flex", gap: 12, alignItems: "center", textAlign: "left", cursor: "pointer",
-                      background: C.slate, border: `1px solid ${checks[i] ? C.push : C.line}`, borderRadius: 14, padding: "16px 14px", minHeight: 58 }}>
-                    <span style={{ width: 26, height: 26, borderRadius: 7, flexShrink: 0, display: "grid", placeItems: "center",
-                      background: checks[i] ? C.push : "transparent", border: `2px solid ${checks[i] ? C.push : C.line}`,
-                      color: C.onPush, fontWeight: 800 }}>{checks[i] ? <Icon e="check" s={13} /> : ""}</span>
-                    <span style={{ font: `600 15px ${FB}`, color: C.ice }}>{z}</span>
-                  </button>
-                ))}
-              </div>
-              </>}
-
-              <Eyebrow color={C.push}>After photo</Eyebrow>
-              <p style={{ font: `500 13px ${FB}`, color: C.mist, margin: "6px 0 10px" }}>
-                Show the finished job. This lands on the customer's receipt.
-              </p>
-              <PhotoCapture phase="after" photos={o.photos?.after || []} jobId={o.jobId} guard={siteError}
-                onCapture={(photo) => savePhoto("after", photo)} />
-
-              <div style={{ marginTop: 14 }}>
-                <Btn full onClick={complete} disabled={!allChecked || !(o.photos?.after?.length) || finishing || !onSite} style={{ minHeight: 64, fontSize: 18, borderRadius: 18 }}>
-                  {finishing ? "Finishing…" : !allChecked ? "Check off everything first" : !(o.photos?.after?.length) ? "Add an after photo" : !onSite ? "Finish at the property" : `Complete job · collect $${dPay}`}
-                </Btn>
-                {LIVE && <p style={{ font: `500 12.5px/1.45 ${FB}`, color: C.mist, margin: "8px 2px 0", textAlign: "center" }}>
-                  The customer is charged when you finish here. Your payout needs both photos.</p>}
-              </div>
-            </>
-          )}
-        </div>
-      )}
     </section>
   );
 }
 
-// ---- Photo capture: simulated camera that produces a faux before/after ----
-function PhotoCapture({ phase, photos, onCapture, jobId, guard }) {
+// ---- Job camera: one tap opens the phone's camera. The photo is saved on the phone first,
+// so a weak signal never loses it. (The demo makes a pretend photo instead.)
+function useJobCamera({ phase, jobId, guard, onCapture }) {
   const { state, dispatch } = useStore();
-  const [capturing, setCapturing] = useState(false);
+  const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
   const real = isLive(state) && !!jobId;
   const onFile = async (e) => {
@@ -8361,35 +8569,41 @@ function PhotoCapture({ phase, photos, onCapture, jobId, guard }) {
     if (file.lastModified && Date.now() - file.lastModified > PHOTO_MAX_AGE_MIN * 60000) {
       dispatch({ type: "TOAST", msg: "Use a photo you take right now with the camera." }); return;
     }
-    setCapturing(true);
-    try { onCapture({ ...(await uploadJobPhoto(jobId, phase, file)), ts: Date.now() }); }
-    catch (err) { dispatch({ type: "TOAST", msg: `Photo didn't upload — ${err.message}` }); }
-    setCapturing(false);
+    setBusy(true);
+    let photo = null;
+    try { photo = await addPhoto(jobId, phase, file); }
+    catch (e2) { dispatch({ type: "TOAST", msg: `Photo didn't save — ${e2.message}` }); }
+    setBusy(false);
+    if (photo) onCapture(photo);
   };
-  const snap = () => {
+  const open = () => {
+    if (busy) return;
     if (real) {
       const err = guard?.();
       if (err) { dispatch({ type: "TOAST", msg: err }); return; }
       fileRef.current?.click(); return;
     }
-    setCapturing(true);
-    setTimeout(() => {
-      onCapture({ seed: Math.floor(Math.random() * 90) + 1, phase, ts: Date.now() });
-      setCapturing(false);
-    }, 550);
+    setBusy(true);
+    setTimeout(() => { setBusy(false); onCapture({ seed: Math.floor(Math.random() * 90) + 1, phase, ts: Date.now() }); }, 550);
   };
+  return { open, busy, input: real ? <input ref={fileRef} data-camera={phase} type="file" accept="image/*" capture="environment" onChange={onFile} style={{ display: "none" }} /> : null };
+}
+
+// The photos so far, plus a tile to add another.
+function PhotoCapture({ phase, photos, onCapture, jobId, guard }) {
+  const { open: snap, busy: capturing, input } = useJobCamera({ phase, jobId, guard, onCapture });
   const col = phase === "before" ? C.plow : C.push;
   return (
     <div>
-      {real && <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={onFile} style={{ display: "none" }} />}
+      {input}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {photos.map((p, i) => (
           <div key={i} style={{ width: 72, height: 72, borderRadius: 10, overflow: "hidden", border: `1px solid ${col}66`, position: "relative" }}>
             <FauxPhoto seed={p.seed} phase={phase} path={p.path} />
-            <div style={{ position: "absolute", bottom: 3, left: 3, background: "rgba(0,0,0,.6)", borderRadius: 4, padding: "1px 5px", font: `700 8px ${FB}`, color: "#fff" }}>{phase.toUpperCase()}</div>
+            <div style={{ position: "absolute", bottom: 3, left: 3, background: "rgba(0,0,0,.6)", borderRadius: 4, padding: "1px 5px", font: `700 8px ${FB}`, color: "#fff" }}>{p.path && photoPending(p.path) ? "SENDING" : phase.toUpperCase()}</div>
           </div>
         ))}
-        <button onClick={snap} disabled={capturing}
+        <button onClick={snap} disabled={capturing} aria-label={`Add another ${phase} photo`}
           style={{ width: 72, height: 72, borderRadius: 10, cursor: capturing ? "default" : "pointer",
             background: C.slate, border: `1.5px dashed ${col}88`, color: col, display: "grid", placeItems: "center" }}>
           {capturing
@@ -9431,6 +9645,9 @@ function Shell({ startEntered = false }) {
         if ((gp.phone && !prof.phone) || (gp.name && !prof.name)) updateMyProfile(uid, { ...(gp.phone && !prof.phone ? { phone: gp.phone } : {}), ...(gp.name && !prof.name ? { name: gp.name } : {}) });
       }
       const me = profileToDriver(prof);
+      // Photos and finished jobs still waiting on this phone (never hold up opening the app for them).
+      const waiting = role === "driver" ? await Promise.race([setOutboxUser(uid), new Promise((f) => setTimeout(() => f(null), 1500))]).catch(() => null) : null;
+      if (cancelled) return;
       if (role === "driver") { try { localStorage.setItem("drift.wasDriver", "1"); } catch { /* private mode */ } }
       setTrackUser(uid, role); track("active");
       dispatch({ type: "HYDRATE_USER", userId: uid, role, isDriver: !!prof.is_driver,
@@ -9466,11 +9683,44 @@ function Shell({ startEntered = false }) {
       }
       if (stateRef.current.order?.state === "arrived_done") return;   // opened from the "it's plowed" alert
       if (cancelled || !row || stateRef.current.addingTo) return;   // mid-way through booking a second one
-      if (role === "driver" && row.driver_id === uid) dispatch({ type: "SET_ORDER", order: rowToOrder(row, me) });
+      if (role === "driver" && row.driver_id === uid) {
+        let live = row;
+        const sending = finishPending(row.id);
+        if (!sending && waiting?.finishes.includes(row.id)) {   // it went through while we were loading
+          live = (await fetchJob(row.id).catch(() => ({}))).data || row;
+          if (cancelled || !["accepted", "enroute", "plowing"].includes(live.status)) return;
+        }
+        const order = rowToOrder(live, me), extra = [...(waiting?.photos || []), ...pendingPhotos(row.id)].filter((p) => p.jobId === row.id || p.path.startsWith(`${row.id}/`));
+        const add = (k) => [...new Map([...(order.photos[k] || []), ...extra.filter((p) => p.phase === k)].map((p) => [p.path || p.ts, p])).values()];
+        const photosOnJob = [...(order.photos.before || []), ...(order.photos.after || [])].map((p) => p.path).join("|");
+        dispatch({ type: "SET_ORDER", order: { ...order, photos: { before: add("before"), after: add("after") }, photosOnJob, ...(sending ? { state: "arrived_done", sending: true } : {}) } });
+      }
       if (role === "rider" && row.customer_id === uid) dispatch({ type: "SET_ORDER", order: rowToOrder(row) });
     })();
     return () => { cancelled = true; };
   }, [auth.session, auth.profile, auth.profileReady, loadTry]);
+
+  // Drivers: keep sending anything saved while there was no signal, and finish those jobs.
+  useEffect(() => {
+    if (!supabaseEnabled || !state.userId || state.role !== "driver") return;
+    const uid = state.userId, reload = () => loadAccountStats(uid).then((st) => { if (st) dispatch({ type: "ACCOUNT_STATS", ...st }); }).catch(() => {});
+    // Alerts allowed on this phone but never saved to the account (an old setup-screen bug): save them now.
+    pushEnabled().then((on) => (on ? enablePush(uid) : null)).catch(() => {});
+    return startOutbox(uid, {
+      finished: (jobId, r) => {
+        const pay = Math.round(Number(r?.job?.driver_pay || 0)), where = r?.job?.address ? r.job.address.split(",")[0] : "Your job";
+        dispatch({ type: "ORDER_STATE", jobId, patch: { state: "arrived_done", sending: false, completed: true, finishError: null } });
+        dispatch({ type: "TOAST", msg: "Signal's back. Your job is finished" });
+        notify(dispatch, { kind: "payment", title: pay ? `You earned $${pay}` : "Job finished", body: `${where} is finished and sent to your payouts.`, role: "driver" });
+        reload();
+      },
+      refused: (jobId, msg) => {
+        dispatch({ type: "ORDER_STATE", jobId, patch: { state: "plowing", sending: false, finishError: msg } });
+        dispatch({ type: "TOAST", msg: "A job didn't finish. Open it to see why" });
+        notify(dispatch, { kind: "job", title: "A job didn't finish", body: `${msg} Open the job and tap Finish, or tap "Can't finish?" to send it to DRIFT.`, role: "driver" });
+      },
+    });
+  }, [state.userId, state.role]);
 
   // Scheduled plows need a heartbeat (reminders, check-in deadlines, hand-offs). The
   // server cron does it; any open app also nudges it as a backup (throttled server-side).
@@ -9501,8 +9751,9 @@ function Shell({ startEntered = false }) {
       if (!data) return;
       if (!data.is_online) {
         if (Date.now() - since < 20000) return;
-        dispatch({ type: "ONLINE", v: false }); keepAwake(false);
-        dispatch({ type: "TOAST", msg: data.offline_reason === "idle" ? "You were switched offline after an hour without a job" : "You were switched offline — go back online when you're ready" });
+        const standby = data.offline_reason === "idle";
+        dispatch({ type: "ONLINE", v: false, standby }); if (!standby) keepAwake(false);
+        dispatch({ type: "TOAST", msg: standby ? "You're on standby. New jobs still show up here" : "You were switched offline — go back online when you're ready" });
         return;
       }
       const warned = data.idle_warned_at && (!data.active_at || new Date(data.idle_warned_at) >= new Date(data.active_at));
@@ -9534,10 +9785,10 @@ function Shell({ startEntered = false }) {
   useEffect(() => { if (link.stay && state.userId) { consumeLink("stay"); if (state.driverOnline) imHere(); } }, [link.stay, state.userId]);
   useEffect(() => {
     if (!state.userId) return;
-    const driverLink = link.route || link.offer || link.go === "drive";
+    const driverLink = link.route || link.offer || link.checkin || link.go === "drive";
     if (driverLink && state.driverOnboarded && state.role !== "driver") dispatch({ type: "ROLE", role: "driver" });
     if (link.go === "drive" || link.go === "book") consumeLink("go");
-  }, [state.userId, link.route, link.offer, link.go]);
+  }, [state.userId, link.route, link.offer, link.go, link.checkin]);
 
   // Returning-but-logged-out: if there's no session yet but we saved this person's
   // name/email from a prior booking, seed it back so checkout greets them with
@@ -9716,14 +9967,14 @@ function Shell({ startEntered = false }) {
             </div>
           </header>
 
-          {PREVIEW && <div role="note" style={{ padding: "8px 20px", background: C.plow, color: C.night, font: `600 13px/1.4 ${FB}`, textAlign: "center" }}>{PREVIEW_NOTE}</div>}
+          {PREVIEW && <div role="note" style={{ padding: "8px 84px 8px 20px", background: C.plow, color: C.night, font: `600 13px/1.4 ${FB}` }}>{PREVIEW_NOTE}</div>}
           <OfflineBanner />
           {stillThere && state.role === "driver" && (
             <div role="alert" style={{ margin: "10px 20px 0", background: C.amber + "1A", border: `1px solid ${C.amber}88`, borderRadius: 14,
               padding: "12px 12px 12px 14px", display: "flex", alignItems: "center", gap: 12 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ font: `600 15px ${FB}`, color: C.ice }}>Still there?</div>
-                <div style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>You'll go offline in a few minutes unless you tap.</div>
+                <div style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>You'll go on standby in a few minutes unless you tap.</div>
               </div>
               <Btn sm onClick={imHere}>I'm here</Btn>
             </div>

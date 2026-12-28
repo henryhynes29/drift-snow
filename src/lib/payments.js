@@ -41,7 +41,7 @@ async function pay(action, body) {
   });
   let data = {};
   try { data = await res.json(); } catch { /* empty */ }
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status });
   return data;
 }
 
@@ -69,6 +69,10 @@ export const arriveAtJob = (jobId, at) => pay("arrive", { jobId, lat: at?.lat, l
 // Customer: the driver forgot to finish — "yes, it's plowed" / "no, it wasn't done".
 export const confirmJobDone = (jobId) => pay("confirm-done", { jobId });
 export const disputeJob = (jobId, note) => pay("dispute", { jobId, note });
+// Driver: the app won't let me finish, or I couldn't do the job. Sends it to DRIFT to settle.
+export const cantFinish = (jobId, done, note, photos) => pay("cant-finish", { jobId, done, note, photos });
+// Driver: "Plowing tomorrow?" the evening before snow. No answer = just look.
+export const stormCheckin = (answer, alertsOn) => pay("storm-checkin", { answer, alertsOn });
 // Driver: "I'm still here" (resets the 60-minute idle timer).
 export const stayOnline = () => pay("stay-online").catch(() => null);
 // Owner: release a payout that was held for review.
