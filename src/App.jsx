@@ -35,6 +35,7 @@ import { PRICE_BUMP } from "./lib/estimate.js";
 import { surgePct as marketSurgePct, surgeLabel as marketSurgeLabel, SURGE, refreshMarket } from "./lib/market.js";
 import Landing from "./Landing.jsx";
 import SnowScene from "./SnowScene.jsx";
+import PlowScene from "./PlowScene.jsx";
 import Icon from "./Icon.jsx";
 import ZoomImage from "./ZoomImage.jsx";
 import { C, E, FD, FB, FM, applyTheme, getThemeMode, onThemeChange, isLight } from "./theme.js";
@@ -934,73 +935,6 @@ function DriftMark({ s = 34, radius }) {
   );
 }
 
-// "Finding your plow" visual: a calm radar sweep over a pine field, a plow
-// truck glyph pinned at center, soft rings pushing outward. Reassuring, on-brand.
-// Honest by design — it shows *searching*, never a fabricated driver count.
-function FindingPlow({ height = 196 }) {
-  const reduce = typeof window !== "undefined" && window.matchMedia
-    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  return (
-    <div style={{ position: "relative", height, borderRadius: 20, overflow: "hidden",
-      border: `1px solid ${C.line}`, background: `radial-gradient(130% 100% at 50% 40%, ${C.plow} 0%, #15241C 100%)`,
-      display: "grid", placeItems: "center" }}>
-      {/* expanding rings */}
-      {!reduce && [0, 1, 2].map(i => (
-        <span key={i} style={{ position: "absolute", width: 96, height: 96, borderRadius: "50%",
-          border: `2px solid ${C.amber}`, opacity: 0, animation: `findRing 2.6s ${EASE} ${i * 0.86}s infinite` }} />
-      ))}
-      {/* static rings for reduced-motion */}
-      {reduce && [60, 120, 180].map(d => (
-        <span key={d} style={{ position: "absolute", width: d, height: d, borderRadius: "50%",
-          border: `1px solid rgba(255,255,255,.14)` }} />
-      ))}
-      {/* center: the detailed plow truck on a cream disc, gently bobbing */}
-      <span style={{ position: "relative", width: 86, height: 86, borderRadius: "50%",
-        background: "radial-gradient(120% 120% at 50% 30%, #FBF9F4, #ECE7DC)", display: "grid", placeItems: "center",
-        boxShadow: "0 10px 30px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.7)",
-        animation: reduce ? "none" : "bob 3s ease-in-out infinite" }}>
-        <TruckGlyph tier="recommended" s={58} />
-      </span>
-      {/* ambient dots = drivers out there, abstract (not a real count) */}
-      {!reduce && [[22, 30], [80, 24], [26, 74], [82, 78], [50, 16]].map(([x, y], i) => (
-        <span key={i} style={{ position: "absolute", left: `${x}%`, top: `${y}%`, width: 6, height: 6,
-          borderRadius: "50%", background: "#fff", opacity: .5, animation: `pulse 1.8s ease-in-out ${i * 0.3}s infinite` }} />
-      ))}
-    </div>
-  );
-}
-
-function TruckGlyph({ tier = "standard", s = 64 }) {
-  const body = tier === "recommended" ? C.amber : tier === "priority" ? C.ice : C.mist;
-  const plow = C.plow;
-  const win = tier === "recommended" ? C.onAmber : C.slate;
-  const wheel = C.line, hub = C.night2;
-  return (
-    <svg width={s} height={s * 0.72} viewBox="0 0 100 72" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}>
-      {/* ground shadow */}
-      <ellipse cx="56" cy="64" rx="40" ry="4" fill={C.night} opacity=".16" />
-      {/* push arm: connects blade to truck front, so the blade reads as attached */}
-      <rect x="34" y="46" width="14" height="5" rx="2.5" fill={C.mistDim} />
-      {/* truck body — cab + bed, one clean silhouette with a subtle darker edge */}
-      <path d="M44 52 V30 a3 3 0 0 1 3-3 h12 l8 9 h20 a3 3 0 0 1 3 3 v10 a2 2 0 0 1-2 2 H46 a2 2 0 0 1-2-2 Z"
-        fill={body} stroke={C.night} strokeOpacity=".14" strokeWidth="1" />
-      {/* bed/cab divider for definition */}
-      <rect x="66" y="31" width="1.6" height="21" fill={C.night} opacity=".12" />
-      {/* windshield — bright glass, clearly a window */}
-      <path d="M49 31 h8.5 l5.5 6 H49 Z" fill={win} />
-      <path d="M49 31 h3 l0 6 H49 Z" fill="#fff" opacity=".25" />  {/* glass glint */}
-      {/* beacon light on upgraded tiers */}
-      {tier !== "standard" && <rect x="55" y="22" width="9" height="5" rx="2.5" fill={tier === "priority" ? C.amber : C.amberSoft} />}
-      {/* the plow blade — bold curved blade, standing out front */}
-      <path d="M10 54 V30 q0-7 7-3.5 L34 44 V54 Z" fill={plow} stroke={C.night} strokeOpacity=".15" strokeWidth="1" />
-      <path d="M10 54 V30 q0-7 7-3.5 l4 3 V54 Z" fill="#fff" opacity=".16" />  {/* blade highlight */}
-      <rect x="8" y="51.5" width="28" height="4.5" rx="2.2" fill={C.ice} />  {/* cutting edge */}
-      {/* wheels */}
-      <circle cx="58" cy="54" r="8.5" fill={wheel} /><circle cx="58" cy="54" r="3.6" fill={hub} />
-      <circle cx="84" cy="54" r="8.5" fill={wheel} /><circle cx="84" cy="54" r="3.6" fill={hub} />
-    </svg>
-  );
-}
 // Onboarding hero: the living snow scene — plow pushing snow through deep drifts.
 function OnboardHero() {
   return <SnowScene height={190} word="DRIFT" tagline="ON DEMAND" style={{ marginBottom: S.lg, border: `1px solid ${C.line}` }} />;
@@ -3591,10 +3525,10 @@ function RiderTracking({ go }) {
         <DriverCard d={d} status={shownArrived ? "At your place now" : "Accepted your plow"} tone={shownArrived ? C.push : C.plow} style={{ marginTop: 16 }} />
       )}
 
-      {/* while finding: a calm radar sweep instead of a map of just your own pin */}
+      {/* while finding: a plow working through the neighborhood instead of a map of just your own pin */}
       {finding && !needsCard ? (
         <div style={{ marginTop: 14 }}>
-          <FindingPlow />
+          <PlowScene style={{ border: `1px solid ${C.line}` }} />
           <div style={{ display: "flex", gap: 9, alignItems: "flex-start", marginTop: 12, padding: "12px 14px",
             borderRadius: 14, background: C.slate, border: `1px solid ${C.line}` }}>
             <span style={{ color: C.plow, display: "flex", marginTop: 1 }}><Icon e="shield" s={16} /></span>
@@ -9920,8 +9854,6 @@ function Shell({ startEntered = false }) {
           @keyframes draw{to{stroke-dashoffset:0}}
           @keyframes ring{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.06);opacity:1}100%{transform:scale(1);opacity:1}}
           @keyframes fall{to{transform:translateY(210px)}}
-          @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
-          @keyframes findRing{0%{transform:scale(.5);opacity:.8}80%{opacity:.12}100%{transform:scale(3.1);opacity:0}}
           @keyframes slideUp{from{transform:translateY(14px);opacity:0}to{transform:translateY(0);opacity:1}}
           @media (prefers-reduced-motion: reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
         `}</style>
