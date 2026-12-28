@@ -13,6 +13,7 @@ function LiveMap(props) {
 }
 import { useAuth } from "./lib/auth.jsx";
 import { supabaseEnabled } from "./lib/supabase.js";
+import { PREVIEW, PREVIEW_NOTE } from "./lib/preview.js";
 import { recordLegalAcceptance, loadProperties, saveProperties, propertiesFromJobs, withPropertyIds, newPropertyId, myActivePlows, myUnfinishedBookings, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, driverCards, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadUnseenReceipt, myRating, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, holdSavedCard, pickCard, listCards, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
@@ -9683,6 +9684,7 @@ function Shell({ startEntered = false }) {
             </div>
           </header>
 
+          {PREVIEW && <div role="note" style={{ padding: "8px 20px", background: C.plow, color: C.night, font: `600 13px/1.4 ${FB}`, textAlign: "center" }}>{PREVIEW_NOTE}</div>}
           <OfflineBanner />
           {stillThere && state.role === "driver" && (
             <div role="alert" style={{ margin: "10px 20px 0", background: C.amber + "1A", border: `1px solid ${C.amber}88`, borderRadius: 14,

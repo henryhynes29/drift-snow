@@ -18,7 +18,7 @@ import { isHandCrew, canDo, handCrewReady, handLabel } from "./_crew.js";
 import {
   stripe, admin, HttpError, cents, requireUser, getJob, updateJob, getProfile,
   updateProfile, readJson, send, driverPayoutsReady, payDriverForJob, markAuthorized, announceJob,
-  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, approvedHandCrew, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast, testMode,
+  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, approvedHandCrew, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast, testMode, PREVIEW,
 } from "./_lib.js";
 import { randomUUID } from "node:crypto";
 import { readExtras, splitMoney, extraLabel, EXTRA_JOB, partsOpenAt } from "./_extras.js";
@@ -157,6 +157,8 @@ const ACTIONS = {
     const job = await getJob(jobId);
     if (job.customer_id !== user.id) throw new HttpError(403, "Not your job");
     if (!OPEN.includes(job.status)) throw new HttpError(409, "This offer is no longer open");
+    // Test versions: only test bookings can go out, so a real driver never sees a practice job.
+    if (PREVIEW && !job.is_test) throw new HttpError(409, "This is a test version. On the owner dashboard, turn Notifications off and add this account under Test accounts, then book again.");
     if (job.payment_status === "not_required") return { required: false };
     if (job.payment_status === "authorized") return { alreadyAuthorized: true, job };
     if (pm) return await holdSavedCard(user, job, String(pm), expect);
@@ -1384,6 +1386,7 @@ async function marketStats() {
 }
 
 async function throttledTick() {
+  if (PREVIEW) return { skipped: "test version" };   // before the claim below, so it can't use up the live site's turn
   const { data: row } = await admin.from("app_settings").select("last_tick").eq("id", 1).maybeSingle();
   const prev = row?.last_tick || null;
   if (prev && Date.now() - new Date(prev).getTime() < 90e3) return { skipped: true };
@@ -1413,6 +1416,7 @@ async function recordBackout(job, driverId, late, reason) {
 
 // ---------- scheduled plows: reminders, no-shows, hand-offs (every few minutes) ----------
 async function tick() {
+  if (PREVIEW) return { skipped: "test version" };   // only the live site runs the scheduler
   const now = Date.now(), iso = (t) => new Date(t).toISOString();
   const out = { reminded: 0, released: 0, opened: 0, expired: 0 };
   try { Object.assign(out, await presenceTick(now)); } catch (e) { console.error("[tick] presence", e.message); }
@@ -1660,6 +1664,7 @@ async function proofTick(now) {
 async function sweep(req) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.authorization !== `Bearer ${secret}`) throw new HttpError(401, "Unauthorized");
+  if (PREVIEW) return { skipped: "test version" };
   await keepOpen(); // before looking for expired holds below
   const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
   const { data: stale } = await admin.from("jobs").select("*")

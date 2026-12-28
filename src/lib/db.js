@@ -4,6 +4,7 @@
 import { supabase, supabaseEnabled } from "./supabase.js";
 import { fetchDriverCards } from "./payments.js";
 import { shovelMapUrl } from "../mapConfig.js";
+import { visibleJobs } from "./preview.js";
 
 const isUuid = (v) => typeof v === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -246,7 +247,7 @@ export async function listOpenJobs() {
     .gt("expires_at", graceFloor)
     .order("created_at", { ascending: true }).limit(40);
   const now = Date.now();
-  const rows = (data || []).map(r => ({
+  const rows = visibleJobs(data).map(r => ({
     ...r,
     stale: r.expires_at ? new Date(r.expires_at).getTime() < now : false,
   }));
@@ -268,7 +269,7 @@ export async function listLiveBoard() {
         .order("scheduled_for", { ascending: true }).limit(40)).catch(() => ({ data: [] }))
     : { data: [] };
   const [live, sched] = await Promise.all([listOpenJobs(), due]);
-  return { data: [...(live.data || []), ...(sched.data || [])], error: live.error };
+  return { data: [...(live.data || []), ...visibleJobs(sched.data)], error: live.error };
 }
 
 // Calls back whenever the jobs table changes in a way this driver can see.
@@ -293,7 +294,7 @@ export async function listScheduledJobs() {
   const { data, error } = await supabase.from("jobs").select("*")
     .eq("status", "scheduled").gt("window_end", new Date().toISOString())
     .order("scheduled_for", { ascending: true }).limit(100);
-  return { data: data || [], error };
+  return { data: visibleJobs(data), error };
 }
 // A driver's live jobs in the order they'll do them (the one in progress first).
 export async function listMyQueue(userId) {

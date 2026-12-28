@@ -4,7 +4,7 @@
 // (comma-separated). Everyone else gets 403, even if signed in.
 // Uses the service-role key, so it can read across all accounts — which is
 // exactly why every action checks the owner list first.
-import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo, testMode, announceMissed } from "./_lib.js";
+import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo, testMode, announceMissed, PREVIEW } from "./_lib.js";
 import { isHandCrew } from "./_crew.js";
 import { forecastSnow, sendSnowAlert } from "./_weather.js";
 import { analytics } from "./_analytics.js";
@@ -70,9 +70,10 @@ const ACTIONS = {
     // First time: suggest the owner's own accounts.
     const ids = t.users.length ? t.users : people.filter((p) => OWNERS.includes((p.email || "").toLowerCase())).map((p) => p.id);
     const show = (p) => ({ id: p.id, name: p.name || p.email || "No name", email: p.email, driver: !!p.is_driver });
-    return { ready: true, on: t.on, users: people.filter((p) => ids.includes(p.id)).map(show) };
+    return { ready: true, on: t.saved, users: people.filter((p) => ids.includes(p.id)).map(show) };
   },
   async "set-test-mode"({ on, users }) {
+    if (PREVIEW) throw new HttpError(409, "Change this on the live dashboard. It covers test versions too.");
     const t = await testMode({ fresh: true });
     if (!t.ready) throw new HttpError(409, "Run supabase/test-mode.sql in Supabase first");
     const want = [...new Set((Array.isArray(users) ? users : t.users).map(String))].filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 10);

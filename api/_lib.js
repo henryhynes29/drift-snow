@@ -33,6 +33,10 @@ export class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
+// A test version of a branch on Vercel. It shares the live database, so it must never alert
+// real people, run the scheduler, or take a real booking.
+export const PREVIEW = process.env.VERCEL_ENV === "preview";
+
 export const cents = (dollars) => Math.round(Number(dollars || 0) * 100);
 
 // Save a server-side failure (failed charge, payout, crash) to the owner dashboard's error list.
@@ -271,7 +275,7 @@ export async function testMode({ fresh = false } = {}) {
   if (!fresh && testCache && Date.now() - testCache.at < 5000) return testCache.v;
   const { data, error } = await admin.from("app_settings").select("test_mode, test_users").eq("id", 1).maybeSingle();
   if (error && testCache) return testCache.v;               // a hiccup: keep the last answer
-  const v = { ready: !error, on: !!data?.test_mode, users: data?.test_users || [] };
+  const v = { ready: !error, on: PREVIEW || !!data?.test_mode, saved: !!data?.test_mode, users: data?.test_users || [] };
   testCache = { at: Date.now(), v };
   return v;
 }
