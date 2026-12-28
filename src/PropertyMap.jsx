@@ -2,7 +2,7 @@
 // Mapbox map components for DRIFT
 //   - MapPropertyDesigner: outline the driveway on satellite. One thing to do at a
 //     time: address, tap the corners, see the price, hazards. If nobody taps for
-//     30 seconds a finger demo plays (DrawDemo).
+//     12 seconds a finger demo plays (DrawDemo).
 //   - LiveMap: read-only satellite map with markers + route line.
 // Needs VITE_MAPBOX_TOKEN.
 // ============================================================
@@ -30,7 +30,7 @@ const TRUCK_INK = "#1A1204";
 const HAZARD_FILL = "#FF453A";
 const MARKER_SHADOW = "0 2px 6px rgba(0,0,0,.35)";
 
-const DEMO_AFTER_MS = 30000;               // no corner tapped for this long: play the finger demo
+const DEMO_AFTER_MS = 12000;               // no corner tapped for this long: play the finger demo
 const feetApart = (a, b) => Math.hypot((a.lat - b.lat) * 364000, (a.lng - b.lng) * 364000 * Math.cos((a.lat * Math.PI) / 180));
 
 const closeRing = (coords) => {
@@ -336,7 +336,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
     demoTimers.current.push(setTimeout(clearDemo, holdAt + 700));
   };
 
-  // Nobody tapped a corner for 30 seconds: play the finger demo.
+  // Nobody tapped a corner for 12 seconds: play the finger demo.
   useEffect(() => {
     if (!ready || !located || mode !== "plow" || draft.length || demo || demoSeen) return;
     const t = setTimeout(() => { setDemo(true); setDemoSeen(true); }, DEMO_AFTER_MS);
