@@ -6,7 +6,8 @@ import react from '@vitejs/plugin-react'
 const BUILD_ID = (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 12) || Date.now().toString(36)
 
 export default defineConfig({
-  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
+  // __PREVIEW__ = a test version of a branch on Vercel, not the live site.
+  define: { __BUILD_ID__: JSON.stringify(BUILD_ID), __PREVIEW__: JSON.stringify(process.env.VERCEL_ENV === 'preview') },
   plugins: [
     react(),
     {

@@ -4,9 +4,9 @@
 // (comma-separated). Everyone else gets 403, even if signed in.
 // Uses the service-role key, so it can read across all accounts — which is
 // exactly why every action checks the owner list first.
-import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo, testMode, announceMissed } from "./_lib.js";
+import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo, testMode, announceMissed, PREVIEW } from "./_lib.js";
 import { isHandCrew } from "./_crew.js";
-import { forecastSnow, sendSnowAlert } from "./_weather.js";
+import { forecastSnow, sendSnowAlert, askedFor } from "./_weather.js";
 import { analytics } from "./_analytics.js";
 import { taxYear, addExpense, removeExpense } from "./_tax.js";
 
@@ -70,9 +70,10 @@ const ACTIONS = {
     // First time: suggest the owner's own accounts.
     const ids = t.users.length ? t.users : people.filter((p) => OWNERS.includes((p.email || "").toLowerCase())).map((p) => p.id);
     const show = (p) => ({ id: p.id, name: p.name || p.email || "No name", email: p.email, driver: !!p.is_driver });
-    return { ready: true, on: t.on, users: people.filter((p) => ids.includes(p.id)).map(show) };
+    return { ready: true, on: t.saved, users: people.filter((p) => ids.includes(p.id)).map(show) };
   },
   async "set-test-mode"({ on, users }) {
+    if (PREVIEW) throw new HttpError(409, "Change this on the live dashboard. It covers test versions too.");
     const t = await testMode({ fresh: true });
     if (!t.ready) throw new HttpError(409, "Run supabase/test-mode.sql in Supabase first");
     const want = [...new Set((Array.isArray(users) ? users : t.users).map(String))].filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 10);
@@ -243,15 +244,17 @@ const ACTIONS = {
   // ---------- watch list: held payouts, disputes, and patterns worth a look ----------
   async watch() {
     const day = 864e5, since = new Date(Date.now() - 45 * day).toISOString();
-    const jobs = await all("jobs", "id, status, address, price, driver_pay, customer_id, driver_id, accepted_at, completed_at, cancelled_at, created_at, payout_status, payout_hold_reason, completed_by, disputed_at, arrived_at, photos",
+    const jobs = await all("jobs", "id, status, address, price, driver_pay, customer_id, driver_id, accepted_at, completed_at, cancelled_at, created_at, payout_status, payout_hold_reason, completed_by, disputed_at, arrived_at, photos, handoff:quote->handoff",
       (q) => q.gte("created_at", since).order("created_at", { ascending: false }).limit(2000));
     const ids = [...new Set(jobs.flatMap((j) => [j.customer_id, j.driver_id]).filter(Boolean))];
     const people = ids.length ? await all("profiles", "id, name, email, phone", (q) => q.in("id", ids)) : [];
     const who = (id) => { const p = people.find((x) => x.id === id); return p ? (p.name || p.email) : null; };
     const brief = (j) => ({ id: j.id, address: j.address, price: num(j.price), driverPay: num(j.driver_pay), customer: who(j.customer_id), driver: who(j.driver_id),
-      at: j.completed_at || j.cancelled_at || j.created_at, by: j.completed_by, reason: j.payout_hold_reason });
+      at: j.completed_at || j.cancelled_at || j.created_at, by: j.completed_by, reason: j.payout_hold_reason, handoff: j.handoff || null });
     const held = jobs.filter((j) => j.payout_status === "held").map(brief);
     const disputed = jobs.filter((j) => j.disputed_at && ["accepted", "enroute", "plowing"].includes(j.status)).map(brief);
+    // The driver couldn't finish it in the app and handed it over: waiting on the owner.
+    const handoffs = jobs.filter((j) => j.handoff && !j.disputed_at && ["accepted", "enroute", "plowing"].includes(j.status)).map(brief);
     const notByDriver = jobs.filter((j) => j.status === "completed" && ["auto", "customer"].includes(j.completed_by)).slice(0, 20).map(brief);
     // Customers who cancel after a driver already accepted (2+ times) — can mean they're paying someone off the app.
     const cancels = {};
@@ -267,7 +270,7 @@ const ACTIONS = {
       const cid = k.split("|")[0];
       return l.length >= 2 && Date.now() - new Date(lastBooking[cid]).getTime() > 21 * day;
     }).map(([k, l]) => ({ customer: who(k.split("|")[0]), driver: who(k.split("|")[1]), jobs: l.length, lastJob: l[0].completed_at }));
-    return { held, disputed, notByDriver, cancelAfterAccept, quietPairs };
+    return { held, disputed, handoffs, notByDriver, cancelAfterAccept, quietPairs };
   },
 
   // ---------- upcoming scheduled jobs + who claimed each (owner view) ----------
@@ -299,6 +302,16 @@ const ACTIONS = {
       }),
       at: now,
     };
+  },
+
+  // ---------- who's plowing tomorrow (the evening-before check-in) ----------
+  async "storm-checkins"() {
+    const s = await askedFor();
+    if (!s) return { asked: false };
+    const [drivers, answers] = await Promise.all([all("profiles", "id, name, email", (q) => q.eq("is_driver", true).eq("suspended", false)),
+      all("storm_checkins", "driver_id, answer, alerts_on", (q) => q.eq("day", s.day))]);
+    const by = new Map(answers.map((x) => [x.driver_id, x]));
+    return { asked: true, inches: s.inches, drivers: drivers.map((d) => ({ id: d.id, name: d.name || d.email || "Driver", answer: by.get(d.id)?.answer || null, alertsOn: by.get(d.id)?.alerts_on ?? null })) };
   },
 
   // ---------- problems reported on jobs ----------

@@ -4,7 +4,8 @@
 //   forecastSnow()  -> { next12, next24, next36 } inches of new snow expected
 //   snowCheck()     -> sends ONE alert per day to customers (and drivers) when
 //                      a storm is coming. Runs from the daily Vercel cron.
-import { admin, pushTo } from "./_lib.js";
+import { admin, pushTo, testMode, hourCT } from "./_lib.js";
+import { isHandCrew } from "./_crew.js";
 
 export const MARKET = { name: "Duluth", lat: 46.7867, lng: -92.1005 };
 const UA = { "User-Agent": "DRIFT snow app (driftplowing@gmail.com)", Accept: "application/geo+json" };
@@ -129,6 +130,35 @@ async function stormDriverAlert(f) {
     body: n ? `${n} scheduled plow${n > 1 ? "s" : ""} open now. Build your route before it starts.`
       : "Customers will be booking. Set your route and go online when it starts to pile up.",
   };
+}
+
+// ---------- "Plowing tomorrow?" the evening before snow ----------
+// Runs with the scheduler. Between 6 and 8 PM, if enough snow is coming in the next 24 hours,
+// every active driver is asked once. Needs supabase/storm-checkin.sql; without it nothing is sent.
+const dayCT = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+export async function askDrivers(now = Date.now()) {
+  const h = hourCT(now);
+  if (h < 18 || h >= 20) return 0;
+  const day = dayCT(now);
+  const { data: s, error } = await admin.from("app_settings").select("checkin_day").eq("id", 1).maybeSingle();
+  if (error || s?.checkin_day === day || (await testMode()).on) return 0;
+  const f = await forecastSnow();
+  if (f.next24 < ALERT_MIN_INCHES) return 0;
+  let claim = admin.from("app_settings").update({ checkin_day: day, checkin_inches: f.next24 }).eq("id", 1);
+  claim = s?.checkin_day ? claim.eq("checkin_day", s.checkin_day) : claim.is("checkin_day", null);   // only one caller sends
+  const { data: got } = await claim.select("id");
+  if (!got?.length) return 0;
+  const { data: drivers } = await admin.from("profiles").select("id, tools").eq("is_driver", true).eq("suspended", false);
+  const ask = (list, verb) => pushTo(list.map((d) => d.id), { title: `You ${verb} tomorrow?`, body: `About ${rangeText(f.next24)} of snow is coming. Tap to answer: Yes, Maybe or Out.`, tag: "storm-checkin", url: "/?checkin=1" }, { ttl: 5 * 3600 });
+  const hand = (drivers || []).filter((d) => isHandCrew(d.tools)), plow = (drivers || []).filter((d) => !isHandCrew(d.tools));
+  return (await ask(plow, "plowing")) + (await ask(hand, "working"));
+}
+// The check-in drivers can still answer: from the evening it's sent until noon the next day.
+export async function askedFor(now = Date.now()) {
+  const { data, error } = await admin.from("app_settings").select("checkin_day, checkin_inches").eq("id", 1).maybeSingle();
+  if (error || !data?.checkin_day) return null;
+  const open = data.checkin_day === dayCT(now) || (data.checkin_day === dayCT(now - 12 * 3600e3) && hourCT(now) < 12);
+  return open ? { day: data.checkin_day, inches: Number(data.checkin_inches || 0) } : null;
 }
 
 // Send an alert to customers and/or drivers. Used by the daily check and by the

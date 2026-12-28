@@ -18,15 +18,15 @@ import { isHandCrew, canDo, handCrewReady, handLabel } from "./_crew.js";
 import {
   stripe, admin, HttpError, cents, requireUser, getJob, updateJob, getProfile,
   updateProfile, readJson, send, driverPayoutsReady, payDriverForJob, markAuthorized, announceJob,
-  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, approvedHandCrew, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast, testMode,
+  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, approvedHandCrew, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast, testMode, PREVIEW,
 } from "./_lib.js";
 import { randomUUID } from "node:crypto";
 import { readExtras, splitMoney, extraLabel, EXTRA_JOB, partsOpenAt } from "./_extras.js";
-import { snowCheck, autoPlowCheck } from "./_weather.js";
+import { snowCheck, autoPlowCheck, askDrivers, askedFor } from "./_weather.js";
 
 const OPEN = ["requested", "scheduled"];
 const NO_STRIPE_OK = ["announce", "tick", "sched-claim", "sched-backout", "sched-checkin", "sched-start", "market", "preview-jobs", "report-issue", "release-job",
-  "arrive", "confirm-done", "dispute", "stay-online", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted"];
+  "arrive", "confirm-done", "dispute", "stay-online", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted", "message-sent", "cant-finish", "storm-checkin"];
 const H = 3600e3, MIN = 60e3;
 const FREE_BACKOUT_HOURS = 3;     // drivers can drop a scheduled job for free until 3 hrs before
 const CHECKIN_DEADLINE_MIN = 45;  // ...and must check in by 45 min before the window
@@ -157,6 +157,8 @@ const ACTIONS = {
     const job = await getJob(jobId);
     if (job.customer_id !== user.id) throw new HttpError(403, "Not your job");
     if (!OPEN.includes(job.status)) throw new HttpError(409, "This offer is no longer open");
+    // Test versions: only test bookings can go out, so a real driver never sees a practice job.
+    if (PREVIEW && !job.is_test) throw new HttpError(409, "This is a test version. On the owner dashboard, turn Notifications off and add this account under Test accounts, then book again.");
     if (job.payment_status === "not_required") return { required: false };
     if (job.payment_status === "authorized") return { alreadyAuthorized: true, job };
     if (pm) return await holdSavedCard(user, job, String(pm), expect);
@@ -360,6 +362,22 @@ const ACTIONS = {
     if (job.driver_id !== user.id || !["accepted", "enroute"].includes(job.status)) throw new HttpError(403, "Not your job");
     if (Date.now() - new Date(job.accepted_at || 0).getTime() > 5 * MIN) return { sent: 0 };
     return { sent: await tellAccepted(job, await getProfile(user.id)) };
+  },
+
+  // Someone sent a chat message: notify the other person on the job (if their notifications are on).
+  // The text is read from the database, where phone numbers and emails are already hidden.
+  // Never put a phone number, email or last name in here.
+  async "message-sent"(user, { messageId }) {
+    const { data: m } = await admin.from("messages").select("id, job_id, sender_id, body, created_at").eq("id", String(messageId || "")).maybeSingle();
+    if (!m || m.sender_id !== user.id) throw new HttpError(403, "Not your message");
+    if (Date.now() - new Date(m.created_at).getTime() > 2 * MIN) return { sent: 0 };
+    const job = await getJob(m.job_id), fromDriver = user.id === job.driver_id;
+    const to = fromDriver ? job.customer_id : job.driver_id;
+    if (!to || to === user.id || (!fromDriver && user.id !== job.customer_id) || job.status === "cancelled") return { sent: 0 };
+    const first = fromDriver ? String((await getProfile(user.id))?.name || "").trim().split(/\s+/)[0] : "";
+    const text = String(m.body || "").trim();
+    return { sent: await pushTo([to], { title: fromDriver ? `${first || "Your driver"} sent you a message` : "Message from your customer",
+      body: text.length > 140 ? `${text.slice(0, 139)}…` : text, tag: `chat-${job.id}`, url: `/?chat=${job.id}`, sticky: false }, { ttl: 3 * 3600 }) };
   },
 
   // Owner: refund part or all of a charged job. Optionally take it back from the driver's payout
@@ -633,6 +651,53 @@ const ACTIONS = {
     return { job: done };
   },
 
+  // Driver: the app won't let me finish, or I couldn't do the job. The owner settles it, so the
+  // driver can move on. A job that wasn't done is never charged automatically.
+  async "cant-finish"(user, { jobId, done, note, photos }) {
+    const job = await getJob(jobId);
+    if (job.driver_id !== user.id) throw new HttpError(403, "Not your job");
+    if (job.status === "completed") return { job, alreadyDone: true };
+    if (!ACTIVE.includes(job.status)) throw new HttpError(409, "This job isn't active");
+    if (job.quote?.handoff) return { job, already: true };
+    if (job.disputed_at) throw new HttpError(409, "The customer already reported this job. DRIFT will follow up with you.");
+    const text = String(note || "").trim().slice(0, 400), at = new Date().toISOString(), isDone = done === true;
+    const mine = ownPhotos(job, photos), had = ownPhotos(job, job.photos);
+    const both = (k) => [...new Map([...had[k], ...mine[k]].map((x) => [x.path, x])).values()];
+    const ask = isDone && job.arrived_at && !job.confirm_asked_at;
+    const { data: got, error } = await admin.from("jobs").update({ quote: { ...(job.quote || {}), handoff: { at, done: isDone } },
+      photos: { before: both("before"), after: both("after") }, ...(ask ? { confirm_asked_at: at } : {}) })
+      .eq("id", job.id).eq("driver_id", user.id).in("status", ACTIVE).is("completed_by", null).select().maybeSingle();
+    if (error) throw new HttpError(500, error.message);
+    if (!got) throw new HttpError(409, "This job was just settled");
+    const what = isDone ? "The job is done, but the app wouldn't let me finish it" : "I couldn't do this job";
+    const { error: ie } = await admin.from("job_issues").insert({ job_id: job.id, reporter_id: user.id, kind: "other", note: `${what}${text ? `: ${text}` : "."}`, released: false });
+    if (ie) await logServerError("cant-finish: save note", ie, { jobId: job.id, userId: user.id });   // it still shows under "Needs you"
+    await touchDriver(user.id);
+    if (ask) await pushTo([job.customer_id], { title: "Was your driveway plowed?", sticky: true,
+      body: `Your driver says ${job.address || "your property"} is done. Tap to confirm or report a problem. No answer in ${AUTO_CHARGE_H} hours and it's charged.`,
+      tag: `confirm-${job.id}`, url: `/?confirm=${job.id}` }, { ttl: 7200, urgency: "high" });
+    if (!isDone) await pushTo([job.customer_id], { title: "Your driver ran into a problem", body: "DRIFT is looking at it now. You haven't been charged.", tag: `job-${job.id}`, url: `/?job=${job.id}` }, { ttl: 6 * 3600 });
+    await pushTo(await ownerIds(), { title: isDone ? "Driver couldn't finish in the app" : "Driver couldn't do a job", body: `${job.address || "A job"}${text ? `: ${text}` : ""}. Tap to settle it.`, tag: `handoff-${job.id}`, url: "/?admin=1" });
+    return { job: got };
+  },
+
+  // Driver: "Plowing tomorrow?" the evening before snow. With no answer it just says whether to ask.
+  async "storm-checkin"(user, { answer, alertsOn }) {
+    const me = await getProfile(user.id);
+    if (!me?.is_driver || me.suspended) return { ask: false };
+    if (PREVIEW) return { ask: true, inches: 5, answer: answer || null, sample: true };   // a sample to look at, never saved
+    const s = await askedFor();
+    if (!s) return { ask: false };
+    if (answer == null) {
+      const { data } = await admin.from("storm_checkins").select("answer").eq("day", s.day).eq("driver_id", user.id).maybeSingle();
+      return { ask: true, inches: s.inches, answer: data?.answer || null };
+    }
+    if (!["yes", "maybe", "out"].includes(answer)) throw new HttpError(400, "Pick Yes, Maybe or Out");
+    const { error } = await admin.from("storm_checkins").upsert({ day: s.day, driver_id: user.id, answer, alerts_on: !!alertsOn, answered_at: new Date().toISOString() });
+    if (error) throw new HttpError(500, error.message);
+    return { ask: true, inches: s.inches, answer };
+  },
+
   // Driver: "I'm still here" (resets the idle timer).
   async "stay-online"(user) {
     await touchDriver(user.id, { idle_warned_at: null });
@@ -644,7 +709,7 @@ const ACTIONS = {
   async "resolve-dispute"(user, { jobId, outcome }) {
     if (!(await ownerIds()).includes(user.id)) throw new HttpError(403, "Owners only");
     const job = await getJob(jobId);
-    if (!job.disputed_at || !ACTIVE.includes(job.status)) throw new HttpError(409, "This job isn't waiting on a decision");
+    if (!(job.disputed_at || job.quote?.handoff) || !ACTIVE.includes(job.status)) throw new HttpError(409, "This job isn't waiting on a decision");
     if (outcome === "charge") {
       const done = await finishJob({ ...job, disputed_at: null }, "owner", {}, { allowDisputed: true });
       if (!done) throw new HttpError(409, "This job was already settled");
@@ -653,7 +718,7 @@ const ACTIONS = {
       return { job: done };
     }
     if (outcome === "release") {
-      const done = await voidJob(job, "Customer reported it wasn't done");
+      const done = await voidJob(job, job.quote?.handoff && !job.disputed_at ? "Driver couldn't finish it" : "Customer reported it wasn't done");
       if (job.driver_id) await pushTo([job.driver_id], { title: "Job reviewed: not charged", body: `${job.address || "The job"} was closed without a charge after review.`, tag: `job-${job.id}` });
       return { job: done };
     }
@@ -1384,6 +1449,7 @@ async function marketStats() {
 }
 
 async function throttledTick() {
+  if (PREVIEW) return { skipped: "test version" };   // before the claim below, so it can't use up the live site's turn
   const { data: row } = await admin.from("app_settings").select("last_tick").eq("id", 1).maybeSingle();
   const prev = row?.last_tick || null;
   if (prev && Date.now() - new Date(prev).getTime() < 90e3) return { skipped: true };
@@ -1413,9 +1479,11 @@ async function recordBackout(job, driverId, late, reason) {
 
 // ---------- scheduled plows: reminders, no-shows, hand-offs (every few minutes) ----------
 async function tick() {
+  if (PREVIEW) return { skipped: "test version" };   // only the live site runs the scheduler
   const now = Date.now(), iso = (t) => new Date(t).toISOString();
   const out = { reminded: 0, released: 0, opened: 0, expired: 0 };
   try { Object.assign(out, await presenceTick(now)); } catch (e) { console.error("[tick] presence", e.message); }
+  try { out.askedDrivers = await askDrivers(now); } catch (e) { console.error("[tick] storm check-in", e.message); }
   try { Object.assign(out, await proofTick(now)); } catch (e) { console.error("[tick] proof", e.message); }
   const { data: sched } = await admin.from("jobs").select("*").eq("status", "scheduled")
     .in("payment_status", ["authorized", "not_required"]).lte("scheduled_for", iso(now + 3 * H));
@@ -1565,7 +1633,7 @@ async function onDemandNudgeTick(now) {
 // ---------- drivers online: closed apps and idle drivers go offline ----------
 async function presenceTick(now) {
   const out = { offline: 0, warned: 0 };
-  const { data: on } = await admin.from("profiles").select("id, last_seen_at, online_since, active_at, idle_warned_at").eq("is_online", true);
+  const { data: on } = await admin.from("profiles").select("id, last_seen_at, online_since, active_at, idle_warned_at, area_alerts").eq("is_online", true);
   if (!on?.length) return out;
   const ids = on.map((p) => p.id);
   const { data: busy } = await admin.from("jobs").select("driver_id").in("status", ACTIVE).in("driver_id", ids);
@@ -1594,8 +1662,10 @@ async function presenceTick(now) {
       if (p.active_at) off = off.eq("active_at", p.active_at);
       const { data: gone } = await off.select("id");
       if (!gone?.length) continue;
-      await pushTo([p.id], reason === "idle"
-        ? { title: "You're offline now", body: "You were online for an hour without taking a job. Go back online any time.", tag: "presence", url: "/?go=drive" }
+      await pushTo([p.id], reason === "idle" && p.area_alerts !== false
+        // Standby: offline drivers with area alerts on already get "job near you" (announceJob in _lib.js).
+        ? { title: "You're on standby", body: "It's been an hour without a job. We'll still alert you when one comes up near you. Tap to go back online.", tag: "presence", url: "/?go=drive" }
+        : reason === "idle" ? { title: "You're offline now", body: "You were online for an hour without taking a job. Go back online any time.", tag: "presence", url: "/?go=drive" }
         : { title: "You're offline now", body: "DRIFT lost touch with your phone, so we switched you offline. Open DRIFT and go back online when you're ready.", tag: "presence", url: "/?go=drive" },
         { ttl: 3600, urgency: "normal" });
       out.offline += 1;
@@ -1603,7 +1673,7 @@ async function presenceTick(now) {
     }
     if (idleFrom && now - idleFrom >= IDLE_WARN_MIN * MIN && t(p.idle_warned_at) < idleFrom) {
       await admin.from("profiles").update({ idle_warned_at: new Date(now).toISOString() }).eq("id", p.id);
-      await pushTo([p.id], { title: "Still there?", body: "You'll go offline in 5 minutes. Tap to stay online.", tag: "presence", url: "/?go=drive&stay=1" },
+      await pushTo([p.id], { title: "Still there?", body: "Tap to stay online. Otherwise you'll go on standby in 5 minutes.", tag: "presence", url: "/?go=drive&stay=1" },
         { ttl: 300, urgency: "high" });
       out.warned += 1;
     }
@@ -1616,6 +1686,7 @@ async function proofTick(now) {
   const out = { asked: 0, autoCharged: 0 };
   const { data: open } = await admin.from("jobs").select("*").in("status", ACTIVE).not("arrived_at", "is", null).is("disputed_at", null).limit(200);
   for (const j of open || []) {
+    if (j.quote?.handoff?.done === false) continue;   // the driver said it wasn't done: the owner decides, never an automatic charge
     try {
       const since = now - new Date(j.arrived_at).getTime();
       if (!j.confirm_asked_at) {
@@ -1660,6 +1731,7 @@ async function proofTick(now) {
 async function sweep(req) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.authorization !== `Bearer ${secret}`) throw new HttpError(401, "Unauthorized");
+  if (PREVIEW) return { skipped: "test version" };
   await keepOpen(); // before looking for expired holds below
   const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
   const { data: stale } = await admin.from("jobs").select("*")

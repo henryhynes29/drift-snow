@@ -155,7 +155,9 @@ function DisputeSheet({ v: j, onClose, z }) {
     try { await resolveDispute(j.id, outcome); ui.say(charge ? "Charged. The driver will be paid." : "Closed. Nobody was charged."); o.refresh("watch", "jobs", "live", "payouts", "summary"); onClose(); } catch (e) { fail(ui, "Couldn't settle it")(e); setBusy(false); }
   };
   return <Sheet title="Was this job done?" sub={street(j.address)} onClose={onClose} z={z}>
-    <p className="o-body">The customer says it wasn't done. Nobody is charged until you decide. Their note is in the problem report.</p>
+    <p className="o-body">{!j.handoff ? "The customer says it wasn't done. Nobody is charged until you decide. Their note is in the problem report."
+      : j.handoff.done ? "The driver says it's done but couldn't finish it in the app. Their note is in the problem report. If the driver was checked in, the customer was asked too, and it's charged after 2 hours without an answer."
+      : "The driver says they couldn't do it. Nobody is charged until you decide. Their note is in the problem report."}</p>
     <Facts rows={[["Customer", j.customer || "—"], ["Driver", j.driver || "—"], ["Total", money(j.price)], ["Driver's pay", money(j.driverPay)], ["When", when(j.at)]]} />
     <div className="o-actions"><Btn busy={busy} onClick={() => settle("release")}>Not done, no charge</Btn><Btn kind="main" busy={busy} onClick={() => settle("charge")}>It was done, charge</Btn></div>
   </Sheet>;

@@ -9,6 +9,8 @@ import { SheetHost, useNav, NeedsList, JobsPanel, MapPanel, DriversNow, Customer
   MessagePanel, SnowPanel, LinksPanel, PatternsPanel, ErrorsPanel } from "./parts.jsx";
 import { AnalyticsPanel, EarningsPanel } from "./analytics.jsx";
 import { TaxPanel } from "./tax.jsx";
+import { VersionsPanel, VersionsHome, useVersions } from "./versions.jsx";
+import { PREVIEW } from "../lib/preview.js";
 
 const Glass = ({ s = 20 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>;
 const Grid4 = ({ s = 22 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" /></svg>;
@@ -23,9 +25,10 @@ const PAGES = {
   money: ["Money", Money, "cash", "Pay drivers and see earnings"], map: ["Live map", LiveMapPage, "map", "Jobs and drivers right now"], messages: ["Messages", Messages, "bell", "Alerts to drivers or customers"],
   analytics: ["Analytics", AnalyticsPanel, "signal", "Any period, compared"], funnel: ["Booking steps", () => <AnalyticsPanel start="visitors" />, "target", "Where people stop before booking"], links: ["Tracking links", LinksPanel, "link", "Which posts bring people in"],
   taxes: ["Taxes", TaxPanel, "receipt", "Driver pay, Stripe fees and profit"], patterns: ["Watch list", PatternsPanel, "shield", "Possible off-app deals"], errors: ["App errors", ErrorsPanel, "lifebuoy", "Crashes and failed charges"],
+  versions: ["New versions", VersionsPanel, "mobile", "Try changes before they go live"],
 };
-const SIDE = [["Run the day", ["needs", "jobs", "map", "messages"]], ["People and pay", ["people", "money", "taxes", "patterns"]], ["Grow and fix", ["analytics", "funnel", "links", "errors"]]];
-const MENU = [["Run the day", ["needs", "map", "messages", "taxes", "patterns"]], ["Grow and fix", ["analytics", "funnel", "links", "errors"]]];
+const SIDE = [["Run the day", ["needs", "jobs", "map", "messages"]], ["People and pay", ["people", "money", "taxes", "patterns"]], ["Grow and fix", ["versions", "analytics", "funnel", "links", "errors"]]];
+const MENU = [["Run the day", ["needs", "map", "messages", "taxes", "patterns"]], ["Grow and fix", ["versions", "analytics", "funnel", "links", "errors"]]];
 const DOCK = [["home", "Home"], ["jobs", "Jobs"], ["people", "People"], ["money", "Money"], ["menu", "Menu"]];
 const FIND = Object.entries(PAGES).map(([k, [l, , i, about]]) => [k, l, about, i]);
 const isTab = (p) => DOCK.some(([k]) => k === p);
@@ -92,9 +95,20 @@ function TestMode({ t }) {
       {q.trim().length > 1 && !found.length && <p style={{ margin: "8px 0 0", color: "var(--mid)" }}>Nobody matches that.</p>}
     </div></Card></Section>;
 }
+// Who said they're plowing, the evening before snow.
+const SAID = [["yes", "In"], ["maybe", "Maybe"], ["out", "Out"], [null, "No answer"]];
+function StormCheckin() {
+  const r = useLoad("storm-checkins", null, 180000), nav = useNav(), [pick, setPick] = useState("yes"), d = r.data;
+  if (!d?.asked) return null;
+  const said = (k) => d.drivers.filter((x) => x.answer === k), list = said(pick);
+  return <Section title="Who's plowing tomorrow" note={`Drivers were asked about the ${Math.round(d.inches)}" on the way.`}><Card>
+    <Seg label="Answer" value={pick} onChange={setPick} options={SAID.map(([k, l]) => [k, l, said(k).length])} />
+    {list.length ? list.map((x) => <Row key={x.id} title={x.name} sub={x.answer && x.alertsOn === false ? "Alerts are off on their phone" : undefined} onClick={() => nav.open("driver", { id: x.id, name: x.name })} />) : <p className="o-empty">Nobody here.</p>}
+  </Card></Section>;
+}
 function Home({ go, test }) {
-  const o = useOwner();
-  return <div className="o-page b-home"><Hero go={go} /><TestMode t={test} />
+  const o = useOwner(), versions = useVersions();
+  return <div className="o-page b-home"><Hero go={go} /><VersionsHome v={versions} /><StormCheckin /><TestMode t={test} />
     <div className="b-two"><Section title="Needs you" right={o.needs.length > 0 && <button type="button" className="b-more" onClick={() => go("needs")}>See all {o.needs.length}</button>}><NeedsList limit={4} onMore={() => go("needs")} /></Section>
       <Section title="Live map" right={<button type="button" className="b-more" onClick={() => go("map")}>Open map</button>}><MapPanel height={270} bare /></Section></div>
     <Section title="Today"><TodayStats go={go} /></Section></div>;
@@ -132,6 +146,7 @@ function Room({ email, onSignOut, askBack }) {
     <div className="b-col"><header className={`b-bar${p === "home" ? " home" : ""}`}>
       {p === "home" ? <div className="b-brand"><span className="b-logo"><Icon name="snowflake" s={17} /></span><b>DRIFT Owner</b></div> : <>{!isTab(p) && <button type="button" className="o-x b-back" aria-label={`Back to ${DOCK.find(([k]) => k === at.up)[1]}`} onClick={() => go(at.up)}><Icon name="chevronright" s={20} style={{ transform: "rotate(180deg)" }} /></button>}<h1>{title}</h1></>}
       <span style={{ flex: 1 }} /><FindBtn /><Refresh /></header>
+      {PREVIEW && <div role="note" style={{ padding: "10px 16px", background: "var(--info)", color: "var(--bg)", fontWeight: 600, fontSize: 14.5 }}>You're on a test version. The numbers and people here are real.</div>}
       {test.data?.on && <button type="button" onClick={() => go("home")} style={{ display: "block", width: "100%", minHeight: 44, padding: "10px 16px", border: 0, background: C.danger, color: "#fff", font: "inherit", fontWeight: 600, fontSize: 14.5, cursor: "pointer" }}>Notifications are OFF for real customers and drivers{p === "home" ? "" : " · tap to turn on"}</button>}
       <main className="b-main">{p === "home" ? <Home go={go} test={test} /> : p === "menu" ? <Menu go={go} email={email} onSignOut={onSignOut} /> : <P key={n} start={f || undefined} />}</main></div>
     <nav className="b-dock" aria-label="Main">{DOCK.map(([k, l]) => <button type="button" key={k} aria-current={tab === k ? "page" : undefined} onClick={() => go(k)}><span>{k === "menu" ? <Grid4 /> : <Icon name={k === "home" ? "home" : PAGES[k][2]} s={22} />}{k === "home" && needN > 0 && <em aria-label={`${needN} need you`}>{needN > 99 ? "99+" : needN}</em>}</span>{l}</button>)}</nav>

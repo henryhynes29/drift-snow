@@ -4,6 +4,7 @@
 import { supabase, supabaseEnabled } from "./supabase.js";
 import { fetchDriverCards } from "./payments.js";
 import { shovelMapUrl } from "../mapConfig.js";
+import { visibleJobs } from "./preview.js";
 
 const isUuid = (v) => typeof v === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -217,7 +218,7 @@ export function rowToOrder(r, driver) {
     arrivedAt: r.arrived_at ? new Date(r.arrived_at).getTime() : null,
     confirmAskedAt: r.confirm_asked_at ? new Date(r.confirm_asked_at).getTime() : null,
     disputedAt: r.disputed_at ? new Date(r.disputed_at).getTime() : null,
-    completedBy: r.completed_by || null, tip: Number(r.tip || 0),
+    completedBy: r.completed_by || null, handoff: r.quote?.handoff || null, tip: Number(r.tip || 0),
     lat: r.lat, lng: r.lng, address: r.address, driverPay: Number(r.driver_pay || 0),
     preferredDriverIds: r.preferred_driver_ids || [],
     timeline: [{ k: "requested", t: "now", label: "Request sent" }],
@@ -246,7 +247,7 @@ export async function listOpenJobs() {
     .gt("expires_at", graceFloor)
     .order("created_at", { ascending: true }).limit(40);
   const now = Date.now();
-  const rows = (data || []).map(r => ({
+  const rows = visibleJobs(data).map(r => ({
     ...r,
     stale: r.expires_at ? new Date(r.expires_at).getTime() < now : false,
   }));
@@ -268,7 +269,7 @@ export async function listLiveBoard() {
         .order("scheduled_for", { ascending: true }).limit(40)).catch(() => ({ data: [] }))
     : { data: [] };
   const [live, sched] = await Promise.all([listOpenJobs(), due]);
-  return { data: [...(live.data || []), ...(sched.data || [])], error: live.error };
+  return { data: [...(live.data || []), ...visibleJobs(sched.data)], error: live.error };
 }
 
 // Calls back whenever the jobs table changes in a way this driver can see.
@@ -293,7 +294,7 @@ export async function listScheduledJobs() {
   const { data, error } = await supabase.from("jobs").select("*")
     .eq("status", "scheduled").gt("window_end", new Date().toISOString())
     .order("scheduled_for", { ascending: true }).limit(100);
-  return { data: data || [], error };
+  return { data: visibleJobs(data), error };
 }
 // A driver's live jobs in the order they'll do them (the one in progress first).
 export async function listMyQueue(userId) {
@@ -301,7 +302,8 @@ export async function listMyQueue(userId) {
   const { data } = await supabase.from("jobs").select("*").eq("driver_id", userId)
     .in("status", ["accepted", "enroute", "plowing"]).order("accepted_at", { ascending: true });
   const rank = { plowing: 0, enroute: 1, accepted: 2 };
-  return { data: (data || []).sort((a, b) => rank[a.status] - rank[b.status] || new Date(a.accepted_at) - new Date(b.accepted_at)) };
+  // A job handed to DRIFT to settle is off the driver's plate.
+  return { data: (data || []).filter((r) => !r.quote?.handoff).sort((a, b) => rank[a.status] - rank[b.status] || new Date(a.accepted_at) - new Date(b.accepted_at)) };
 }
 // Customer: how many of your driver's jobs come before yours.
 export async function queuePosition(jobId) {
@@ -396,7 +398,7 @@ export async function loadActiveJob(userId) {
       : true));
   // a driver with several jobs: the one in progress first, then the oldest accepted
   const rank = { plowing: 0, enroute: 1, accepted: 2, requested: 3, scheduled: 4 };
-  const mineAsDriver = rows.filter(r => r.driver_id === userId)
+  const mineAsDriver = rows.filter(r => r.driver_id === userId && !r.quote?.handoff)
     .sort((a, b) => rank[a.status] - rank[b.status] || new Date(a.accepted_at || 0) - new Date(b.accepted_at || 0));
   return { data: mineAsDriver[0] || rows.find(r => r.customer_id === userId) || null };
 }
@@ -586,7 +588,8 @@ export async function loadMessages(jobId) {
 }
 export function subscribeToMessages(jobId, onMessage) {
   if (!supabaseEnabled) return () => {};
-  const ch = supabase.channel(`msgs:${jobId}`)
+  // A name of its own each time: the same chat can be open twice, and reusing a live channel throws.
+  const ch = supabase.channel(`msgs:${jobId}:${Math.random().toString(36).slice(2)}`)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `job_id=eq.${jobId}` },
         (payload) => onMessage(payload.new))
     .subscribe();
