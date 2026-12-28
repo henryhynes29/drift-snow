@@ -4208,6 +4208,7 @@ function NextPlowCard() {
 function RiderReceipt() {
   const { state, dispatch } = useStore();
   const o = state.order, q = o.quote, d = isLive(state) ? (o.driver || { name: "Your driver", rating: null, jobs: 0, truck: "" }) : state.driver;
+  const firstName = d.name && d.name !== "Your driver" ? d.name.split(" ")[0] : "your driver";
   const jtR = JOB_TYPES[o.jobType || "driveway"];
   const isRoadside = ROADSIDE.includes(o.jobType);
   const [rating, setRating] = useState(0);
@@ -4219,7 +4220,7 @@ function RiderReceipt() {
     const r = fav ? await removeFavorite(state.userId, id) : await addFavorite(state.userId, id);
     if (r?.error) { dispatch({ type: "TOAST", msg: "Couldn't save that — try again from Account" }); return; }
     setFav(!fav);
-    dispatch({ type: "TOAST", msg: fav ? "Removed from favorites" : `${d.name.split(" ")[0]} saved — they'll get first dibs on your next offer` });
+    dispatch({ type: "TOAST", msg: fav ? "Removed from favorites" : `${firstName === "your driver" ? "Driver" : firstName} saved — they'll get first dibs on your next offer` });
   };
   const [tip, setTip] = useState(0);
   const [customTip, setCustomTip] = useState(null);   // text while typing their own amount
@@ -4268,7 +4269,7 @@ function RiderReceipt() {
     }
     closeReceipt(o.jobId);
     dispatch({ type: "CLEAR_ORDER", jobId: o.jobId });
-    dispatch({ type: "TOAST", msg: tip ? `Thanks! $${tip} tip sent to ${d.name.split(" ")[0]}` : "Thanks! Receipt saved to History" });
+    dispatch({ type: "TOAST", msg: tip ? `Thanks! $${tip} tip sent to ${firstName}` : "Thanks! Receipt saved to History" });
   };
 
   return (
@@ -4306,7 +4307,7 @@ function RiderReceipt() {
       </div>
 
       <div style={{ marginTop: 18, textAlign: "center" }}>
-        <Eyebrow>{ratedBefore ? "Thanks for rating" : `Rate ${d.name.split(" ")[0]}`}</Eyebrow>
+        <Eyebrow>{ratedBefore ? "Thanks for rating" : `Rate ${firstName}`}</Eyebrow>
         <div style={{ margin: "10px 0" }}><Stars v={ratedBefore || rating} size={34} onSet={ratedBefore ? undefined : setRating} /></div>
         {rating > 0 && !ratedBefore && (
           <textarea value={comment} onChange={(e) => setComment(e.target.value.slice(0, 500))} rows={3}
@@ -4322,7 +4323,7 @@ function RiderReceipt() {
         {canTip && (
           <div style={{ margin: "14px 0 16px", padding: "16px 14px", borderRadius: 16, background: C.slate, border: `1px solid ${C.line}` }}>
             <div style={{ font: `600 16px ${FB}`, color: C.ice }}>Add a tip</div>
-            <div style={{ font: `400 13.5px ${FB}`, color: C.mist, margin: "3px 0 12px" }}>100% goes to {d.name === "Your driver" ? "your driver" : d.name.split(" ")[0]}. Uses the same card.</div>
+            <div style={{ font: `400 13.5px ${FB}`, color: C.mist, margin: "3px 0 12px" }}>100% goes to {firstName}. Uses the same card.</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
               {[5, 10, 15].map(t => {
                 const on = customTip === null && tip === t;
@@ -4348,7 +4349,7 @@ function RiderReceipt() {
         {canFav && (
           <button onClick={toggleFav} style={{ ...miniBtn, margin: "0 auto 12px", display: "inline-flex", alignItems: "center", gap: 6,
             color: fav ? C.onAmber : C.ice, background: fav ? C.amber : C.night2, border: fav ? "none" : `1px solid ${C.line}` }}>
-            <Icon e="heart" s={15} /> {fav ? `${d.name.split(" ")[0]} is a favorite` : `Save ${d.name.split(" ")[0]} as a favorite`}</button>
+            <Icon e="heart" s={15} /> {fav ? `${firstName === "your driver" ? "Driver" : firstName} is a favorite` : `Save ${firstName} as a favorite`}</button>
         )}
       </div>
 
