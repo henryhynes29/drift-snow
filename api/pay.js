@@ -26,7 +26,7 @@ import { snowCheck, autoPlowCheck } from "./_weather.js";
 
 const OPEN = ["requested", "scheduled"];
 const NO_STRIPE_OK = ["announce", "tick", "sched-claim", "sched-backout", "sched-checkin", "sched-start", "market", "preview-jobs", "report-issue", "release-job",
-  "arrive", "confirm-done", "dispute", "stay-online", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted"];
+  "arrive", "confirm-done", "dispute", "stay-online", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted", "message-sent"];
 const H = 3600e3, MIN = 60e3;
 const FREE_BACKOUT_HOURS = 3;     // drivers can drop a scheduled job for free until 3 hrs before
 const CHECKIN_DEADLINE_MIN = 45;  // ...and must check in by 45 min before the window
@@ -362,6 +362,22 @@ const ACTIONS = {
     if (job.driver_id !== user.id || !["accepted", "enroute"].includes(job.status)) throw new HttpError(403, "Not your job");
     if (Date.now() - new Date(job.accepted_at || 0).getTime() > 5 * MIN) return { sent: 0 };
     return { sent: await tellAccepted(job, await getProfile(user.id)) };
+  },
+
+  // Someone sent a chat message: notify the other person on the job (if their notifications are on).
+  // The text is read from the database, where phone numbers and emails are already hidden.
+  // Never put a phone number, email or last name in here.
+  async "message-sent"(user, { messageId }) {
+    const { data: m } = await admin.from("messages").select("id, job_id, sender_id, body, created_at").eq("id", String(messageId || "")).maybeSingle();
+    if (!m || m.sender_id !== user.id) throw new HttpError(403, "Not your message");
+    if (Date.now() - new Date(m.created_at).getTime() > 2 * MIN) return { sent: 0 };
+    const job = await getJob(m.job_id), fromDriver = user.id === job.driver_id;
+    const to = fromDriver ? job.customer_id : job.driver_id;
+    if (!to || to === user.id || (!fromDriver && user.id !== job.customer_id) || job.status === "cancelled") return { sent: 0 };
+    const first = fromDriver ? String((await getProfile(user.id))?.name || "").trim().split(/\s+/)[0] : "";
+    const text = String(m.body || "").trim();
+    return { sent: await pushTo([to], { title: fromDriver ? `${first || "Your driver"} sent you a message` : "Message from your customer",
+      body: text.length > 140 ? `${text.slice(0, 139)}…` : text, tag: `chat-${job.id}`, url: `/?chat=${job.id}`, sticky: false }, { ttl: 3 * 3600 }) };
   },
 
   // Owner: refund part or all of a charged job. Optionally take it back from the driver's payout

@@ -98,6 +98,8 @@ export const takePart = (jobId) => pay("take-part", { jobId });
 // Customer: add shoveling / a dig-out to a plow that's still waiting for a driver.
 export const addExtras = (jobId, extras, site) => pay("add-extras", { jobId, extras, site });
 // Driver just accepted: notify the customer (best effort).
+// After a chat message saves: notify the other person. Never blocks the chat.
+export const messageSent = (messageId) => pay("message-sent", { messageId }).catch(() => {});
 export const tellAccepted = (jobId) => pay("accepted", { jobId }).catch(() => {});
 export const schedBackout = (jobId) => pay("sched-backout", { jobId });
 export const schedCheckin = () => pay("sched-checkin");

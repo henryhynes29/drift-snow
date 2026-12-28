@@ -587,7 +587,8 @@ export async function loadMessages(jobId) {
 }
 export function subscribeToMessages(jobId, onMessage) {
   if (!supabaseEnabled) return () => {};
-  const ch = supabase.channel(`msgs:${jobId}`)
+  // A name of its own each time: the same chat can be open twice, and reusing a live channel throws.
+  const ch = supabase.channel(`msgs:${jobId}:${Math.random().toString(36).slice(2)}`)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `job_id=eq.${jobId}` },
         (payload) => onMessage(payload.new))
     .subscribe();
