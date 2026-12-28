@@ -15,7 +15,7 @@ import { useAuth } from "./lib/auth.jsx";
 import { supabaseEnabled } from "./lib/supabase.js";
 import { recordLegalAcceptance, loadProperties, saveProperties, propertiesFromJobs, withPropertyIds, newPropertyId, myActivePlows, myUnfinishedBookings, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, driverCards, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
-import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
+import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, holdSavedCard, pickCard, listCards, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
   crewSignup, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, takePlowOnly, takePart, addExtras, tellAccepted, reportJobProblem, messageDrift, deleteMyAccount } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
 import { uploadJobPhoto, uploadDriverDoc, myDriverDocs, driverDocsOrNull, signedUrl, uploadIssuePhoto, uploadRigPhoto } from "./lib/photos.js";
@@ -420,6 +420,8 @@ const consumeLink = (k) => { deepLink[k] = (k === "route" || k === "rebook" || k
 // Set when the customer arrived from an auto-plow "it snowed — send your plow" nudge,
 // so the booking screen can show the right context. Read once, then cleared.
 let autoPlowBookContext = false;
+// Auto-plow is off for now: hidden from customers, and api/_weather.js doesn't send its alerts.
+const AUTO_PLOW_ON = false;
 const ADMIN_ROUTE = typeof window !== "undefined" && ["admin", "ops"].some((k) => new URLSearchParams(window.location.search).has(k));
 
 // Came from the "Earn with DRIFT" page (/?drive=1): open straight into driver sign-up.
@@ -551,6 +553,13 @@ const isLive = (state) => supabaseEnabled && !!state?.userId;
 // insert lands afterwards we cancel it right away so no driver can take it.
 const cancelledBeforeSaved = new Set();
 
+// Why the card form opened after a one-tap booking.
+const HOLD_NOTES = {
+  card: "Your saved card didn't go through. Try again or use another card.",
+  check: "Your bank wants to confirm it's you. Finish below to send your offer.",
+  price: "Your total changed, so please check it before you book.",
+};
+
 function persistNewJob(dispatch, order, userId) {
   if (!supabaseEnabled || !userId) return;
   createJobFromOrder(order, userId)
@@ -579,6 +588,21 @@ function persistNewJob(dispatch, order, userId) {
         quote: { ...order.quote, riderTotal: Number(row.price), driverPay: Number(row.driver_pay) } } });
       // Now that the row is confirmed saved, tell the customer it's really booked.
       const sched = row.status === "scheduled";
+      // One-tap booking: hold the saved card now. If that doesn't work, the card form opens.
+      if (order.autoHold && row.payment_status === "pending") {
+        const toCardForm = (reason) => dispatch({ type: "ORDER_STATE", jobId: row.id, patch: { autoHold: null, holdNote: HOLD_NOTES[reason] || HOLD_NOTES.card } });
+        const slow = new Promise((_, no) => setTimeout(() => no(new Error("card hold timed out")), 25000));
+        Promise.race([holdSavedCard(row.id, order.autoHold.pm, order.autoHold.amount), slow]).then((r) => {
+          if (r.needsCard) { toCardForm(r.reason); return; }
+          const j = r.job;
+          dispatch({ type: "ORDER_STATE", jobId: row.id, patch: { autoHold: null, paymentStatus: "authorized",
+            ...(sched ? {} : { expiresAt: j?.expires_at ? new Date(j.expires_at).getTime() : null,
+              exclusiveUntil: j?.exclusive_until ? new Date(j.exclusive_until).getTime() : null, preferredDriverIds: j?.preferred_driver_ids || [] }) } });
+          notify(dispatch, { kind: "job", title: sched ? "Plow scheduled" : "Offer sent",
+            body: sched ? "Drivers can claim it now. You're only charged after it's done." : "It stays open until a driver takes it or you cancel.", role: "rider" });
+        }).catch((e) => { logError(e, "one-tap card hold"); toCardForm("card"); });
+        return;
+      }
       notify(dispatch, { kind: "job", title: sched ? "Plow scheduled" : "Offer sent",
         body: sched ? "Drivers can claim it now. You'll be asked to hold your card next." : "It stays open until a driver takes it or you cancel.", role: "rider" });
     })
@@ -1842,6 +1866,8 @@ function Onboarding() {
       zones: prop?.zones || [],
     };
     try { localStorage.removeItem("drift.prefill"); } catch { /* ignore */ }
+    // Mapped something to shovel: it starts checked on the booking screen (they can uncheck it).
+    if ((prop?.features || []).some(isShovel)) shovelReturn = { jobType: "driveway" };
     dispatch({ type: "ONBOARD_DONE", profile: fp, property });
     track("map_done");
     window.scrollTo(0, 0);
@@ -2121,6 +2147,8 @@ const heroChip = (tint) => ({ display: "inline-flex", alignItems: "center", gap:
   font: `600 12px ${FB}`, color: tint || "#fff", background: "rgba(8,10,14,.6)", border: "1px solid rgba(255,255,255,.18)",
   backdropFilter: "blur(8px)", WebkitBackdropFilter: "blur(8px)" });
 
+const CARD_BRANDS = { visa: "Visa", mastercard: "Mastercard", amex: "Amex", discover: "Discover", diners: "Diners Club", jcb: "JCB", unionpay: "UnionPay" };
+
 function RiderHome({ go }) {
   const { state, dispatch } = useStore();
   const LIVE = isLive(state);
@@ -2209,7 +2237,7 @@ function RiderHome({ go }) {
   const [setupShown, setSetupShown] = useState(false);
   // Special instructions the driver sees ("gate code 1234", "don't block the mailbox").
   const [instructions, setInstructions] = useState("");
-  const INSTRUCTION_CHIPS = ["Gate code: ", "Watch for pets", "Clear to the front door", "Don't block the mailbox", "Elderly — go easy on the lawn edge"];
+  const INSTRUCTION_CHIPS = ["Gate code: ", "Watch for pets", "Pile snow here: ", "Clear to the front door", "Don't block the mailbox", "Elderly — go easy on the lawn edge"];
   const addChip = (c) => setInstructions((v) => {
     const base = v.trim();
     if (!base) return c;
@@ -2260,12 +2288,12 @@ function RiderHome({ go }) {
     </div>
   ) : null;
 
-  // ---- Sticky "Send offer" bar: always one thumb-tap away while you scroll ----
+  // ---- Sticky "Send offer" bar: always one thumb-tap away until the whole button is on screen ----
   const [sendVisible, setSendVisible] = useState(true);
   useEffect(() => {
     const el = typeof document !== "undefined" && document.getElementById("send-offer");
     if (!el || typeof IntersectionObserver === "undefined") { setSendVisible(true); return; }
-    const io = new IntersectionObserver(([e]) => setSendVisible(e.isIntersecting), { rootMargin: "0px 0px -70px 0px" });
+    const io = new IntersectionObserver(([e]) => setSendVisible(e.intersectionRatio > 0.9), { rootMargin: "0px 0px -70px 0px", threshold: [0, 0.5, 0.95, 1] });
     io.observe(el);
     return () => io.disconnect();
   }, [needsOutline, needsHazards, jobType, !!prop]);
@@ -2283,6 +2311,19 @@ function RiderHome({ go }) {
     ...(schedAt ? { scheduledFor: schedAt.when, windowEnd: schedAt.when + 2 * 3600e3 } : {}), ...extra,
   });
 
+  // One-tap booking: signed in with a saved card. The button names the total and the line
+  // under it names the card, so there's no confirm step and no card form.
+  const [card, setCard] = useState(null);
+  const [otherCard, setOtherCard] = useState(false);   // "Use a different card": go through the card form
+  useEffect(() => {
+    if (!LIVE || !STRIPE_ENABLED) return;
+    let on = true;
+    listCards().then((r) => on && setCard(pickCard(r))).catch(() => {});
+    return () => { on = false; };
+  }, [LIVE, state.userId]);
+  const oneTap = card && !otherCard ? card : null;
+  const cardName = oneTap ? `${CARD_BRANDS[oneTap.brand] || "Card"} ending in ${oneTap.last4}` : null;
+  const sent = useRef(false);     // a fast double tap must never book twice
   // A plow is already waiting at this address for the same time: put this on that job, so
   // drivers see one job instead of two. Returns false if it has to be its own booking.
   const joinWaitingPlow = async (extra, when) => {
@@ -2302,8 +2343,11 @@ function RiderHome({ go }) {
   };
 
   const request = async () => {
-    if (jobType === "sidewalk" && await joinWaitingPlow({ type: "shovel", offer: q.offer, sqft: walkSqft, salt }, schedAt?.when)) return;
-    const order = buildOrder();
+    if (sent.current) return;
+    sent.current = true;
+    if (jobType === "sidewalk" && await joinWaitingPlow({ type: "shovel", offer: q.offer, sqft: walkSqft, salt }, schedAt?.when)) { sent.current = false; return; }
+    setTimeout(() => { sent.current = false; }, 3000);
+    const order = buildOrder(oneTap ? { autoHold: { pm: oneTap.id, amount: q.riderTotal } } : {});
     if (order.quote?.promoCode) markPromoUsed(); // first-plow promo spent on this booking
     // Meta conversion: a real booking. Value = what the customer pays, so ad
     // optimization and ROAS are measured against actual dollars.
@@ -2326,7 +2370,7 @@ function RiderHome({ go }) {
   // offer is saved — the server reads the amount from the saved job.
   // Final confirm first: make it unmistakable whether a plow is coming NOW or is
   // scheduled, and that the card is only HELD (not charged) until it's plowed.
-  const startRequest = () => setConfirmBook(true);
+  const startRequest = () => (oneTap ? doRequest() : setConfirmBook(true));
   const doRequest = () => { setConfirmBook(false); window.scrollTo(0, 0); request(); };
   useEffect(() => {
     if (!acct || needAccount) return;
@@ -2365,7 +2409,7 @@ function RiderHome({ go }) {
   // Scheduled plow: picked in the sheet, sent with the normal "Send offer" button.
   // Pick a time, then go straight to the confirm sheet (the sticky bar no longer
   // carries a separate "schedule it" button — the two actions ARE the bar).
-  const schedule = (when, label) => { setSchedAt({ when, label }); setShowSched(false); guard(startRequest)(); };
+  const schedule = (when, label) => { setSchedAt({ when, label }); setShowSched(false); if (!oneTap) guard(startRequest)(); };
 
   // one-tap emergency dig-out (street-parked car buried by the city plow berm)
   const emergencyDigout = async () => {
@@ -2406,7 +2450,7 @@ function RiderHome({ go }) {
       {LIVE && <ActivePlowsStrip />}
 
       {/* arrived from an auto-plow "it snowed" nudge — explain why they're here */}
-      {autoCtx && (
+      {AUTO_PLOW_ON && autoCtx && (
         <div style={{ display: "flex", gap: 12, alignItems: "center", padding: "13px 14px", borderRadius: 14, marginBottom: 12,
           background: C.amber + "14", border: `1px solid ${C.amber}55` }}>
           <span style={{ color: C.amber, display: "flex", flexShrink: 0 }}><Icon e="snow" s={20} /></span>
@@ -2529,7 +2573,7 @@ function RiderHome({ go }) {
                 {/* extras: one booking, one set of fees */}
                 {jobType === "driveway" && !needsHazards && (
                   <div style={{ marginTop: 16, borderRadius: 14, border: `1px solid ${C.line}`, background: C.night2, overflow: "hidden" }}>
-                    <ExtraRow icon="broom" title="Add shoveling" on={extras.some((x) => x.type === "shovel")} price={walkSqft > 0 ? shovelAdd(salt) : null}
+                    <ExtraRow icon="broom" title="Add shoveling or snowblowing" on={extras.some((x) => x.type === "shovel")} price={walkSqft > 0 ? shovelAdd(salt) : null}
                       sub={walkSqft > 0 ? `Sidewalks, patio, porch · ${walkSqft.toLocaleString()} sq ft` : "Sidewalks, patio, porch. Map it to see the price."}
                       onTap={() => (walkSqft > 0 ? setAddShovel((v) => !v) : mapShovel())} mapIt={!(walkSqft > 0)} />
                     {addShovel && walkSqft > 0 && (
@@ -2579,6 +2623,14 @@ function RiderHome({ go }) {
                     : <Btn full onClick={guard(startRequest)} id="send-offer" kind={schedAt ? "primary" : "good"} style={{ minHeight: 58, fontSize: 17 }}>
                         {bookLabel}</Btn>}
                 </div>
+                {oneTap && !needsHazards && (
+                  <div style={{ textAlign: "center", marginTop: 10, font: `400 13px/1.45 ${FB}`, color: C.mist }}>
+                    <div><Icon e="lock" s={12} /> Books right away with your <b style={{ color: C.ice }}>{cardName}</b>. Held now, charged after it's done.</div>
+                    {extras.length > 0 && <div style={{ marginTop: 4 }}>If the plow driver only wants the plow, a shoveler gets the rest. Your total stays the same.</div>}
+                    <button onClick={() => setOtherCard(true)} style={{ background: "none", border: "none", cursor: "pointer", minHeight: 40, padding: "0 8px",
+                      font: `600 13.5px ${FB}`, color: C.amber }}>Use a different card</button>
+                  </div>
+                )}
 
                 {/* two quiet links: change the offer, or see what it's made of */}
                 {!needsHazards && (
@@ -2761,7 +2813,7 @@ function RiderHome({ go }) {
           borderTop: `1px solid ${C.line}`, animation: "fadeIn .15s ease" }}>
           <div style={{ maxWidth: 440, margin: "0 auto", padding: "9px 16px 10px" }}>
             <Btn full kind={schedAt ? "primary" : "good"} onClick={guard(startRequest)} style={{ minHeight: 52 }}>{bookLabel}</Btn>
-            <div style={{ font: `400 12.5px ${FB}`, color: C.mist, textAlign: "center", marginTop: 6 }}>{schedAt ? schedAt.label : "Now"} · charged after it's done</div>
+            <div style={{ font: `400 12.5px ${FB}`, color: C.mist, textAlign: "center", marginTop: 6 }}>{schedAt ? schedAt.label : "Now"} · {oneTap ? `${cardName} · ` : ""}charged after it's done</div>
           </div>
         </div>
       )}
@@ -3014,7 +3066,7 @@ function PayForm({ amount, jobId, onAuthorized, onClose, scheduled }) {
 }
 
 // Outer sheet: fetches a PaymentIntent, then mounts Stripe Elements.
-function PaymentSheet({ amount, jobId, onAuthorized, onClose, scheduled }) {
+function PaymentSheet({ amount, jobId, onAuthorized, onClose, scheduled, note }) {
   const [secret, setSecret] = useState(null);
   const [custSecret, setCustSecret] = useState(null);
   const [err, setErr] = useState(null);
@@ -3036,6 +3088,7 @@ function PaymentSheet({ amount, jobId, onAuthorized, onClose, scheduled }) {
     <Sheet onClose={onClose}>
       <Eyebrow>Hold your card</Eyebrow>
       <h3 style={{ font: `800 31px ${FD}`, textTransform: "uppercase", margin: "8px 0 4px" }}>${amount}</h3>
+      {note && <p role="alert" style={{ font: `600 14px/1.45 ${FB}`, color: C.amber, margin: "0 0 8px" }}>{note}</p>}
       <p style={{ ...sub, marginBottom: 16 }}>{scheduled
         ? "Your scheduled plow goes on drivers' routes once your card is held. You're only charged after it's plowed. If no driver makes it, the hold is released."
         : "Your offer goes to drivers once your card is held, and stays open until a driver takes it or you cancel. You're only charged after the job is done. If nobody takes it within 6 days, the hold is released."}</p>
@@ -3289,7 +3342,8 @@ function RiderTracking({ go }) {
 
   // ---- LIVE: a request stays open until a driver takes it or the customer cancels ----
   const [now, setNow] = useState(Date.now());
-  const needsCard = LIVE && !!o.jobId && o.paymentStatus === "pending";
+  const holding = LIVE && !!o.autoHold && (!o.jobId || o.paymentStatus === "pending"); // one-tap: holding their saved card
+  const needsCard = LIVE && !!o.jobId && o.paymentStatus === "pending" && !holding;
   const paidJob = LIVE && o.paymentStatus && o.paymentStatus !== "not_required";
   useEffect(() => {
     if (!LIVE || o.state !== "requested" || !o.expiresAt || needsCard) return;
@@ -3398,7 +3452,7 @@ function RiderTracking({ go }) {
   };
 
   if (o.state === "arrived_done") return <RiderReceipt />;
-  if (o.state === "scheduled") return <RiderScheduled o={o} d={o.driver} go={go} onAdded={applyRow} cancelOffer={cancelOffer} needsCard={needsCard}
+  if (o.state === "scheduled") return <RiderScheduled o={o} d={o.driver} go={go} onAdded={applyRow} cancelOffer={cancelOffer} needsCard={needsCard} holding={holding}
     onAuthorized={() => { dispatch({ type: "ORDER_STATE", patch: { paymentStatus: "authorized" } }); dispatch({ type: "TOAST", msg: `Card held — scheduled for ${fmtWindowLocal(o.scheduledFor)}` }); }} />;
 
   const first = d.name === "Your driver" ? d.name : d.name.split(" ")[0];
@@ -3409,7 +3463,8 @@ function RiderTracking({ go }) {
   // Live: real distance + drive time from the driver's phone to your driveway.
   const liveEta = LIVE && !finding && !shownArrived && ahead === 0 && driverLL && trackCenter ? driveEstimate(driverLL, trackCenter) : null;
   const big = finding ? (["sidewalk", "digout"].includes(o.jobType) ? "Finding a shoveler" : "Finding your plow") : shownArrived ? (["sidewalk", "digout"].includes(o.jobType) ? "Working now" : "Plowing now") : LIVE ? (liveEta ? `${liveEta.mins} min` : ahead > 0 ? "You're next" : "On the way") : `${Math.max(1, Math.ceil(eta))} min`;
-  const line = finding ? (LIVE ? (needsCard ? "Hold your card to send your offer to drivers"
+  const line = finding ? (LIVE ? (holding ? `Holding $${o.quote?.riderTotal} on your card and sending your offer…`
+        : needsCard ? "Hold your card to send your offer to drivers"
         : !o.jobId ? "Sending your offer…"
         : dibsMs > 0 ? `${dibsToFavs ? `Sent to your favorite driver${favCount === 1 ? "" : "s"} first` : "Sent to top-rated drivers nearby first"} · everyone else sees it in ${Math.floor(dibsMs / 60000)}:${String(Math.floor(dibsMs / 1000) % 60).padStart(2, "0")}`
         : `Your $${o.quote?.offer} offer is live for drivers nearby. It stays open until a driver takes it or you cancel.`)
@@ -3429,9 +3484,9 @@ function RiderTracking({ go }) {
         <div style={{ font: `800 ${finding || shownArrived || !/min$/.test(big) ? 42 : 64}px/.92 ${FD}`, textTransform: "uppercase", letterSpacing: ".005em", color: C.ice, marginTop: 8 }}>{big}</div>
         <div style={{ font: `400 15.5px/1.4 ${FB}`, color: C.mist, marginTop: 8 }}>{line}</div>
       </div>
-      {LIVE && <JobAlertsPrompt jobKey={o.jobId} ready={!!o.jobId && !needsCard} />}
+      {LIVE && <JobAlertsPrompt jobKey={o.jobId} ready={!!o.jobId && !needsCard && !holding} />}
       <BookingParts o={o} />
-      {LIVE && finding && !needsCard && <RaiseOfferCard o={o} dibsMs={dibsMs} />}
+      {LIVE && finding && !needsCard && !holding && <RaiseOfferCard o={o} dibsMs={dibsMs} />}
 
       {/* driver checked in but never finished */}
       {LIVE && o.confirmAskedAt && !o.disputedAt && (
@@ -3556,7 +3611,7 @@ function RiderTracking({ go }) {
       </div>
 
       {needsCard && (STRIPE_ENABLED
-        ? <PaymentSheet amount={o.quote?.riderTotal} jobId={o.jobId} onClose={() => cancelOffer(true)}
+        ? <PaymentSheet amount={o.quote?.riderTotal} jobId={o.jobId} note={o.holdNote} onClose={() => cancelOffer(true)}
             onAuthorized={(job) => {
               dispatch({ type: "ORDER_STATE", patch: { paymentStatus: "authorized",
                 expiresAt: job?.expires_at ? new Date(job.expires_at).getTime() : null,
@@ -3573,8 +3628,8 @@ function RiderTracking({ go }) {
       {!finding && <JobChat jobId={o.jobId} senderId={state.userId} peerName={first}
         seed={[{ me: false, t: "On my way — about 8 min." }]} />}
 
-      {LIVE && o.jobId && !needsCard && <AddServiceButton o={o} go={go} onAdded={applyRow} />}
-      {!shownArrived && (
+      {LIVE && o.jobId && !needsCard && !holding && <AddServiceButton o={o} go={go} onAdded={applyRow} />}
+      {!shownArrived && !(holding && o.jobId) && (
         <button onClick={() => cancelOffer()}
           style={{ display: "block", margin: "18px auto 0", background: "none", border: "none", cursor: "pointer",
             font: `500 14px ${FB}`, color: C.danger, padding: 8 }}>Cancel request</button>
@@ -3876,7 +3931,7 @@ function ActivePlowsStrip() {
   );
 }
 
-function RiderScheduled({ o, d, cancelOffer, needsCard, onAuthorized, go, onAdded }) {
+function RiderScheduled({ o, d, cancelOffer, needsCard, holding, onAuthorized, go, onAdded }) {
   const { state } = useStore();
   const claimed = !!(o.driverId || d);
   const drv = d || { id: o.driverId, name: "Your driver", rating: null, jobs: 0, truck: "" };
@@ -3898,7 +3953,8 @@ function RiderScheduled({ o, d, cancelOffer, needsCard, onAuthorized, go, onAdde
       <div style={{ font: `800 44px/.95 ${FD}`, textTransform: "uppercase", color: C.ice, marginTop: 8 }}>{fmtWindowLocal(o.scheduledFor)}</div>
       <div style={{ font: `400 15px ${FB}`, color: C.mist, marginTop: 8 }}>
         {o.property?.addr || o.property?.label || "Your property"} · ${o.quote?.riderTotal} total · charged only after it's plowed</div>
-      {o.jobId && <JobAlertsPrompt jobKey={o.jobId} ready={!needsCard} scheduled />}
+      {holding && <div role="status" style={{ font: `600 14px ${FB}`, color: C.amber, marginTop: 8 }}>Holding your card and sending it to drivers…</div>}
+      {o.jobId && <JobAlertsPrompt jobKey={o.jobId} ready={!needsCard && !holding} scheduled />}
       <BookingParts o={o} />
       {claimed && <DriverCard d={drv} status={o.checkedInAt ? "Checked in for your window" : "Claimed your plow"} style={{ marginTop: 18 }} />}
       {claimed && o.jobId && <JobChat jobId={o.jobId} senderId={state.userId} peerName={drv.name === "Your driver" ? "your driver" : first} seed={[]} />}
@@ -3915,9 +3971,9 @@ function RiderScheduled({ o, d, cancelOffer, needsCard, onAuthorized, go, onAdde
       <p style={{ font: `400 13px/1.5 ${FB}`, color: C.mistDim, margin: "14px 2px 0" }}>
         Drivers claim scheduled plows ahead of time and must check in before your window. If a driver drops out, it goes back to every driver nearby. We'll notify you at each step.</p>
       {needsCard && (STRIPE_ENABLED
-        ? <PaymentSheet amount={o.quote?.riderTotal} jobId={o.jobId} scheduled onClose={() => cancelOffer(true)} onAuthorized={onAuthorized} />
+        ? <PaymentSheet amount={o.quote?.riderTotal} jobId={o.jobId} note={o.holdNote} scheduled onClose={() => cancelOffer(true)} onAuthorized={onAuthorized} />
         : <Sheet onClose={() => cancelOffer(true)}><p style={{ ...sub }}>Card payments aren't switched on yet.</p><Btn full onClick={() => cancelOffer(true)}>Cancel</Btn></Sheet>)}
-      {o.jobId && !needsCard && <AddServiceButton o={o} go={go} onAdded={onAdded} />}
+      {o.jobId && !needsCard && !holding && <AddServiceButton o={o} go={go} onAdded={onAdded} />}
       {/* Clear, easy cancel with the 3-hour free window stated up front. */}
       <div style={{ marginTop: 20, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 16, padding: "14px 16px" }}>
         <div style={{ font: `600 14px ${FB}`, color: C.ice }}>Need to cancel?</div>
@@ -4276,7 +4332,7 @@ function RiderProperties({ onBackToBook }) {
   const { state, dispatch } = useStore();
   // Persist the auto-plow threshold to the active property (debounced) when it's on.
   useEffect(() => {
-    if (!isLive(state) || !state.autoPlow || !state.activeProperty?.id) return;
+    if (!AUTO_PLOW_ON || !isLive(state) || !state.autoPlow || !state.activeProperty?.id) return;
     const t = setTimeout(() => { setAutoPlow(state.activeProperty.id, true, state.autoPlowThreshold).catch(() => {}); }, 600);
     return () => clearTimeout(t);
   }, [state.autoPlowThreshold, state.autoPlow, state.activeProperty?.id]);
@@ -4305,7 +4361,7 @@ function RiderProperties({ onBackToBook }) {
       <Fade k="edit"><section style={{ paddingTop: 18 }}>
         <button onClick={() => { setEditing(null); if (shovelFor && onBackToBook) onBackToBook(); }} style={{ ...miniBtn, marginBottom: 12 }}>‹ Back</button>
         <Eyebrow>{editing === "new" ? "New property" : "Edit property"}</Eyebrow>
-        <h2 style={h2}>{shovelFor ? "What needs shoveling?" : "Set up the property"}</h2>
+        <h2 style={h2}>{shovelFor ? "What needs shoveling or snowblowing?" : "Set up the property"}</h2>
         {shovelFor && <p style={{ ...sub, marginBottom: 4 }}>Tap around each sidewalk, patio, porch or set of steps. You only do this once.</p>}
         {editing === "new" && (
           <div style={{ display: "grid", gap: 10, marginBottom: 16 }}>
@@ -4334,7 +4390,7 @@ function RiderProperties({ onBackToBook }) {
               }
               dispatch({ type: "TOAST", msg: "Property saved" });
               setEditing(null);
-              if (shovelFor && (data.features || []).some(isShovel)) shovelReturn = shovelFor;
+              if ((shovelFor || editing === "new") && (data.features || []).some(isShovel)) shovelReturn = shovelFor || { jobType: "driveway" };
               if (fromBooking && onBackToBook) onBackToBook();
             }} />
         </div>
@@ -4392,7 +4448,7 @@ function RiderProperties({ onBackToBook }) {
 
       {/* auto-plow — set a snow trigger once; when it snows that much we text you
           to send a plow with one tap (we never charge without your tap). */}
-      {<div style={{ marginTop: S.xl }}>
+      {AUTO_PLOW_ON && <div style={{ marginTop: S.xl }}>
         <Eyebrow>Auto-plow</Eyebrow>
         <Card active={state.autoPlow} onClick={() => { const turningOn = !state.autoPlow; dispatch({ type: "AUTOPLOW", v: turningOn });
           if (isLive(state) && state.activeProperty?.id) setAutoPlow(state.activeProperty.id, turningOn, state.autoPlowThreshold).catch(() => {});

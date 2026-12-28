@@ -458,7 +458,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       map.addLayer({ id: "demo-vert", type: "circle", source: "demo-pts",
         paint: { "circle-radius": 5, "circle-color": C.amber, "circle-stroke-color": "#fff", "circle-stroke-width": 2, "circle-opacity": ["coalesce", ["get", "o"], 1], "circle-stroke-opacity": ["coalesce", ["get", "o"], 1] } });
       map.addLayer({ id: "zone-fill", type: "fill", source: "work", filter: ["==", ["get", "kind"], "zone"],
-        paint: { "fill-color": ["match", ["get", "mode"], "push", C.push, "shovel", SHOVEL_COLOR, C.plow], "fill-opacity": 0.32 } });
+        paint: { "fill-color": ["match", ["get", "mode"], "push", C.push, "shovel", SHOVEL_COLOR, C.plow], "fill-opacity": ["match", ["get", "mode"], "shovel", 0.5, 0.32] } });
       map.addLayer({ id: "zone-line", type: "line", source: "work", filter: ["==", ["get", "kind"], "zone"],
         layout: { "line-cap": "round", "line-join": "round" },
         paint: { "line-color": ["match", ["get", "mode"], "push", C.push, "shovel", SHOVEL_COLOR, C.plow], "line-width": 3 } });
@@ -467,9 +467,9 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       map.addLayer({ id: "haz-line", type: "line", source: "work", filter: ["in", ["get", "kind"], ["literal", ["hazarea", "hazline"]]],
         layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": HAZARD_FILL, "line-width": 3 } });
       map.addLayer({ id: "draft-line", type: "line", source: "work", filter: ["==", ["get", "kind"], "draftline"],
-        layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["case", ["==", ["get", "haz"], true], HAZARD_FILL, C.amber], "line-width": 3, "line-dasharray": [1.5, 1] } });
+        layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": ["case", ["==", ["get", "haz"], true], HAZARD_FILL, ["==", ["get", "shovel"], true], SHOVEL_COLOR, C.amber], "line-width": 3, "line-dasharray": [1.5, 1] } });
       map.addLayer({ id: "verts", type: "circle", source: "work", filter: ["==", ["get", "kind"], "vert"],
-        paint: { "circle-radius": ["case", ["==", ["get", "haz"], true], 4, 6], "circle-color": ["case", ["==", ["get", "haz"], true], HAZARD_FILL, C.amber], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+        paint: { "circle-radius": ["case", ["==", ["get", "haz"], true], 4, 6], "circle-color": ["case", ["==", ["get", "haz"], true], HAZARD_FILL, ["==", ["get", "shovel"], true], SHOVEL_COLOR, C.amber], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
       setReady(true);
     });
 
@@ -487,9 +487,9 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       if (h.shape === "area" && h.coords.length >= 3) feats.push(polyFeature(h.coords, { kind: "hazarea" }));
       if (h.shape === "line" && h.coords.length >= 2) feats.push({ type: "Feature", properties: { kind: "hazline" }, geometry: { type: "LineString", coordinates: h.coords } });
     });
-    const haz = mode === "hazard";
-    if (draft.length >= 2) feats.push({ type: "Feature", properties: { kind: "draftline", haz }, geometry: { type: "LineString", coordinates: draft } });
-    draft.forEach((p) => feats.push({ type: "Feature", properties: { kind: "vert", haz }, geometry: { type: "Point", coordinates: p } }));
+    const haz = mode === "hazard", shovel = mode === "shovel"; // colors the outline while they draw it
+    if (draft.length >= 2) feats.push({ type: "Feature", properties: { kind: "draftline", haz, shovel }, geometry: { type: "LineString", coordinates: draft } });
+    draft.forEach((p) => feats.push({ type: "Feature", properties: { kind: "vert", haz, shovel }, geometry: { type: "Point", coordinates: p } }));
     src.setData({ type: "FeatureCollection", features: feats });
   }, [zones, draft, hazards, mode, ready]);
 
@@ -563,6 +563,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const secondary = (extra) => btn({ background: C.slate, color: C.ice, border: `1px solid ${C.line}`, ...extra });
   const dangerOutline = (extra) => btn({ background: "transparent", color: C.danger, border: `1px solid ${C.danger}73`, ...extra });
   const disabledBtn = (extra) => btn({ background: C.slate, color: C.mistDim, border: `1px solid ${C.line}`, cursor: "default", ...extra });
+  const shovelFill = { background: SHOVEL_COLOR, color: "#fff" };   // shoveling is always purple, on the map and off
   const small = { minHeight: 44, font: `600 14px ${FB}` };
 
   const active = mode !== "idle";
@@ -576,11 +577,11 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
     !located ? "Where should we plow?"
     : mode === "plow" ? "Tap the corners of your driveway"
     : mode === "push" ? "Tap around where the snow should go"
-    : mode === "shovel" ? "Tap the corners of what needs shoveling"
+    : mode === "shovel" ? "Tap the corners of the area to shovel or snowblow"
     : mode === "hazpick" ? "What could a plow hit?"
     : mode === "hazard" ? (kind.shape === "point" ? `Tap right on the ${kind.label.toLowerCase()}`
       : `Tap ${kind.shape === "line" ? "along" : "around"} the ${kind.label.toLowerCase()}`)
-    : shovelOnly ? (shovelZones.length ? "Add another, or save" : "What needs shoveling?")
+    : shovelOnly ? (shovelZones.length ? "Add another, or save" : "What needs shoveling or snowblowing?")
     : !hasPlow ? "Outline your driveway"
     : asking ? "Could a plow hit anything here?"
     : "You're all set";
@@ -613,7 +614,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       {/* the map: tall enough to tap accurately, short enough that the buttons stay on screen */}
       <div style={{ position: "relative" }}>
         <div ref={el} style={{ width: "100%", height: "min(48vh, 400px)", minHeight: 260, borderRadius: 14, overflow: "hidden",
-          border: `1.5px solid ${active ? C.amber : C.line}` }} />
+          border: `1.5px solid ${mode === "shovel" ? SHOVEL_COLOR : active ? C.amber : C.line}` }} />
         {demo && mode === "plow" && <DrawDemo onClose={() => setDemo(false)} />}
         {/* Use my location: until they've picked a spot, offer GPS instead of typing */}
         {!located && (
@@ -625,6 +626,15 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
           </button>
         )}
       </div>
+      {/* color key, once there's something to shovel */}
+      {(shovelZones.length > 0 || mode === "shovel") && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", marginTop: 10, font: `600 13px ${FB}`, color: C.ice }}>
+          {[[C.plow, "Plow"], [SHOVEL_COLOR, "Shovel or snowblow"]].map(([c, t]) => (
+            <span key={t} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <span style={{ width: 14, height: 14, borderRadius: 4, background: c + "66", border: `2px solid ${c}`, boxSizing: "border-box" }} />{t}</span>
+          ))}
+        </div>
+      )}
       {locErr && <div role="alert" style={{ marginTop: 8, font: `500 13.5px/1.45 ${FB}`, color: C.danger }}>{locErr}</div>}
 
       <div ref={controlsRef} style={{ scrollMarginBottom: 16 }}>
@@ -634,7 +644,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
           <div>
             <div style={{ font: `600 16px ${FB}`, color: C.ice }}>Your price</div>
             <div style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>
-              {sqft.toLocaleString()} sq ft · you can change it when you book</div>
+              {sqft.toLocaleString()} sq ft · {shovelFt > 0 ? "shoveling price is on the next screen" : "you can change it when you book"}</div>
           </div>
           {price != null && <div style={{ font: `700 36px ${FD}`, color: C.amber, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>${price}</div>}
         </div>
@@ -661,7 +671,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
         // actively drawing
         <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
           {draft.length >= 3 ? (
-            <button onClick={closeShape} style={primary()}><Icon e="check" s={18} strokeWidth={2.2} /> Close shape</button>
+            <button onClick={closeShape} style={primary(mode === "shovel" ? shovelFill : undefined)}><Icon e="check" s={18} strokeWidth={2.2} /> Close shape</button>
           ) : (
             <button disabled style={disabledBtn()}>{`Tap ${3 - draft.length} more corner${3 - draft.length > 1 ? "s" : ""}`}</button>
           )}
@@ -703,8 +713,8 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
         // idle: the one next step, then smaller extras
         <div style={{ marginTop: 12, display: "grid", gap: 8 }}>
           {located && !hasPlow && <button onClick={() => start("plow")} style={primary()}><Icon e="plowtruck" s={18} /> Outline my driveway</button>}
-          {shovelOnly && <button onClick={() => start("shovel")} style={shovelZones.length ? secondary() : primary()}>
-            <Icon e="broom" s={16} /> {shovelZones.length ? "Add another shoveling area" : "Mark an area"}</button>}
+          {shovelOnly && <button onClick={() => start("shovel")} style={shovelZones.length ? secondary() : primary(shovelFill)}>
+            <Icon e="broom" s={16} color={shovelZones.length ? SHOVEL_COLOR : undefined} /> {shovelZones.length ? "Add another area" : "Map an area to shovel or snowblow"}</button>}
           {asking && !shovelOnly && <>
             <div style={{ display: "flex", gap: 8 }}>
               <button onClick={() => setMode("hazpick")} style={secondary()}><Icon e="cone" s={16} color={C.danger} /> Yes, mark it</button>
@@ -741,6 +751,19 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
         </span>
       </label>}
 
+      {/* optional: areas to shovel or snowblow. Purple, so it never looks like part of the plow job */}
+      {hasPlow && !active && !asking && !shovelOnly && (
+        <button onClick={() => start("shovel")} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", cursor: "pointer",
+          padding: "12px 14px", marginTop: 12, borderRadius: 12, background: SHOVEL_COLOR + "12", border: `1.5px dashed ${SHOVEL_COLOR}`, WebkitTapHighlightColor: "transparent" }}>
+          <span style={{ width: 36, height: 36, borderRadius: 10, flexShrink: 0, display: "grid", placeItems: "center", ...shovelFill }}><Icon e="broom" s={18} /></span>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: "block", font: `600 15px/1.25 ${FB}`, color: C.ice }}>{shovelZones.length ? "Add another shoveling area" : "Want shoveling or snowblowing too?"}</span>
+            <span style={{ display: "block", font: `400 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>Optional. Map your sidewalk, patio or porch.</span>
+          </span>
+          <Icon e="plus" s={18} color={C.mist} />
+        </button>
+      )}
+
       {hasPlow && !active && !asking && (
         <button onClick={done} disabled={!checked} style={(checked ? primary : disabledBtn)({ width: "100%", marginTop: 12, minHeight: 54, font: `600 16px ${FB}` })}>
           {checked ? saveLabel : "Check the box above"}</button>
@@ -751,7 +774,6 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0 14px", justifyContent: "center", marginTop: 4 }}>
           <button onClick={redraw} style={text()}>Redraw</button>
           <button onClick={() => start("plow")} style={text()}>Add another area</button>
-          <button onClick={() => start("shovel")} style={text()}>Add shoveling</button>
           {!asking && <button onClick={() => setMode("hazpick")} style={text()}>Mark a hazard</button>}
         </div>
       )}

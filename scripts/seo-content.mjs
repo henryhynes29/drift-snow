@@ -52,7 +52,7 @@ export const PAGES = [
 <p><b>Looking for a snow plow in Duluth?</b> DRIFT connects you with independent local operators who have plow trucks and snowblowers. They see your request on their phones, accept it, and head over. You don't have to call around or sign a contract.</p>
 <p>Duluth gets about <b>86 inches of snow</b> in a normal winter, and the record is more than 135. A seasonal contract charges the same either way. With DRIFT you pay for the storms that actually happen.</p>
 <p><b>Hills are part of the price, not a surprise.</b> When you set up, you mark how steep your driveway is. Steeper drives get a slightly higher suggested price so drivers want the job. Mark retaining walls, curbs, wells and spots that ice over too. The driver sees all of it before they accept.</p>
-<p><b>Tell them where the snow goes.</b> You draw where to plow and where to pile it on a satellite map. It's against city rules to push snow into the street or alley, so the pile goes in your yard where you choose.</p>
+<p><b>Snow stays on your property.</b> It's against city rules to push snow into the street or alley, so the pile goes in your yard. Want it in a certain spot? Add a note for your driver when you book.</p>
 <p><b>Don't forget the sidewalk.</b> Duluth requires sidewalks to be cleared within 24 hours after it stops snowing. Add sidewalk clearing to the same booking. <a href="/guides/duluth-sidewalk-snow-rules/">Read Duluth's sidewalk rules</a>.</p>
 <p><b>Parked on the street?</b> During a snow emergency your car has to move. <a href="/guides/duluth-winter-parking/">Here's how winter parking works</a>, and a clear driveway gives you somewhere to put it.</p>`,
     facts: [["86\"", "Normal Duluth snowfall per winter (NWS)"], ["24 hrs", "To clear your sidewalk after snow stops"], ["$0", "Contract or monthly fee"]],
@@ -145,7 +145,7 @@ export const PAGES = [
     local: `
 <p>Proctor sits up the hill from West Duluth and catches the same Northland winters — <b>around 70 inches of snow</b> a year. Being right next to Duluth's west end is good news for speed: drivers working Spirit Valley, Denfeld and West Duluth are only minutes away, so a Proctor request often gets picked up fast.</p>
 <p><b>Hills and ridge winds.</b> Proctor's elevation means wind-packed drifts across driveways, not just even snow. When you set up, mark how steep your drive is and where it drifts, and the driver sees it before they accept — steeper, driftier drives get a slightly higher suggested price so they get taken.</p>
-<p><b>Set it up once.</b> Outline your driveway and where the snow goes, mark curbs and hazards, and pick the slope. After that, every storm is one tap.</p>
+<p><b>Set it up once.</b> Outline your driveway, mark curbs and hazards, and pick the slope. After that, every storm is one tap.</p>
 <p><b>Keep snow off the street.</b> Minnesota law doesn't allow snow to be pushed onto public roads, so mark a pile spot on your own property.</p>`,
     facts: [["~70\"", "Snowfall a winter, same as the Duluth hillside"], ["Minutes", "From West Duluth drivers to Proctor"], ["$0", "Contract or monthly fee"]],
     faq: [

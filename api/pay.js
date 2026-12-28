@@ -149,12 +149,16 @@ const ACTIONS = {
   },
 
   // ---------- 1. hold the customer's card for a new offer ----------
-  async hold(user, { jobId }) {
+  // One-tap booking also sends `pm` (the saved card named on the button) and `expect` (the total
+  // on the button). We hold that card right away. If the bank says no, wants an extra check, or the
+  // total isn't what the button said, nothing is held and the app opens the card form instead.
+  async hold(user, { jobId, pm, expect }) {
     const job = await getJob(jobId);
     if (job.customer_id !== user.id) throw new HttpError(403, "Not your job");
     if (!OPEN.includes(job.status)) throw new HttpError(409, "This offer is no longer open");
     if (job.payment_status === "not_required") return { required: false };
-    if (job.payment_status === "authorized") return { alreadyAuthorized: true };
+    if (job.payment_status === "authorized") return { alreadyAuthorized: true, job };
+    if (pm) return await holdSavedCard(user, job, String(pm), expect);
 
     // Reuse the intent if we already made one for this job (e.g. the sheet was reopened).
     if (job.payment_intent_id) {
@@ -974,6 +978,41 @@ async function ensureCustomer(user) {
   }, { idempotencyKey: `cust-${user.id}` });
   await updateProfile(user.id, { stripe_customer_id: c.id });
   return c.id;
+}
+
+// Hold a saved card for a new booking, with no card form. Returns { authorized, job }, or
+// { needsCard, reason } with nothing held (reason: "price" | "card" | "check").
+async function holdSavedCard(user, job, pm, expect) {
+  if (job.payment_intent_id) return { needsCard: true, reason: "card" };        // the card form is already in use
+  if (cents(job.price) !== cents(Number(expect))) return { needsCard: true, reason: "price" };
+  const customerId = await ownCard(user, pm);
+  const drop = async (id) => { if (id) { try { await stripe.paymentIntents.cancel(id); } catch { /* nothing held */ } } };
+  let pi;
+  try {
+    pi = await stripe.paymentIntents.create({
+      amount: cents(job.price), currency: "usd", customer: customerId, payment_method: pm,
+      capture_method: "manual", confirm: true, setup_future_usage: "off_session", payment_method_types: ["card"],
+      description: `DRIFT snow removal — ${job.address || "job"}`, transfer_group: `job_${job.id}`,
+      metadata: { job_id: job.id, customer_id: user.id, kind: "job" },
+    }, { idempotencyKey: `hold-saved-${job.id}-${pm}` });
+  } catch (e) {
+    if (e.type !== "StripeCardError") throw e;
+    await drop((e.payment_intent || e.raw?.payment_intent)?.id);
+    return { needsCard: true, reason: "card" };
+  }
+  if (pi.status !== "requires_capture") { await drop(pi.id); return { needsCard: true, reason: "check" }; }
+  // Only if it's still waiting for a card: they may have cancelled a second ago.
+  const { data: saved, error } = await admin.from("jobs").update({ payment_intent_id: pi.id })
+    .eq("id", job.id).in("status", OPEN).eq("payment_status", "pending").is("payment_intent_id", null).select().maybeSingle();
+  if (!saved) {
+    const cur = await getJob(job.id);
+    if (cur.payment_intent_id === pi.id) {   // the same tap arrived twice
+      return cur.payment_status === "authorized" ? { alreadyAuthorized: true, job: cur } : await markAuthorized(cur, pi);
+    }
+    await drop(pi.id);
+    throw new HttpError(error ? 500 : 409, error ? error.message : "This offer is no longer open");
+  }
+  return await markAuthorized(saved, pi);
 }
 
 // Lets the card form show (and remove) the customer's saved cards.

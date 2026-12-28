@@ -6,7 +6,7 @@ export const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || "";
 export const MAP_ENABLED = !!MAPBOX_TOKEN;
 const TOKEN = MAPBOX_TOKEN;
 const HAZARD_FILL = "#FF453A";
-export const SHOVEL_COLOR = "#7C4DFF";   // areas to shovel (sidewalks, patio, porch)
+export const SHOVEL_COLOR = "#9B3DFF";   // areas to shovel or snowblow (sidewalks, patio, porch)
 
 // ---- Static Images URL of an outline (thumbnails + driver view) ----
 export function staticMapUrl(features, center, w = 400, h = 300) {
