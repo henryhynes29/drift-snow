@@ -84,6 +84,10 @@ export const crewSignup = () => pay("crew-signup");
 export const schedClaim = (jobId, plowOnly) => pay("sched-claim", { jobId, plowOnly: !!plowOnly });
 // Driver: take the plow and leave the shoveling / dig-out for someone else.
 export const takePlowOnly = (jobId) => pay("take-plow-only", { jobId });
+// Shoveler: take just the shoveling / dig-out off a plow nobody has claimed.
+export const takePart = (jobId) => pay("take-part", { jobId });
+// Customer: add shoveling / a dig-out to a plow that's still waiting for a driver.
+export const addExtras = (jobId, extras, site) => pay("add-extras", { jobId, extras, site });
 // Driver just accepted: notify the customer (best effort).
 export const tellAccepted = (jobId) => pay("accepted", { jobId }).catch(() => {});
 export const schedBackout = (jobId) => pay("sched-backout", { jobId });

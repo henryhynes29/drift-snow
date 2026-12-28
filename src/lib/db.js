@@ -143,6 +143,7 @@ export async function createJobFromOrder(order, customerId) {
   const q = order?.quote || {};
   const p = order?.property || {};
   const center = p.center || (typeof p.lat === "number" ? { lat: p.lat, lng: p.lng } : null);
+  const shovelOnly = order?.jobType === "sidewalk";
   const row = {
     property_id: null,            // the job carries its own snapshot of the property (site) instead
     customer_id: customerId,
@@ -161,11 +162,12 @@ export async function createJobFromOrder(order, customerId) {
     address: p.addr || null,
     lat: center?.lat ?? null,
     lng: center?.lng ?? null,
+    // A shoveling-only job carries just the shoveling areas + hazards, never the plow map.
     site: {
-      label: p.label || null, center, features: p.features || [], zones: p.zones || [],
-      hazards: p.hazards || [], grade: p.grade || "flat", mapImg: p.mapImg || null,
+      label: p.label || null, center, features: shovelOnly ? (p.features || []).filter((f) => ["shovel", "hazard"].includes(f.properties?.mode)) : p.features || [], zones: shovelOnly ? [] : p.zones || [],
+      hazards: p.hazards || [], grade: p.grade || "flat", mapImg: (shovelOnly ? shovelMapUrl(p.features, center) : p.mapImg) || null,
       shovelImg: shovelMapUrl(p.features, center),
-      sqft: p.sqft || 0, size: order?.size || null, emergency: !!order?.emergency,
+      sqft: (shovelOnly ? q.sqft : p.sqft) || 0, size: order?.size || null, emergency: !!order?.emergency,
     },
     eta_minutes: order?.eta ?? null,
     scheduled_for: order?.scheduledFor ? new Date(order.scheduledFor).toISOString() : null,

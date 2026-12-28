@@ -18,14 +18,15 @@ import { isHandCrew, canDo, handCrewReady, handLabel } from "./_crew.js";
 import {
   stripe, admin, HttpError, cents, requireUser, getJob, updateJob, getProfile,
   updateProfile, readJson, send, driverPayoutsReady, payDriverForJob, markAuthorized, announceJob,
-  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, approvedHandCrew, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast,
+  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, approvedHandCrew, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast, testMode,
 } from "./_lib.js";
-import { readExtras, splitMoney, extraLabel, EXTRA_JOB, SPLIT_AFTER_MIN } from "./_extras.js";
+import { randomUUID } from "node:crypto";
+import { readExtras, splitMoney, extraLabel, EXTRA_JOB, partsOpenAt } from "./_extras.js";
 import { snowCheck, autoPlowCheck } from "./_weather.js";
 
 const OPEN = ["requested", "scheduled"];
 const NO_STRIPE_OK = ["announce", "tick", "sched-claim", "sched-backout", "sched-checkin", "sched-start", "market", "preview-jobs", "report-issue", "release-job",
-  "arrive", "confirm-done", "dispute", "stay-online", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "accepted"];
+  "arrive", "confirm-done", "dispute", "stay-online", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted"];
 const H = 3600e3, MIN = 60e3;
 const FREE_BACKOUT_HOURS = 3;     // drivers can drop a scheduled job for free until 3 hrs before
 const CHECKIN_DEADLINE_MIN = 45;  // ...and must check in by 45 min before the window
@@ -231,24 +232,8 @@ const ACTIONS = {
       quote: { ...(job.quote || {}), offer, baseAmount: offer, riderTotal: price, driverPay },
       expires_at: new Date(Math.max(new Date(job.expires_at).getTime() || 0, Date.now() + 10 * MIN)).toISOString(),
     };
-    let newPi = null, oldPi = null;
-    if (job.payment_status === "authorized" && job.payment_intent_id) {
-      if (!stripe) throw new HttpError(503, "Payments aren't set up on the server yet");
-      oldPi = await stripe.paymentIntents.retrieve(job.payment_intent_id);
-      const pm = job.payment_method_id || (typeof oldPi.payment_method === "string" ? oldPi.payment_method : oldPi.payment_method?.id);
-      const declined = new HttpError(402, "Your card didn't approve the higher amount. Your current offer is still live.");
-      if (!pm || !oldPi.customer) throw declined;
-      try {
-        newPi = await stripe.paymentIntents.create({
-          amount: cents(price), currency: "usd", customer: oldPi.customer, payment_method: pm,
-          capture_method: "manual", confirm: true, off_session: true, payment_method_types: ["card"],
-          description: oldPi.description || `DRIFT snow removal — ${job.address || "job"}`, transfer_group: `job_${job.id}`,
-          metadata: { job_id: job.id, customer_id: user.id, kind: "job" },
-        }, { idempotencyKey: `raise-${job.id}-${cents(price)}` });
-      } catch { throw declined; }
-      if (newPi.status !== "requires_capture") { try { await stripe.paymentIntents.cancel(newPi.id); } catch { /* ignore */ } throw declined; }
-      patch.payment_intent_id = newPi.id; patch.payment_method_id = pm;
-    }
+    const { newPi, oldPi, fields } = await rehold(job, price, `raise-${job.id}-${cents(price)}`, "Your card didn't approve the higher amount. Your current offer is still live.");
+    Object.assign(patch, fields);
     // Only if it's still waiting — a driver may have accepted a second ago.
     const { data: updated } = await admin.from("jobs").update(patch).eq("id", job.id).eq("status", "requested").is("driver_id", null).select().maybeSingle();
     if (!updated) {
@@ -263,6 +248,84 @@ const ACTIONS = {
         tag: `job-${updated.id}`, url: `/?offer=${updated.id}` });
     } catch { /* alerts are best effort */ }
     return { job: updated };
+  },
+
+  // Customer adds shoveling or a dig-out while the plow is still waiting for a driver. It goes
+  // onto the SAME job, so plow drivers keep seeing one job for the address.
+  async "add-extras"(user, { jobId, extras, site }) {
+    const job = await getJob(jobId), now = Date.now();
+    if (job.customer_id !== user.id) throw new HttpError(403, "Not your job");
+    if (job.job_type !== "driveway" || !OPEN.includes(job.status) || new Date(job.window_end || job.expires_at).getTime() <= now) throw new HttpError(409, "This plow isn't waiting for a driver anymore");
+    if (job.driver_id) throw new HttpError(409, "A driver already took your plow. Book this as its own request.");
+    if (!["authorized", "not_required"].includes(job.payment_status)) throw new HttpError(409, "Hold your card first, then you can add to your plow");
+    const have = readExtras(job.quote, job.offer), taken = (job.quote?.linked || []).flatMap((l) => l.types || [l.type]);
+    const add = readExtras({ extras }, 1e6).filter((x) => !have.some((h) => h.type === x.type) && !taken.includes(x.type));
+    if (!add.length) throw new HttpError(409, "That's already on this plow");
+    const offer = Math.round(Number(job.offer)) + add.reduce((t, x) => t + x.offer, 0);
+    if (offer > 500) throw new HttpError(400, "One booking tops out at a $500 offer. Book this as its own request.");
+    const callout = Number(job.callout_fee ?? 10);
+    const price = offer + callout + Number(job.drift_fee ?? 5) - Number(job.discount || 0), driverPay = Math.round(offer * 0.8) + callout;
+    // Areas they mapped just now (for the driver's pictures). Nothing else on the job can change here.
+    const feats = Array.isArray(site?.features) ? site.features.slice(0, 200) : null, img = String(site?.shovelImg || "");
+    const { newPi, oldPi, fields } = await rehold(job, price, `extras-${job.id}-${cents(price)}`, "Your card didn't approve the higher amount. Your plow is still booked without it.");
+    const { data: updated } = await admin.from("jobs").update({ ...fields, offer, price, driver_pay: driverPay, platform_fee: price - driverPay,
+      quote: { ...(job.quote || {}), extras: [...have, ...add], offer, baseAmount: offer, riderTotal: price, driverPay, extrasAt: new Date(now).toISOString(), partsAt: null },
+      site: { ...(job.site || {}), ...(feats ? { features: feats } : {}), ...(img.startsWith("https://api.mapbox.com/") ? { shovelImg: img } : {}) } })
+      .eq("id", job.id).eq("status", job.status).eq("offer", job.offer).is("driver_id", null).select().maybeSingle();
+    if (!updated) {
+      if (newPi) { try { await stripe.paymentIntents.cancel(newPi.id); } catch { /* ignore */ } }
+      throw new HttpError(409, "A driver just took your plow. Book this as its own request.");
+    }
+    if (oldPi) { try { await stripe.paymentIntents.cancel(oldPi.id); } catch (e) { await logServerError("add extras: release old hold", e, { jobId: job.id }); } }
+    try {
+      const ids = (await driversFor(updated, { online: job.status === "requested" })).map((d) => d.id);
+      if (!(await testMode()).on || updated.is_test) await pushTo(ids, { title: `Job got bigger · $${driverPay}`, body: `Now a plow${add.map((x) => ` + ${extraLabel(x).toLowerCase()}`).join("")}. Open DRIFT to take it.`,
+        tag: `job-${job.id}`, url: job.status === "scheduled" ? "/?route=1" : `/?offer=${job.id}` });
+    } catch { /* alerts are best effort */ }
+    return { job: updated };
+  },
+
+  // Shoveler takes the extras off a plow nobody has claimed in 30 minutes. The plow stays open.
+  async "take-part"(user, { jobId }) {
+    const me = await getProfile(user.id);
+    if (!me?.is_driver || me.suspended) throw new HttpError(403, "Only active drivers can take jobs");
+    if (isHandCrew(me.tools) && !(await approvedHandCrew([user.id])).has(user.id)) throw new HttpError(403, "You can take jobs once DRIFT approves your license");
+    const job = await getJob(jobId), now = Date.now(), sched = job.status === "scheduled";
+    if (job.customer_id === user.id) throw new HttpError(409, "That's your own job");
+    if (job.is_test && !(await testMode()).users.includes(user.id)) throw new HttpError(404, "Job not found");
+    if (job.job_type !== "driveway" || !OPEN.includes(job.status) || job.driver_id || new Date(job.window_end || job.expires_at).getTime() <= now
+      || !["authorized", "not_required"].includes(job.payment_status)) throw new HttpError(409, "Another driver already took this one");
+    const extras = readExtras(job.quote, job.offer);
+    if (!extras.length) throw new HttpError(409, "Someone already took this part");
+    if (now < partsOpenAt(job.created_at, job.quote)) throw new HttpError(409, "Plow drivers have this one for a few more minutes");
+    const { count } = await admin.from("jobs").select("id", { count: "exact", head: true }).eq("driver_id", user.id).in("status", sched ? ["scheduled"] : ACTIVE);
+    if ((count || 0) >= (sched ? MAX_ROUTE : 3)) throw new HttpError(409, sched ? `Your route is full (${MAX_ROUTE} jobs)` : "You already have 3 jobs lined up. Finish one first.");
+    const m = splitMoney({ offer: job.offer, discount: job.discount, callout: job.callout_fee ?? 10, fee: job.drift_fee ?? 5 }, extras), id = randomUUID();
+    // Hold the card for this part first. If it's declined, nothing about the booking changes.
+    let pi = null;
+    if (job.payment_status === "authorized") {
+      try { pi = await holdExtra(job, m.rest, id); }
+      catch { throw new HttpError(402, "The customer's card didn't go through for this part, so it can't be split off."); }
+    }
+    const linked = [...(job.quote?.linked || []), { jobId: id, type: m.rest.main.type, types: extras.map((x) => x.type) }];
+    const before = { offer: job.offer, discount: job.discount, price: job.price, driver_pay: job.driver_pay, platform_fee: job.platform_fee, quote: job.quote };
+    const { data: plow } = await admin.from("jobs").update(plowPatch(job, m.plow, { linked }))
+      .eq("id", job.id).eq("status", job.status).eq("offer", job.offer).eq("payment_status", job.payment_status).is("driver_id", null).select().maybeSingle();
+    if (!plow) { if (pi) { try { await stripe.paymentIntents.cancel(pi.id); } catch { /* ignore */ } } throw new HttpError(409, "Another driver just took this one"); }
+    const at = new Date(now).toISOString();
+    try {
+      const kid = await insertExtra(plow, m.rest, id, { driver_id: user.id, payment_status: job.payment_status, ...(pi ? { payment_intent_id: pi.id, payment_method_id: job.payment_method_id || pi.payment_method } : {}),
+        ...(sched ? { claimed_at: at, checked_in_at: now >= new Date(job.scheduled_for).getTime() - 2 * H ? at : null }
+          : { status: "accepted", accepted_at: at, expires_at: new Date(now + 2 * H).toISOString() }) });
+      await touchDriver(user.id);
+      await tellAccepted(kid, me);
+      return { job: kid };
+    } catch (e) {        // put the booking back the way it was
+      await admin.from("jobs").delete().eq("id", id);
+      await admin.from("jobs").update(before).eq("id", job.id).is("driver_id", null).eq("offer", m.plow.offer);
+      if (pi) { try { await stripe.paymentIntents.cancel(pi.id); } catch { /* ignore */ } }
+      throw e;
+    }
   },
 
   // Driver takes the plow but not the extras (shoveling / dig-out). The extras become their
@@ -785,10 +848,10 @@ const ACTIONS = {
   async "preview-jobs"() {
     const now = new Date().toISOString();
     const { data } = await admin.from("jobs")
-      .select("id, status, job_type, lat, lng, driver_pay, quote, scheduled_for, window_end, expires_at, payment_status, driver_id")
+      .select("id, status, job_type, lat, lng, driver_pay, quote, scheduled_for, window_end, expires_at, payment_status, driver_id" + ((await testMode()).ready ? ", is_test" : ""))
       .in("status", ["requested", "scheduled"]).in("payment_status", ["authorized", "not_required"])
       .order("created_at", { ascending: false }).limit(60);
-    const rows = (data || []).filter((j) => j.status === "requested" ? !j.driver_id && j.expires_at > now : !j.driver_id && j.window_end > now);
+    const rows = (data || []).filter((j) => !j.is_test).filter((j) => j.status === "requested" ? !j.driver_id && j.expires_at > now : !j.driver_id && j.window_end > now);
     const r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
     return {
       jobs: rows.map((j) => ({ id: j.id, kind: j.job_type || "driveway", lat: r2(j.lat), lng: r2(j.lng),
@@ -947,82 +1010,110 @@ async function tellAccepted(job, driver) {
     body: "Tap to see who's coming and send them a message.", tag: `job-${job.id}`, url: `/?job=${job.id}` });
 }
 
-// Take the extras off an unclaimed booking and post each one as its own job. claim = who is
-// taking the plow (or {} when nobody took it in time). Returns the plow job, or null if the
-// booking changed first (someone accepted, the customer cancelled or raised the offer).
-async function splitExtras(job, claim = {}) {
+// Swap a job's card hold for one of a different size (raised offer, added extras). The caller
+// saves `fields`, then cancels oldPi (or cancels newPi if the job changed in the meantime).
+async function rehold(job, price, key, declinedMsg) {
+  if (job.payment_status !== "authorized" || !job.payment_intent_id) return { newPi: null, oldPi: null, fields: {} };
+  if (!stripe) throw new HttpError(503, "Payments aren't set up on the server yet");
+  const oldPi = await stripe.paymentIntents.retrieve(job.payment_intent_id), declined = new HttpError(402, declinedMsg);
+  const pm = job.payment_method_id || (typeof oldPi.payment_method === "string" ? oldPi.payment_method : oldPi.payment_method?.id);
+  if (!pm || !oldPi.customer) throw declined;
+  let newPi;
+  try {
+    newPi = await stripe.paymentIntents.create({
+      amount: cents(price), currency: "usd", customer: oldPi.customer, payment_method: pm,
+      capture_method: "manual", confirm: true, off_session: true, payment_method_types: ["card"],
+      description: oldPi.description || `DRIFT snow removal — ${job.address || "job"}`, transfer_group: `job_${job.id}`,
+      metadata: { job_id: job.id, customer_id: job.customer_id, kind: "job" },
+    }, { idempotencyKey: `${key}-${Math.floor(Date.now() / 60e3)}` });
+  } catch { throw declined; }
+  if (newPi.status !== "requires_capture") { try { await stripe.paymentIntents.cancel(newPi.id); } catch { /* ignore */ } throw declined; }
+  return { newPi, oldPi, fields: { payment_intent_id: newPi.id, payment_method_id: pm } };
+}
+
+// The plow's side of a split: its own money, no extras left on it.
+const plowPatch = (job, plow, quote = {}) => ({ offer: plow.offer, discount: plow.discount, price: plow.price, driver_pay: plow.driverPay, platform_fee: plow.platformFee,
+  quote: { ...(job.quote || {}), extras: [], plowOffer: plow.offer, offer: plow.offer, baseAmount: plow.offer, discount: plow.discount, riderTotal: plow.price, driverPay: plow.driverPay, ...quote } });
+
+// Card hold for just the extras, on the card the customer booked with.
+async function holdExtra(plowJob, rest, id) {
+  const held = await stripe.paymentIntents.retrieve(plowJob.payment_intent_id);
+  const pi = await stripe.paymentIntents.create({
+    amount: cents(rest.price), currency: "usd", customer: held.customer,
+    payment_method: plowJob.payment_method_id || (typeof held.payment_method === "string" ? held.payment_method : held.payment_method?.id),
+    capture_method: "manual", confirm: true, off_session: true, payment_method_types: ["card"],
+    description: `DRIFT ${EXTRA_JOB[rest.main.type].label.toLowerCase()} — ${plowJob.address || "job"}`, transfer_group: `job_${id}`,
+    metadata: { job_id: id, customer_id: plowJob.customer_id, kind: "job" },
+  }, { idempotencyKey: `extra-${id}` });
+  if (pi.status !== "requires_capture") { try { await stripe.paymentIntents.cancel(pi.id); } catch { /* nothing held */ } throw new HttpError(402, `Hold is ${pi.status}`); }
+  return pi;
+}
+
+// The extras as their own job. It only carries what a shoveler needs: the areas to shovel, the
+// hazards and the shoveling picture, never the plow map. No added fees.
+async function insertExtra(plowJob, rest, id, fields = {}) {
+  const { main, more } = rest, kind = EXTRA_JOB[main.type], q = plowJob.quote || {}, site = plowJob.site || {}, shovel = main.type === "shovel";
+  const quote = { jobType: kind.jobType, sqft: main.sqft, salt: main.salt, depth: q.depth, depthLabel: q.depthLabel, depthMult: q.depthMult, extras: more,
+    offer: rest.offer, baseAmount: rest.offer, calloutFee: 0, driftFee: 0, discount: rest.discount, promoCode: q.promoCode || null, promoPct: q.promoPct || 0,
+    riderTotal: rest.price, driverPay: rest.driverPay, linked: [{ jobId: plowJob.id, type: "plow" }] };
+  const { error } = await admin.from("jobs").insert({ id, customer_id: plowJob.customer_id, job_type: kind.jobType, tool: kind.tool, salt: main.salt,
+    instructions: plowJob.instructions, quote, offer: rest.offer, ...(plowJob.is_test ? { is_test: true } : {}), address: plowJob.address, lat: plowJob.lat, lng: plowJob.lng, source: plowJob.source ?? null,
+    site: { ...site, sqft: main.sqft, ...(shovel ? { zones: [], mapImg: site.shovelImg || null, features: (site.features || []).filter((f) => ["shovel", "hazard"].includes(f?.properties?.mode)) } : {}) },
+    scheduled_for: plowJob.scheduled_for, window_end: plowJob.window_end, status: plowJob.scheduled_for ? "scheduled" : "requested" });
+  if (error) throw new HttpError(500, error.message);
+  // The database stamps the standard fees on every new job; this one has none.
+  return await updateJob(id, { callout_fee: 0, drift_fee: 0, discount: rest.discount, price: rest.price, driver_pay: rest.driverPay, platform_fee: rest.platformFee, ...fields });
+}
+
+// A plow driver takes just the plow: the extras go out as one job for shovelers. claim = the
+// driver fields. Returns the plow job, or null if the booking changed first.
+async function splitExtras(job, claim) {
   const extras = readExtras(job.quote, job.offer);
-  if (!extras.length) return null;
-  const { plow, kids } = splitMoney({ offer: job.offer, discount: job.discount, callout: job.callout_fee ?? 10, fee: job.drift_fee ?? 5 }, extras);
-  let q = admin.from("jobs").update({ ...claim, offer: plow.offer, discount: plow.discount, price: plow.price, driver_pay: plow.driverPay, platform_fee: plow.platformFee,
-    quote: { ...(job.quote || {}), extras: [], plowOffer: plow.offer, offer: plow.offer, baseAmount: plow.offer, discount: plow.discount, riderTotal: plow.price, driverPay: plow.driverPay } })
+  if (!extras.length || job.job_type !== "driveway") return null;
+  const m = splitMoney({ offer: job.offer, discount: job.discount, callout: job.callout_fee ?? 10, fee: job.drift_fee ?? 5 }, extras);
+  let q = admin.from("jobs").update({ ...claim, ...plowPatch(job, m.plow) })
     .eq("id", job.id).eq("status", job.status).eq("offer", job.offer).eq("payment_status", job.payment_status);
   q = job.driver_id ? q.eq("driver_id", job.driver_id).is("checked_in_at", null) : q.is("driver_id", null);
   const { data: updated } = await q.select().maybeSingle();
   if (!updated) return null;
-  const linked = [], failed = [];
-  for (const kid of kids) {
-    try { linked.push({ jobId: (await postExtra(updated, kid)).id, type: kid.type }); }
-    catch (e) { failed.push(kid); await logServerError("split: post extra", e, { jobId: job.id }); }
-  }
-  const names = (l) => l.map((k) => extraLabel(k)).join(" and ").toLowerCase();
-  if (linked.length) await pushTo([job.customer_id], { title: "Shovelers can take part of your job now",
-    body: `Your ${names(kids.filter((k) => !failed.includes(k)))} went out as its own request. Your total didn't change.`, tag: `split-${job.id}`, url: "/" });
-  if (failed.length) await pushTo([job.customer_id], { title: `Your ${names(failed)} wasn't booked`,
-    body: "Your plow is still on. Your card didn't approve the separate request, so you won't be charged for that part. Open DRIFT to book it again.", tag: `split-${job.id}`, url: "/" });
-  const cur = await getJob(job.id);
-  return await updateJob(job.id, { quote: { ...(cur.quote || {}), linked, dropped: failed.map((k) => k.type) } });
-}
-
-// One extra as its own job, with its own card hold for just its price (no added fees).
-async function postExtra(plowJob, kid) {
-  const kind = EXTRA_JOB[kid.type], q = plowJob.quote || {}, site = plowJob.site || {};
-  const quote = { jobType: kind.jobType, sqft: kid.sqft, salt: kid.salt, depth: q.depth, depthLabel: q.depthLabel, depthMult: q.depthMult, extras: [],
-    offer: kid.offer, baseAmount: kid.offer, calloutFee: 0, driftFee: 0, discount: kid.discount, promoCode: q.promoCode || null, promoPct: q.promoPct || 0,
-    riderTotal: kid.price, driverPay: kid.driverPay, linked: [{ jobId: plowJob.id, type: "plow" }] };
-  const { data: row, error } = await admin.from("jobs").insert({ customer_id: plowJob.customer_id, job_type: kind.jobType, tool: kind.tool, salt: kid.salt,
-    instructions: plowJob.instructions, quote, offer: kid.offer, address: plowJob.address, lat: plowJob.lat, lng: plowJob.lng, source: plowJob.source ?? null,
-    site: { ...site, sqft: kid.sqft, mapImg: (kid.type === "shovel" && site.shovelImg) || site.mapImg || null },
-    scheduled_for: plowJob.scheduled_for, window_end: plowJob.window_end, status: plowJob.scheduled_for ? "scheduled" : "requested" }).select().single();
-  if (error) throw new HttpError(500, error.message);
-  let pi = null;
+  const names = extras.map((k) => extraLabel(k)).join(" and ").toLowerCase(), types = extras.map((x) => x.type), id = randomUUID();
+  let ok = false, pi = null;
   try {
-    // The database stamps the standard fees on every new job; this one has none.
-    let job = await updateJob(row.id, { callout_fee: 0, drift_fee: 0, discount: kid.discount, price: kid.price, driver_pay: kid.driverPay, platform_fee: kid.platformFee });
-    if (plowJob.payment_status === "not_required" || job.payment_status === "not_required") {
-      if (job.payment_status !== "not_required") job = await updateJob(job.id, { payment_status: "not_required" });
-      await (job.status === "scheduled" ? announceScheduled(job) : announceJob(job));
-      return job;
-    }
-    const held = await stripe.paymentIntents.retrieve(plowJob.payment_intent_id);
-    const pm = plowJob.payment_method_id || (typeof held.payment_method === "string" ? held.payment_method : held.payment_method?.id);
-    pi = await stripe.paymentIntents.create({
-      amount: cents(kid.price), currency: "usd", customer: held.customer, payment_method: pm,
-      capture_method: "manual", confirm: true, off_session: true, payment_method_types: ["card"],
-      description: `DRIFT ${kind.label.toLowerCase()} — ${plowJob.address || "job"}`, transfer_group: `job_${job.id}`,
-      metadata: { job_id: job.id, customer_id: plowJob.customer_id, kind: "job" },
-    }, { idempotencyKey: `extra-${job.id}` });
-    if (pi.status !== "requires_capture") throw new HttpError(402, `Hold is ${pi.status}`);
-    job = await updateJob(job.id, { payment_intent_id: pi.id });
-    return (await markAuthorized(job, pi)).job;
+    if (job.payment_status === "authorized") pi = await holdExtra(updated, m.rest, id);
+    let kid = await insertExtra(updated, m.rest, id, pi ? { payment_intent_id: pi.id } : { payment_status: "not_required" });
+    if (pi) kid = (await markAuthorized(kid, pi)).job;
+    else await (kid.status === "scheduled" ? announceScheduled(kid) : announceJob(kid));
+    ok = true;
   } catch (e) {
-    if (pi?.id) { try { await stripe.paymentIntents.cancel(pi.id); } catch { /* nothing held */ } }
-    await admin.from("jobs").update({ status: "cancelled", payment_status: "canceled" }).eq("id", row.id);
-    throw e;
+    if (pi) { try { await stripe.paymentIntents.cancel(pi.id); } catch { /* nothing held */ } }
+    await admin.from("jobs").update({ status: "cancelled", payment_status: "canceled" }).eq("id", id);
+    await logServerError("split: post extras", e, { jobId: job.id });
   }
+  await pushTo([job.customer_id], ok
+    ? { title: `Finding someone for your ${names}`, body: "Your plow driver is only doing the plow, so the rest went out as its own request. Your total didn't change.", tag: `split-${job.id}`, url: "/" }
+    : { title: `Your ${names} wasn't booked`, body: "Your plow is still on. Your card didn't approve the separate request, so you won't be charged for that part. Open DRIFT to book it again.", tag: `split-${job.id}`, url: "/" });
+  const cur = await getJob(job.id);
+  return await updateJob(job.id, { quote: { ...(cur.quote || {}), linked: ok ? [...(cur.quote?.linked || []), { jobId: id, type: m.rest.main.type, types }] : cur.quote?.linked || [], dropped: ok ? [] : types } });
 }
 
-// Bookings nobody took within 30 minutes: let shovelers take the shoveling / dig-out part.
-async function splitTick(now) {
-  const { data } = await admin.from("jobs").select("*").in("status", ["requested", "scheduled"]).is("driver_id", null)
-    .in("payment_status", ["authorized", "not_required"]).not("quote->extras", "is", null)
-    .lte("created_at", new Date(now - SPLIT_AFTER_MIN * MIN).toISOString()).order("created_at", { ascending: true }).limit(100);
-  let split = 0;
+// Plows nobody took in 30 minutes: tell shovelers they can take the shoveling / dig-out.
+async function partsTick(now) {
+  const { data } = await admin.from("jobs").select("*").eq("job_type", "driveway").in("status", ["requested", "scheduled"]).is("driver_id", null)
+    .in("payment_status", ["authorized", "not_required"]).not("quote->extras", "is", null).order("created_at", { ascending: true }).limit(200);
+  let told = 0;
+  const test = await testMode();
   for (const j of data || []) {
-    if (!readExtras(j.quote, j.offer).length || new Date(j.window_end || j.expires_at).getTime() <= now) continue;
-    try { if (await splitExtras(j)) split += 1; } catch (e) { await logServerError("split tick", e, { jobId: j.id }); }
+    const extras = readExtras(j.quote, j.offer);
+    if (!extras.length || j.quote.partsAt || now < partsOpenAt(j.created_at, j.quote) || new Date(j.window_end || j.expires_at).getTime() <= now || (test.on && !j.is_test)) continue;
+    const { data: got } = await admin.from("jobs").update({ quote: { ...j.quote, partsAt: new Date(now).toISOString() } }).eq("id", j.id).eq("offer", j.offer).is("driver_id", null).is("quote->>partsAt", null).select("id").maybeSingle();
+    if (!got) continue;
+    const { rest } = splitMoney({ offer: j.offer }, extras), kind = EXTRA_JOB[rest.main.type];
+    const crew = (await driversFor({ ...j, job_type: kind.jobType, tool: kind.tool }, { online: false })).filter((d) => isHandCrew(d.tools) && (d.is_online || d.area_alerts !== false));
+    await pushTo(crew.map((d) => d.id), { title: `${extras.map((x, i) => (i ? extraLabel(x).toLowerCase() : extraLabel(x))).join(" + ")} near you · $${rest.driverPay}`, body: `${j.scheduled_for ? fmtWindow(j.scheduled_for, j.window_end) : "Open now"}. Open DRIFT to take it.`,
+      tag: `part-${j.id}`, url: j.status === "scheduled" ? "/?route=1" : `/?offer=${j.id}` }, { ttl: 1800 });
+    told += 1;
   }
-  return { split };
+  return { partsOpened: told };
 }
 
 async function releaseHold(job) {
@@ -1227,14 +1318,14 @@ async function publicReviews(fresh = false) {
 
 async function marketStats() {
   if (marketCache && Date.now() - marketCache.at < 60e3) return marketCache.data;
-  const now = new Date().toISOString();
+  const now = new Date().toISOString(), hide = (await testMode()).ready ? ", is_test" : "";
   // Open work only. Customer and driver counts are never public (owner dashboard only).
   const [{ data: open }] = await Promise.all([
-    admin.from("jobs").select("status, driver_pay, driver_id, expires_at, window_end")
+    admin.from("jobs").select("status, driver_pay, driver_id, expires_at, window_end" + hide)
       .in("status", ["requested", "scheduled"]).in("payment_status", ["authorized", "not_required"]).limit(500),
   ]);
-  const live = (open || []).filter((j) => j.status === "requested" && !j.driver_id && j.expires_at > now);
-  const sched = (open || []).filter((j) => j.status === "scheduled" && !j.driver_id && j.window_end > now);
+  const live = (open || []).filter((j) => !j.is_test && j.status === "requested" && !j.driver_id && j.expires_at > now);
+  const sched = (open || []).filter((j) => !j.is_test && j.status === "scheduled" && !j.driver_id && j.window_end > now);
   const data = { openNow: live.length, openScheduled: sched.length,
     openPay: Math.round([...live, ...sched].reduce((t, j) => t + Number(j.driver_pay || 0), 0)), at: now };
   marketCache = { at: Date.now(), data };
@@ -1330,8 +1421,8 @@ async function tick() {
     } catch (e) { console.error("[tick] expire", j.id, e.message); }
   }
 
-  // Shoveling / dig-out on bookings nobody took in 30 minutes goes to shovelers.
-  try { Object.assign(out, await splitTick(now)); } catch (e) { console.error("[tick] split", e.message); }
+  // Shoveling / dig-out on bookings nobody took in 30 minutes opens up to shovelers.
+  try { Object.assign(out, await partsTick(now)); } catch (e) { console.error("[tick] parts", e.message); }
 
   // 5. ON-DEMAND jobs still waiting for a driver: nudge to raise at 20 & 35 min, then
   //    check in. They stay open until a driver takes them or the customer cancels.

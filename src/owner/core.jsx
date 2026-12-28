@@ -35,7 +35,7 @@ export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many
 export const street = (a) => (a ? a.split(",")[0].trim() : "No address");
 
 // ---------- plain words for database values ----------
-export const JOB_KIND = { driveway: "Driveway plow", sidewalk: "Sidewalk clearing", digout: "Car dig-out", salt: "Salting", jumpstart: "Jump start" };
+export const JOB_KIND = { driveway: "Driveway plow", sidewalk: "Shoveling", digout: "Car dig-out", salt: "Salting", jumpstart: "Jump start" };
 export const PAYMENT = { pending: ["Card not entered", "warn"], authorized: ["Card held", "info"], captured: ["Paid", "good"], canceled: ["Hold released"], failed: ["Charge failed", "bad"],
   refunded: ["Refunded"], disputed: ["Disputed", "bad"], not_required: ["No card needed"] };
 export const PAYOUT = { owed: ["Not paid yet", "warn"], held: ["On hold", "bad"], paid: ["Paid", "good"], none: ["—"] };

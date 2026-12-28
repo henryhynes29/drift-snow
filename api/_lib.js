@@ -202,7 +202,9 @@ export async function driversFor(job, { online = true } = {}) {
   if (online) q = q.eq("is_online", true);
   if (job.customer_id) q = q.neq("id", job.customer_id);
   const { data } = await q;
-  return await ableTo((data || []).filter((d) => inZone(d, job)), job);
+  // A test booking only ever goes to the test accounts, even after test mode is off.
+  const only = job.is_test ? (await testMode()).users : null;
+  return await ableTo((data || []).filter((d) => (only ? only.includes(d.id) : inZone(d, job))), job);
 }
 
 // Online Elite drivers whose zone covers this job.
@@ -233,8 +235,8 @@ export async function markAuthorized(job, pi) {
     return { authorized: true, job: updated };
   }
   // First dibs: the customer's favorite drivers (2 min). If none are online, Elite drivers nearby (1 min).
-  const favs = await onlineFavorites(job.customer_id, job);
-  const elites = favs.length ? [] : await onlineElites(job);
+  const favs = job.is_test ? [] : await onlineFavorites(job.customer_id, job);
+  const elites = favs.length || job.is_test ? [] : await onlineElites(job);
   const dibs = favs.length ? favs : elites;
   const dibsMin = favs.length ? FIRST_DIBS_MINUTES : ELITE_DIBS_MINUTES;
   const updated = await updateJob(job.id, {
@@ -261,6 +263,30 @@ export async function onlineFavorites(customerId, job) {
   } catch { return []; }
 }
 
+// ---------- test mode (owner dashboard switch) ----------
+// On = only the test accounts get notifications, and jobs a test account books are hidden
+// from everyone else. ready:false = supabase/test-mode.sql hasn't been run yet.
+let testCache = null;
+export async function testMode({ fresh = false } = {}) {
+  if (!fresh && testCache && Date.now() - testCache.at < 5000) return testCache.v;
+  const { data, error } = await admin.from("app_settings").select("test_mode, test_users").eq("id", 1).maybeSingle();
+  if (error && testCache) return testCache.v;               // a hiccup: keep the last answer
+  const v = { ready: !error, on: !!data?.test_mode, users: data?.test_users || [] };
+  testCache = { at: Date.now(), v };
+  return v;
+}
+// Real bookings stay quiet while test mode is on. They're announced when it's turned off.
+const quiet = async (job) => (await testMode()).on && !job?.is_test;
+export async function announceMissed() {
+  const now = new Date().toISOString();
+  const { data } = await admin.from("jobs").select("*").in("status", ["requested", "scheduled"]).is("driver_id", null)
+    .in("payment_status", ["authorized", "not_required"]).is("announced_all_at", null).eq("is_test", false).order("created_at", { ascending: false }).limit(200);
+  const live = (data || []).filter((j) => j.status === "requested" && j.expires_at > now), sched = (data || []).filter((j) => j.status === "scheduled" && j.window_end > now);
+  for (const j of live) await announceJob(j);
+  if (sched.length) await announceScheduled(sched[0]);       // one alert covers the whole board
+  return { live: live.length, scheduled: sched.length };
+}
+
 // ---------- job alerts (push notifications to online drivers) ----------
 // VITE_VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY in Vercel (see DRIFT-ALERT-KEYS.txt).
 const VAPID_PUBLIC = process.env.VITE_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY;
@@ -273,6 +299,9 @@ if (VAPID_PUBLIC && VAPID_PRIVATE) webpush.setVapidDetails(VAPID_SUBJECT, VAPID_
 export async function pushTo(userIds, message, { ttl = 300, urgency = "high" } = {}) {
   try {
     if (!admin || !VAPID_PUBLIC || !VAPID_PRIVATE || !userIds?.length) return 0;
+    const test = await testMode();
+    if (test.on) userIds = userIds.filter((id) => test.users.includes(id));
+    if (!userIds.length) return 0;
     const { data: subs } = await admin.from("push_subscriptions").select("*").in("user_id", userIds);
     const payload = JSON.stringify(message);
     let sent = 0;
@@ -301,6 +330,7 @@ const withExtras = (job) => readExtras(job.quote, job.offer).map((x) => ` + ${ex
 export async function announceJob(job) {
   try {
     if (!admin || !VAPID_PUBLIC || !VAPID_PRIVATE || !job || job.status !== "requested") return 0;
+    if (await quiet(job)) return 0;
     const pay = Math.round(Number(job.driver_pay || 0));
     const kind = (JOB_KIND[job.job_type] || "Snow job") + withExtras(job);
     // Area only (e.g. "Hermantown"), never the street address — that unlocks on accept.
@@ -361,10 +391,10 @@ export async function openJobsBlast() {
     if (!admin || !VAPID_PUBLIC || !VAPID_PRIVATE) return 0;
     const nowIso = new Date().toISOString();
     // Unclaimed, still-live on-demand jobs.
-    const { data: open } = await admin.from("jobs").select("id, driver_pay, address, job_type, created_at")
+    const { data: open } = await admin.from("jobs").select("*")
       .eq("status", "requested").is("driver_id", null).gt("expires_at", nowIso);
-    const jobs = open || [];
-    if (jobs.length < 2) return 0;
+    const jobs = (open || []).filter((j) => !j.is_test);
+    if (jobs.length < 2 || (await testMode()).on) return 0;
     const fresh = jobs.some((j) => Date.now() - new Date(j.created_at).getTime() < 90 * 60 * 1000);
     if (!fresh && !isDaytime()) return 0;
 
@@ -427,7 +457,7 @@ export function fmtTime(iso) {
 // doesn't buzz their phone for every single booking.
 export async function announceScheduled(job) {
   try {
-    if (!admin || !job || job.status !== "scheduled") return 0;
+    if (!admin || !job || job.status !== "scheduled" || await quiet(job)) return 0;
     const { data: open } = await admin.from("jobs").select("id")
       .eq("status", "scheduled").is("driver_id", null).gt("window_end", new Date().toISOString())
       .in("payment_status", ["authorized", "not_required"]);

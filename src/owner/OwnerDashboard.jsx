@@ -4,7 +4,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { C, FD } from "../theme.js";
 import Icon from "../Icon.jsx";
-import { OwnerProvider, OwnerStyles, UiProvider, useOwner, useUi, useLoad, Btn, Card, Row, Seg, Section, plural, money } from "./core.jsx";
+import { api, OwnerProvider, OwnerStyles, UiProvider, useOwner, useUi, useLoad, Btn, Card, Row, Seg, Section, plural, money } from "./core.jsx";
 import { SheetHost, useNav, NeedsList, JobsPanel, MapPanel, DriversNow, CustomersNow, TodayStats, DriversPanel, CustomersPanel, PayoutsPanel,
   MessagePanel, SnowPanel, LinksPanel, PatternsPanel, ErrorsPanel } from "./parts.jsx";
 import { AnalyticsPanel, EarningsPanel } from "./analytics.jsx";
@@ -57,9 +57,43 @@ function Hero({ go }) {
     <div className="b-count">{counts.map(([l, n, to]) => <button type="button" key={l} className={l === "Waiting" && n ? "hot" : ""} onClick={() => go(to)} aria-label={`${l}: ${ready ? n : "loading"}`}><strong>{ready ? n : "–"}</strong>{l}</button>)}</div>
   </section>;
 }
-function Home({ go }) {
+// ---------- test mode: quiet everyone but the test accounts ----------
+function TestMode({ t }) {
+  const o = useOwner(), ui = useUi(), [q, setQ] = useState(""), [busy, setBusy] = useState(false), d = t.data;
+  if (!d) return null;
+  const users = d.users || [], on = !!d.on;
+  const save = async (next, ids) => {
+    setBusy(true);
+    try {
+      const r = await api("set-test-mode", { on: next, users: ids }); await t.reload(); setQ("");
+      const n = r.missed ? r.missed.live + r.missed.scheduled : 0;
+      if (next !== on) ui.say(next ? "Notifications are off for everyone but your test accounts." : `Notifications are back on.${n ? ` ${plural(n, "real booking")} just went out to drivers.` : ""}`);
+    } catch (e) { ui.say(e.message); }
+    setBusy(false);
+  };
+  if (!d.ready) return <Section title="Notifications"><Card><b>One setup step left</b><p style={{ margin: "6px 0 0", color: "var(--mid)" }}>Run supabase/test-mode.sql in Supabase to unlock the off switch.</p></Card></Section>;
+  const people = [...(o.drivers.data?.drivers || []).map((p) => ({ ...p, driver: true })), ...(o.customers.data?.customers || [])];
+  const have = new Set(users.map((u) => u.id)), found = q.trim().length < 2 ? [] : people.filter((p) => !have.has(p.id) && `${p.name} ${p.email}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6);
+  const ids = users.map((u) => u.id);
+  return <Section title="Notifications"><Card>
+    <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+      <div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 17 }}>{on ? "Off while you test" : "On for everyone"}</b>
+        <p style={{ margin: "3px 0 0", color: "var(--mid)" }}>{on ? "Only your test accounts get alerts. Jobs they book are hidden from real drivers." : "Turn off to test without bothering real customers and drivers."}</p></div>
+      <button type="button" role="switch" aria-checked={!on} aria-label="Notifications for everyone" disabled={busy} onClick={() => save(!on, ids)} style={{ flex: "none", width: 62, height: 36, borderRadius: 99, border: 0, padding: 4, cursor: "pointer", background: on ? "var(--line)" : "var(--good)", opacity: busy ? .6 : 1 }}>
+        <span style={{ display: "block", width: 28, height: 28, borderRadius: 99, background: "#fff", transform: on ? "none" : "translateX(26px)", transition: "transform .18s" }} /></button></div>
+    <div style={{ borderTop: "1px solid var(--soft)", marginTop: 14, paddingTop: 12 }}><b>Test accounts</b>
+      <p style={{ margin: "2px 0 8px", color: "var(--mid)" }}>Add the account you book with and the one you drive with.</p>
+      {users.map((u) => <div key={u.id} style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 48 }}><span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}><b>{u.name}</b> <span style={{ color: "var(--mid)" }}>{u.driver ? "Driver" : "Customer"}{u.email ? ` · ${u.email}` : ""}</span></span>
+        <Btn small disabled={busy || (on && users.length === 1)} onClick={() => save(on, ids.filter((x) => x !== u.id))}>Remove</Btn></div>)}
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Add someone by name or email" aria-label="Add a test account" style={{ width: "100%", minHeight: 46, marginTop: 6, padding: "0 13px", borderRadius: 12, border: "1px solid var(--line)", background: "var(--bg)", color: "var(--ink)", font: "inherit", fontSize: 16 }} />
+      {found.map((p) => <button type="button" key={p.id} disabled={busy} onClick={() => save(on, [...ids, p.id])} style={{ display: "flex", width: "100%", alignItems: "center", gap: 10, minHeight: 48, padding: "0 4px", border: 0, borderBottom: "1px solid var(--soft)", background: "none", color: "var(--ink)", font: "inherit", textAlign: "left", cursor: "pointer" }}>
+        <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}><b>{p.name || "No name"}</b> <span style={{ color: "var(--mid)" }}>{p.driver ? "Driver" : "Customer"}{p.email ? ` · ${p.email}` : ""}</span></span><b style={{ color: "var(--main)" }}>Add</b></button>)}
+      {q.trim().length > 1 && !found.length && <p style={{ margin: "8px 0 0", color: "var(--mid)" }}>Nobody matches that.</p>}
+    </div></Card></Section>;
+}
+function Home({ go, test }) {
   const o = useOwner();
-  return <div className="o-page b-home"><Hero go={go} />
+  return <div className="o-page b-home"><Hero go={go} /><TestMode t={test} />
     <div className="b-two"><Section title="Needs you" right={o.needs.length > 0 && <button type="button" className="b-more" onClick={() => go("needs")}>See all {o.needs.length}</button>}><NeedsList limit={4} onMore={() => go("needs")} /></Section>
       <Section title="Live map" right={<button type="button" className="b-more" onClick={() => go("map")}>Open map</button>}><MapPanel height={270} bare /></Section></div>
     <Section title="Today"><TodayStats go={go} /></Section></div>;
@@ -88,6 +122,7 @@ function Room({ email, onSignOut, askBack }) {
     };
     window.addEventListener("popstate", back); return () => window.removeEventListener("popstate", back);
   }, []);
+  const test = useLoad("test-mode", null, 60000);
   const { p, f, n } = at, P = PAGES[p]?.[1], title = p === "home" ? "Home" : p === "menu" ? "Menu" : PAGES[p][0];
   const tab = isTab(p) ? p : at.up, needN = o.needs.length;
   const side = (k, l, i) => <button type="button" key={k} aria-current={p === k ? "page" : undefined} onClick={() => go(k)}><Icon name={i} s={19} />{l}{k === "needs" && needN > 0 && <em>{needN}</em>}</button>;
@@ -96,7 +131,8 @@ function Room({ email, onSignOut, askBack }) {
     <div className="b-col"><header className={`b-bar${p === "home" ? " home" : ""}`}>
       {p === "home" ? <div className="b-brand"><span className="b-logo"><Icon name="snowflake" s={17} /></span><b>DRIFT Owner</b></div> : <>{!isTab(p) && <button type="button" className="o-x b-back" aria-label={`Back to ${DOCK.find(([k]) => k === at.up)[1]}`} onClick={() => go(at.up)}><Icon name="chevronright" s={20} style={{ transform: "rotate(180deg)" }} /></button>}<h1>{title}</h1></>}
       <span style={{ flex: 1 }} /><FindBtn /><Refresh /></header>
-      <main className="b-main">{p === "home" ? <Home go={go} /> : p === "menu" ? <Menu go={go} email={email} onSignOut={onSignOut} /> : <P key={n} start={f || undefined} />}</main></div>
+      {test.data?.on && <button type="button" onClick={() => go("home")} style={{ display: "block", width: "100%", minHeight: 44, padding: "10px 16px", border: 0, background: C.danger, color: "#fff", font: "inherit", fontWeight: 600, fontSize: 14.5, cursor: "pointer" }}>Notifications are OFF for real customers and drivers{p === "home" ? "" : " · tap to turn on"}</button>}
+      <main className="b-main">{p === "home" ? <Home go={go} test={test} /> : p === "menu" ? <Menu go={go} email={email} onSignOut={onSignOut} /> : <P key={n} start={f || undefined} />}</main></div>
     <nav className="b-dock" aria-label="Main">{DOCK.map(([k, l]) => <button type="button" key={k} aria-current={tab === k ? "page" : undefined} onClick={() => go(k)}><span>{k === "menu" ? <Grid4 /> : <Icon name={k === "home" ? "home" : PAGES[k][2]} s={22} />}{k === "home" && needN > 0 && <em aria-label={`${needN} need you`}>{needN > 99 ? "99+" : needN}</em>}</span>{l}</button>)}</nav>
   </div></SheetHost>;
 }

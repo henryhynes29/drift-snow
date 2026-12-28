@@ -4,7 +4,7 @@
 // re-run `node scripts/seo-pages.mjs` so the city pages show the new prices.
 export const EST = {
   base: 25, rate: 0.035, kneePrice: 50, rateAfterKnee: 0.0175, minTotal: 30,
-  calloutFee: 10, driftFee: 5, offerMin: 10, recommended: 1.15,
+  calloutFee: 10, driftFee: 5, offerMin: 10, recommended: 1.15, plowRaise: 1.10,
 };
 
 // Typical driveway sizes (plowed area, sq ft) people can pick without a map.
@@ -19,17 +19,17 @@ export const SIZES = [
 export function estimateTotal(sqft, mult = 1) {
   const knee = (EST.kneePrice - EST.base) / EST.rate;
   const plow = EST.base + Math.min(sqft, knee) * EST.rate + Math.max(0, sqft - knee) * EST.rateAfterKnee;
-  return fromJobPrice(plow * mult);
+  return fromJobPrice(plow * mult, EST.plowRaise);
 }
 
-// Other job types (same fee math): sidewalks $15 + 35¢/ft, car dig-out $45 flat, jump-start $40 flat.
+// Other job types (same fee math): shoveling $15 + 35¢/ft of 5 ft wide sidewalk (7¢/sq ft), car dig-out $45 flat, jump-start $40 flat.
 export const sidewalkPrice = (ft) => fromJobPrice(15 + ft * 0.35);
 export const digoutPrice = () => fromJobPrice(45);
 export const jumpstartPrice = () => fromJobPrice(40);
 
-function fromJobPrice(jobPrice) {
+function fromJobPrice(jobPrice, raise = 1) {
   const core = Math.max(EST.minTotal, jobPrice);
-  const standard = Math.max(EST.offerMin, Math.round(core) - (EST.calloutFee + EST.driftFee - 10));
+  const standard = Math.max(EST.offerMin, Math.round((Math.round(core) - (EST.calloutFee + EST.driftFee - 10)) * raise));
   const offer = Math.max(EST.offerMin, Math.round(standard * EST.recommended));
   const fees = EST.calloutFee + EST.driftFee;
   return { offer, total: offer + fees, standardOffer: standard, standardTotal: standard + fees };

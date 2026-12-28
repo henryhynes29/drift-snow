@@ -1,12 +1,15 @@
 // Extras on a plow booking: shoveling (sidewalks, patio, porch; optional salt) and a car
 // dig-out. Used by both the app and the server, so they always agree on the money.
 //
-// A booking with extras goes out as ONE job to plow drivers. They can take all of it, or
-// just the plow. If they take just the plow, or nobody takes it within SPLIT_AFTER_MIN,
-// each extra becomes its own job that shovelers can take. The customer's total never
-// changes, and the call-out + DRIFT fee are only charged once (they stay with the plow).
+// A booking with extras is ONE job. Plow drivers always see all of it, and can take all of
+// it or just the plow. After SPLIT_AFTER_MIN with no driver, shovelers can also take the
+// extras (and only the extras). It only becomes two jobs when someone takes just one part.
+// The customer's total never changes, and the call-out + DRIFT fee are only charged once
+// (they stay with the plow).
 export const SPLIT_AFTER_MIN = 30;
-export const SALT_PCT = 0.10;           // salt adds 10% to the shoveling price
+// Salt adds 10% of the recommended shoveling price, but never less than $10.
+export const SALT_PCT = 0.10, SALT_MIN = 10;
+export const saltAdd = (shovelOffer) => Math.max(SALT_MIN, Math.round(shovelOffer * SALT_PCT));
 const MIN_OFFER = 10, SHARE = 0.8;
 export const EXTRA_JOB = {
   shovel: { jobType: "sidewalk", tool: "Snowblower", label: "Shoveling" },
@@ -25,14 +28,19 @@ export function readExtras(quote, offer) {
   return out.length && Number(offer) - out.reduce((s, x) => s + x.offer, 0) >= MIN_OFFER ? out : [];
 }
 
-// Splits a booking's money. The parts always add up to exactly what the customer agreed to.
+// When shovelers may take the extras: 30 minutes after booking, or after extras were added.
+export const partsOpenAt = (createdAt, quote) => Math.max(new Date(createdAt || 0).getTime(), new Date(quote?.extrasAt || 0).getTime()) + SPLIT_AFTER_MIN * 60e3;
+
+// Splits a booking's money in two: the plow, and everything else as one job for a shoveler
+// (main = what it's filed under, more = anything on top). The two always add up to exactly
+// what the customer agreed to.
 export function splitMoney({ offer, discount = 0, callout = 10, fee = 5 }, extras) {
   const off = Math.round(Number(offer)), disc = Math.round(Number(discount || 0));
   const part = (o, d, c, f) => { const price = o + c + f - d, driverPay = Math.round(o * SHARE) + c;
     return { offer: o, discount: d, callout: c, fee: f, price, driverPay, platformFee: price - driverPay }; };
-  let left = disc;
-  const kids = extras.map((x) => { const d = Math.min(left, Math.round((disc * x.offer) / off)); left -= d; return { ...x, ...part(x.offer, d, 0, 0) }; });
-  return { plow: part(off - extras.reduce((s, x) => s + x.offer, 0), left, Number(callout), Number(fee)), kids };
+  const sum = extras.reduce((t, x) => t + x.offer, 0), d = Math.round((disc * sum) / off);
+  const main = extras.find((x) => x.type === "shovel") || extras[0];
+  return { plow: part(off - sum, disc - d, Number(callout), Number(fee)), rest: { ...part(sum, d, 0, 0), main, more: extras.filter((x) => x !== main) } };
 }
 
 // Square feet of a [[lng, lat], ...] ring (flat-earth math: fine at yard size).

@@ -4,7 +4,7 @@
 // (comma-separated). Everyone else gets 403, even if signed in.
 // Uses the service-role key, so it can read across all accounts — which is
 // exactly why every action checks the owner list first.
-import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo } from "./_lib.js";
+import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo, testMode, announceMissed } from "./_lib.js";
 import { isHandCrew } from "./_crew.js";
 import { forecastSnow, sendSnowAlert } from "./_weather.js";
 import { analytics } from "./_analytics.js";
@@ -60,6 +60,30 @@ async function signed(bucket, path) {
 }
 
 const ACTIONS = {
+  // ---------- test mode: quiet notifications + hide test bookings ----------
+  async "test-mode"() {
+    const t = await testMode({ fresh: true });
+    if (!t.ready) return { ready: false, on: false, users: [] };
+    const people = await allPages("profiles", "id, name, email, is_driver");
+    // First time: suggest the owner's own accounts.
+    const ids = t.users.length ? t.users : people.filter((p) => OWNERS.includes((p.email || "").toLowerCase())).map((p) => p.id);
+    const show = (p) => ({ id: p.id, name: p.name || p.email || "No name", email: p.email, driver: !!p.is_driver });
+    return { ready: true, on: t.on, users: people.filter((p) => ids.includes(p.id)).map(show) };
+  },
+  async "set-test-mode"({ on, users }) {
+    const t = await testMode({ fresh: true });
+    if (!t.ready) throw new HttpError(409, "Run supabase/test-mode.sql in Supabase first");
+    const want = [...new Set((Array.isArray(users) ? users : t.users).map(String))].filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 10);
+    const found = want.length ? await all("profiles", "id", (q) => q.in("id", want)) : [];
+    if (on && !found.length) throw new HttpError(400, "Pick at least one account to test with");
+    const { error } = await admin.from("app_settings").update({ test_mode: !!on, test_users: found.map((p) => p.id) }).eq("id", 1);
+    if (error) throw new HttpError(500, error.message);
+    await testMode({ fresh: true });
+    // Real bookings that came in while it was quiet go out to drivers now.
+    const missed = t.on && !on ? await announceMissed() : null;
+    return { on: !!on, missed };
+  },
+
   // ---------- headline numbers ----------
   async summary() {
     const [profiles, jobs, openIssues] = await Promise.all([

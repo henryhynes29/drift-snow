@@ -817,7 +817,7 @@ function OwnerJobCard({ job, onClose }) {
   );
 }
 
-const JOB_LABELS = { driveway: "Driveway plow", sidewalk: "Sidewalk clearing", digout: "Dig-out", salt: "Salting", jumpstart: "Jump start" };
+const JOB_LABELS = { driveway: "Driveway plow", sidewalk: "Shoveling", digout: "Dig-out", salt: "Salting", jumpstart: "Jump start" };
 
 function Table({ cols, rows, onRow }) {
   return (
