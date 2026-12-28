@@ -673,9 +673,14 @@ function bumpToday(payouts = [], amt = 0) {
 }
 function reducer(s, a) {
   switch (a.type) {
-    // Their own booking never follows them onto the driver side (Home picks it back up when they return).
-    case "ROLE": return { ...s, role: a.role,
-      order: a.role === "driver" && s.role !== "driver" && s.userId && s.order && (s.order.customerId || s.userId) === s.userId ? null : s.order };
+    // One account can book and drive. Their own booking stays on the customer side (Home picks it back
+    // up), and a job they're driving waits for them on the driver side.
+    case "ROLE": {
+      if (!s.userId || a.role === s.role) return { ...s, role: a.role };
+      const own = !!s.order && (s.order.customerId || s.userId) === s.userId;
+      return a.role === "driver" ? { ...s, role: a.role, order: own ? s.parked : s.order || s.parked, parked: null }
+        : { ...s, role: a.role, order: own ? s.order : null, parked: own ? s.parked : s.order };
+    }
     // standby = switched off after a quiet hour. Jobs still show and ring while the app is open.
     case "ONLINE": return { ...s, driverOnline: a.v, driverStandby: !a.v && !!a.standby };
     case "OFFLINE": return { ...s, offline: a.v, queued: a.v ? s.queued : 0 };
@@ -710,10 +715,13 @@ function reducer(s, a) {
       const props = a.properties || [];
       // Coming back to the tab reloads the account: stay on the property they had picked.
       const picked = s.userId === a.userId && s.activeProperty ? props.find((p) => p.id === s.activeProperty.id) : null;
-      const mine = { properties: props, activeProperty: picked || props[0] || null, onboarded: props.length > 0 };
+      // Someone else signed in (even in another tab): nothing from the last account carries over.
+      const swap = s.userId && s.userId !== a.userId ? { order: null, parked: null, addingTo: null, driverOnline: false, driverStandby: false } : {};
+      const mine = { ...swap, properties: props, activeProperty: picked || props[0] || null, onboarded: props.length > 0 };
+      const side = s.userId === a.userId ? s.role : null;   // just refreshing: stay on the side they're using
       if (a.role === "driver") {
         const d = a.driver || {};
-        return { ...s, ...real, ...mine, userId: a.userId, role: "driver", profile: a.profile || s.profile,
+        return { ...s, ...real, ...mine, userId: a.userId, role: side || "driver", profile: a.profile || s.profile,
           driverOnboarded: !!a.isDriver,
           driver: { ...s.driver, id: a.userId, name: d.name || a.profile?.name || "",
             truck: d.truck || "", tools: d.tools || [], rating: d.rating ?? null, reviews: d.reviews || 0, jobs: d.jobs ?? 0, lng: null, lat: null,
@@ -721,7 +729,7 @@ function reducer(s, a) {
             serviceCities: Array.isArray(d.serviceCities) ? d.serviceCities : [], areaAlerts: d.areaAlerts !== false, rigPhoto: d.rigPhoto || null,
             payoutMethod: d.payoutMethod || "bank", payoutHandle: d.payoutHandle || "" } };
       }
-      return { ...s, ...real, ...mine, userId: a.userId, role: "rider", profile: a.profile || s.profile,
+      return { ...s, ...real, ...mine, userId: a.userId, role: side || "rider", profile: a.profile || s.profile,
         driver: { ...s.driver, id: a.userId, name: a.profile?.name || "", rating: null, jobs: 0, truck: "", tools: [], lng: null, lat: null,
           payoutMethod: a.driver?.payoutMethod || "bank", payoutHandle: a.driver?.payoutHandle || "" } };
     }
@@ -1093,8 +1101,8 @@ function DriverCard({ d, status, tone = C.push, onMessage = jumpToChat, style })
   const [big, setBig] = useState(false);
   const [reviews, setReviews] = useState(false);
   useEffect(() => { setBroken(false); }, [d.photoUrl]);
-  const first = (d.name || "Your driver").split(" ")[0];
-  const known = d.name && d.name !== "Your driver";
+  const first = (d.name || "").trim().split(/\s+/)[0] || "Your driver";
+  const known = !!(d.name || "").trim() && d.name !== "Your driver";
   const photo = d.photoUrl && !broken ? d.photoUrl : null;
   const rated = !!d.rating && d.reviews > 0;
   // One recent good review with words in it (all of them are behind "Reviews").
@@ -1142,9 +1150,9 @@ function DriverCard({ d, status, tone = C.push, onMessage = jumpToChat, style })
           </div>
         ) : known ? <div style={{ font: `400 14px/1.4 ${FB}`, color: C.mist, marginTop: 4 }}>New to DRIFT</div> : null}
         {quote && <div style={{ font: `400 14.5px/1.45 ${FB}`, color: C.ice, marginTop: 14, overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>“{quote}”</div>}
-        <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-          <Btn full onClick={onMessage}><Icon e="chat" s={17} /> Message {known ? first : "your driver"}</Btn>
-          {d.id && d.reviews > 0 && <Btn kind="ghost" onClick={() => setReviews(true)}>Reviews</Btn>}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
+          <Btn onClick={onMessage} style={{ flex: "1 1 170px" }}><Icon e="chat" s={17} /> Message {!known ? "your driver" : first.length > 11 ? "" : first}</Btn>
+          {d.id && d.reviews > 0 && <Btn kind="ghost" onClick={() => setReviews(true)} style={{ flex: "0 1 auto" }}>Reviews</Btn>}
         </div>
       </div>
       {reviews && <ReviewsSheet userId={d.id} name={first} rating={d.rating} count={d.reviews} onClose={() => setReviews(false)} />}
@@ -2031,6 +2039,7 @@ function RiderApp() {
   // Everything this customer has going. A driver took one? Home becomes its tracking screen by itself.
   const [plows, setPlows] = useState([]);
   const quiet = useRef(false); quiet.current = !!order || !!state.addingTo;
+  const coming = useRef(new Set());   // plows a driver was on, so a finish isn't missed while they're on the booking screen
   useEffect(() => {
     if (!isLive(state) || order) return;
     let on = true;
@@ -2038,13 +2047,24 @@ function RiderApp() {
       if (!on || r.error) return;
       setPlows(r.data);
       const go = r.data.filter((j) => isGoing(j) && !steppedAway.has(awayKey(j))).sort((a, b) => (b.state === "plowing") - (a.state === "plowing"))[0];
-      if (go && !quiet.current && !midBooking) { dispatch({ type: "SET_ORDER", order: go }); window.scrollTo(0, 0); }
+      if (go && !quiet.current && !midBooking) { coming.current.add(go.jobId); dispatch({ type: "SET_ORDER", order: go }); window.scrollTo(0, 0); return; }
+      r.data.filter(isGoing).forEach((j) => coming.current.add(j.jobId));
+      // One of them isn't going anymore: if it's finished, show the photos, stars and tip.
+      const gone = [...coming.current].find((id) => !r.data.some((j) => j.jobId === id));
+      if (!gone || quiet.current || midBooking) return;
+      fetchJob(gone).then(async ({ data: row }) => {
+        if (!on || !row) return;
+        const card = row.status === "completed" && row.driver_id ? (await driverCards([row.driver_id]).catch(() => ({})))[row.driver_id] : null;
+        if (!on || quiet.current || midBooking) return;
+        coming.current.delete(gone);
+        if (row.status === "completed" && !receiptClosed(gone)) { dispatch({ type: "SET_ORDER", order: rowToOrder(row, card) }); window.scrollTo(0, 0); }
+      }).catch(() => {});
     }).catch(() => {});
     load(); const iv = setInterval(load, 12000);
     const onVis = () => { if (document.visibilityState === "visible") load(); };
     document.addEventListener("visibilitychange", onVis);
     return () => { on = false; clearInterval(iv); document.removeEventListener("visibilitychange", onVis); };
-  }, [state.userId, !!order]);
+  }, [state.userId, !!order, tab]);
   const track = (j) => { steppedAway.delete(awayKey(j)); dispatch({ type: "SET_ORDER", order: j }); window.scrollTo(0, 0); };
   // A finished job opened from its alert: bring its screen up whatever tab they were on.
   useEffect(() => { if (order?.state === "arrived_done") { openTab("home"); window.scrollTo(0, 0); } }, [order?.jobId, order?.state]);
@@ -2426,7 +2446,7 @@ function RiderHome({ go, plows = [], onTrack }) {
   const modActive = q.mod !== 1;
 
   const [otherCard, setOtherCard] = useState(false);   // "Use a different card": go through the card form
-  const stepOpen = !!(confirmBook || payOpen || gate || acct || doc || showSched || adjust || otherCard || instructions.trim());
+  const stepOpen = !!(confirmBook || payOpen || gate || acct || doc || showSched || adjust || otherCard || instructions.trim() || schedAt || addShovel || addCar || offer != null || shovelOffer != null);
   useEffect(() => { midBooking = stepOpen; return () => { midBooking = false; }; }, [stepOpen]);
 
   const buildOrder = (extra = {}) => ({
@@ -4012,7 +4032,7 @@ function AddExtrasSheet({ o, left, picked, go, onClose, onAdded }) {
   const [shovelOffer, setShovelOffer] = useState(null);
   const shovelRec = quoteJob({ jobType: "sidewalk", property: prop, salt, depth });
   const shovelMax = Math.max(OFFER_MIN, OFFER_MAX - Math.round(Number(o.quote?.offer || 0)) - (car ? carPrice : 0));
-  const shovelNow = shovelOffer == null ? shovelRec.suggested : Math.min(shovelMax, shovelOffer);
+  const shovelNow = Math.min(shovelMax, shovelOffer ?? shovelRec.suggested);
   const extras = [...(shovel && walk > 0 ? [{ type: "shovel", offer: shovelNow, sqft: walk, salt }] : []), ...(car ? [{ type: "digout", offer: carPrice }] : [])];
   const add = extras.reduce((t, x) => t + x.offer, 0), total = Math.round(Number(o.quote?.riderTotal || 0));
   const map = () => { editPropertyOnOpen = prop.id; editShovel = { forJob: o.jobId, salt, car }; go?.("props"); };
@@ -9767,7 +9787,7 @@ function Shell({ startEntered = false }) {
       }
       if (stateRef.current.order?.state === "arrived_done") return;   // opened from the "it's plowed" alert
       if (cancelled || !row || stateRef.current.addingTo) return;   // mid-way through booking a second one
-      if (role === "driver" && row.driver_id === uid) {
+      if (role === "driver" && stateRef.current.role === "driver" && row.driver_id === uid) {
         let live = row;
         const sending = finishPending(row.id);
         if (!sending && waiting?.finishes.includes(row.id)) {   // it went through while we were loading
@@ -9808,6 +9828,15 @@ function Shell({ startEntered = false }) {
       },
     });
   }, [state.userId, state.role]);
+
+  // Back on the driver side with a job that was waiting there: make sure it's still theirs.
+  useEffect(() => {
+    const o = stateRef.current.order;
+    if (!supabaseEnabled || state.role !== "driver" || !o?.jobId || !isGoing(o) || finishPending(o.jobId)) return;
+    fetchJob(o.jobId).then(({ data, error }) => {
+      if (!error && data && (data.driver_id !== stateRef.current.userId || !["accepted", "enroute", "plowing"].includes(data.status))) dispatch({ type: "CLEAR_ORDER", jobId: o.jobId });
+    }).catch(() => {});
+  }, [state.role]);
 
   // Scheduled plows need a heartbeat (reminders, check-in deadlines, hand-offs). The
   // server cron does it; any open app also nudges it as a backup (throttled server-side).
