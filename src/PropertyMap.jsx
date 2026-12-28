@@ -2,7 +2,7 @@
 // Mapbox map components for DRIFT
 //   - MapPropertyDesigner: outline the driveway on satellite. One thing to do at a
 //     time: address, tap the corners, see the price, hazards. If nobody taps for
-//     30 seconds a finger demo plays (DrawDemo) and they can pick a size instead.
+//     30 seconds a finger demo plays (DrawDemo).
 //   - LiveMap: read-only satellite map with markers + route line.
 // Needs VITE_MAPBOX_TOKEN.
 // ============================================================
@@ -15,9 +15,8 @@ import "@mapbox/mapbox-gl-geocoder/dist/mapbox-gl-geocoder.css";
 import { C, FD, FB } from "./theme.js";
 import Icon from "./Icon.jsx";
 
-import { MAPBOX_TOKEN as TOKEN, MAP_ENABLED, plowMapUrl, SHOVEL_COLOR, hazardsChecked, sizeFeature, sizePicked } from "./mapConfig.js";
+import { MAPBOX_TOKEN as TOKEN, MAP_ENABLED, plowMapUrl, SHOVEL_COLOR, hazardsChecked } from "./mapConfig.js";
 import DrawDemo from "./DrawDemo.jsx";
-import { SIZES } from "./lib/estimate.js";
 if (TOKEN) mapboxgl.accessToken = TOKEN;
 export { MAP_ENABLED } from "./mapConfig.js";
 
@@ -32,7 +31,6 @@ const HAZARD_FILL = "#FF453A";
 const MARKER_SHADOW = "0 2px 6px rgba(0,0,0,.35)";
 
 const DEMO_AFTER_MS = 30000;               // no corner tapped for this long: play the finger demo
-const SIZE_CHOICES = SIZES.slice(0, 3);     // 1-car, 2-car, long. Huge ones need a real outline.
 const feetApart = (a, b) => Math.hypot((a.lat - b.lat) * 364000, (a.lng - b.lng) * 364000 * Math.cos((a.lat * Math.PI) / 180));
 
 const closeRing = (coords) => {
@@ -268,9 +266,8 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const hazKindRef = useRef(null);
   const [checked, setChecked] = useState(() => hazardsChecked(existing));
   const [draft, setDraft] = useState([]);    // [[lng,lat],...] current shape
-  const [sizePick, setSizePick] = useState(() => { const f = sizePicked(existing); return f ? { label: f.size, sqft: f.sqft } : null; }); // picked a size instead of drawing
   const [demo, setDemo] = useState(false);       // the finger demo is playing
-  const [stuck, setStuck] = useState(false);     // no taps for a while: offer sizes too
+  const [demoSeen, setDemoSeen] = useState(false); // it only starts by itself once
   const [searching, setSearching] = useState(false); // changing the address
   const [touches, setTouches] = useState(0);     // bumps when they pan or zoom, so the demo doesn't interrupt
   const [zones, setZones] = useState([]);    // [{ mode, coords }]
@@ -339,12 +336,12 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
     demoTimers.current.push(setTimeout(clearDemo, holdAt + 700));
   };
 
-  // Nobody tapped a corner for 30 seconds: play the finger demo and offer the sizes.
+  // Nobody tapped a corner for 30 seconds: play the finger demo.
   useEffect(() => {
-    if (!ready || !located || mode !== "plow" || draft.length || demo || stuck) return;
-    const t = setTimeout(() => { setDemo(true); setStuck(true); }, DEMO_AFTER_MS);
+    if (!ready || !located || mode !== "plow" || draft.length || demo || demoSeen) return;
+    const t = setTimeout(() => { setDemo(true); setDemoSeen(true); }, DEMO_AFTER_MS);
     return () => clearTimeout(t);
-  }, [ready, located, mode, draft.length, demo, stuck, touches]);
+  }, [ready, located, mode, draft.length, demo, demoSeen, touches]);
 
   // Keep a finished shape in view, and bring the price and next step on screen.
   const showShape = (coords) => {
@@ -392,7 +389,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
     const applyLocation = (lng, lat, placeName) => {
       // A different house: whatever they drew belongs to the old one.
       const moved = centerRef.current && feetApart(centerRef.current, { lng, lat }) > 300;
-      if (moved) { zonesRef.current = []; setZones([]); setHazards([]); setChecked(false); setSizePick(null); }
+      if (moved) { zonesRef.current = []; setZones([]); setHazards([]); setChecked(false); }
       centerRef.current = { lng, lat };
       setAddress((old) => placeName || (moved ? "" : old));
       setLocated(true); setSearching(false);
@@ -507,8 +504,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
 
   // area / price
   const plowCoords = zones.filter((z) => z.mode === "plow").map((z) => z.coords);
-  const outlined = plowCoords.length > 0;
-  const sqft = !outlined && sizePick ? sizePick.sqft : Math.round(plowCoords.reduce((s, c) => s + (c.length >= 3 ? area(polyFeature(c)) : 0), 0) * SQM_TO_SQFT);
+  const sqft = Math.round(plowCoords.reduce((s, c) => s + (c.length >= 3 ? area(polyFeature(c)) : 0), 0) * SQM_TO_SQFT);
   const price = onQuote ? onQuote(sqft) : null;
   const hasPlow = sqft > 0;
   const shovelZones = zones.filter((z) => z.mode === "shovel");
@@ -519,11 +515,9 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const closeShape = () => {
     if (draft.length < 3) return;
     const shape = { mode, coords: draft };
-    if (mode === "plow") setSizePick(null);
     setZones((z) => [...z, shape]); setDraft([]); setMode("idle"); showShape(shape.coords);
   };
-  const redraw = () => { setZones((z) => z.filter((x) => x.mode !== "plow")); setSizePick(null); setDraft([]); setMode("plow"); };
-  const pickSize = (s) => { setSizePick({ label: s.label, sqft: s.sqft }); setDraft([]); setDemo(false); setMode("idle"); };
+  const redraw = () => { setZones((z) => z.filter((x) => x.mode !== "plow")); setDraft([]); setMode("plow"); };
   const cancelDraw = () => { setDraft([]); setMode("idle"); setHazKind(null); };
   const pickHazard = (id) => {
     setHazKind(id); setDraft([]); setMode("hazard");
@@ -544,7 +538,6 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const done = () => {
     const zs = zones;
     const features = [
-      ...(!outlined && sizePick ? [sizeFeature(sizePick)] : []),
       ...zs.map((z) => polyFeature(z.coords, z.mode === "plow" ? { mode: "plow", hazardsChecked: true } : { mode: z.mode })),
       ...hazards.map((h) => {
         const props = { mode: "hazard", kind: h.kind, label: h.label || "Hazard" };
@@ -641,7 +634,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
           <div>
             <div style={{ font: `600 16px ${FB}`, color: C.ice }}>Your price</div>
             <div style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>
-              {outlined ? `${sqft.toLocaleString()} sq ft` : `${sizePick.label} driveway, about ${sqft.toLocaleString()} sq ft`} · you can change it when you book</div>
+              {sqft.toLocaleString()} sq ft · you can change it when you book</div>
           </div>
           {price != null && <div style={{ font: `700 36px ${FD}`, color: C.amber, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>${price}</div>}
         </div>
@@ -676,19 +669,6 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
             {draft.length > 0 && <button onClick={undoPoint} style={secondary(small)}><Icon e="undo" s={16} /> Undo last tap</button>}
             {(hasPlow || mode !== "plow") && <button onClick={cancelDraw} style={dangerOutline(small)}><XMark s={14} /> Cancel</button>}
           </div>
-          {/* can't get the hang of drawing? */}
-          {mode === "plow" && !hasPlow && stuck && !demo && !draft.length && (
-            <div style={{ marginTop: 4 }}>
-              <div style={{ font: `600 14px ${FB}`, color: C.ice, marginBottom: 8 }}>Having trouble? Pick a size instead</div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
-                {SIZE_CHOICES.map((z) => (
-                  <button key={z.id} onClick={() => pickSize(z)} style={secondary({ minHeight: 60, flexDirection: "column", gap: 2, padding: "0 6px" })}>
-                    <span>{z.label}</span>{onQuote && <span style={{ font: `500 13px ${FB}`, color: C.mist }}>${onQuote(z.sqft)}</span>}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       ) : mode === "hazpick" ? (
         <div style={{ marginTop: 10 }}>
@@ -769,8 +749,8 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       {/* less common tools, out of the way */}
       {hasPlow && !active && !shovelOnly && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0 14px", justifyContent: "center", marginTop: 4 }}>
-          <button onClick={redraw} style={text()}>{outlined ? "Redraw" : "Outline it instead"}</button>
-          {outlined && <button onClick={() => start("plow")} style={text()}>Add another area</button>}
+          <button onClick={redraw} style={text()}>Redraw</button>
+          <button onClick={() => start("plow")} style={text()}>Add another area</button>
           <button onClick={() => start("shovel")} style={text()}>Add shoveling</button>
           {!asking && <button onClick={() => setMode("hazpick")} style={text()}>Mark a hazard</button>}
         </div>

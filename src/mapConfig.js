@@ -37,22 +37,7 @@ export function staticMapUrl(features, center, w = 400, h = 300) {
 
 
 // Two pictures of a property: one for the plow, one for the shoveling (null if none is mapped).
-export const plowMapUrl = (features, center) => {
-  const list = (features || []).filter((f) => f.geometry && f.properties?.mode !== "shovel");
-  // Picked a size instead of outlining: a close-up with a pin on the house.
-  if (!list.some((f) => f.properties?.mode === "plow") && sizeOnly({ features }) && center) {
-    const at = `${center.lng},${center.lat}`;
-    return TOKEN ? `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/static/pin-l+ffb020(${at})/${at},18.6,0/400x300@2x?access_token=${TOKEN}` : null;
-  }
-  return staticMapUrl(list, center);
-};
-
-// Customers who can't draw can pick a driveway size instead. It's stored in the
-// property's features as an entry with no shape: { mode: "size", size: "2-car", sqft }.
-export const sizeFeature = (s) => ({ type: "Feature", geometry: null, properties: { mode: "size", size: s.label, sqft: s.sqft, hazardsChecked: true } });
-export const sizePicked = (p) => (p?.features || []).find((f) => f.properties?.mode === "size")?.properties || null;
-// The size they picked, when there's no driveway outline to follow. Otherwise null.
-export const sizeOnly = (p) => ((p?.features || []).some((f) => f.geometry && f.properties?.mode === "plow") ? null : sizePicked(p)?.size || null);
+export const plowMapUrl = (features, center) => staticMapUrl((features || []).filter((f) => f.properties?.mode !== "shovel"), center);
 export const shovelMapUrl = (features, center) => {
   const list = (features || []).filter((f) => f.properties?.mode === "shovel" || f.properties?.mode === "hazard");
   return list.some((f) => f.properties?.mode === "shovel") ? staticMapUrl(list, center) : null;
