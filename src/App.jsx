@@ -6210,12 +6210,14 @@ function OpenNowSheet({ here, onPick, onClose }) {
   const LIVE = isLive(state);
   const [rows, setRows] = useState(LIVE ? null : []);
   const [failed, setFailed] = useState(false);
+  const [mine, setMine] = useState(0); // booked with this same account: counted on the board, but not theirs to take
   useEffect(() => {
     if (!LIVE) return;
     let on = true;
     const load = () => listOpenJobs().catch((e) => ({ error: e })).then(({ data, error }) => {
       if (!on) return;
       setFailed(!!error);
+      if (!error) setMine((data || []).filter((r) => r.customer_id === state.userId).length);
       if (!error) setRows((data || []).filter((r) => r.customer_id !== state.userId).map((r) => rowToOrder(r)).filter((o) => fitsMe(state.driver, o)));
     });
     load(); const unsub = subscribeOpenJobs(load);
@@ -6232,8 +6234,10 @@ function OpenNowSheet({ here, onPick, onClose }) {
         {list.length ? "Tap a job to see the driveway and your pay. First driver to accept gets it." : "These are customers who need someone right now."}</p>
       {failed && !list.length ? <div style={{ font: `400 15px/1.45 ${FB}`, color: C.ice, padding: "6px 0 14px" }}>Can't load jobs right now. Check your signal, we'll keep trying.</div>
         : !rows ? <div style={{ display: "grid", gap: 8 }}><Skeleton h={64} r={14} /><Skeleton h={64} r={14} /></div>
-        : !list.length ? <div style={{ font: `400 15px/1.45 ${FB}`, color: C.ice, padding: "6px 0 14px" }}>Nothing open right now. Go online and your phone will ring when one comes in.</div>
+        : !list.length ? <div style={{ font: `400 15px/1.45 ${FB}`, color: C.ice, padding: "6px 0 14px" }}>{mine ? "Nothing else open right now." : "Nothing open right now."} Go online and your phone will ring when one comes in.</div>
         : <div style={{ display: "grid", gap: 8 }}>{list.map((j) => <JobRow key={j.jobId} job={j} here={here} onClick={() => onPick(j)} />)}</div>}
+      {mine > 0 && <div role="note" style={{ marginTop: 10, padding: "13px 14px", borderRadius: 14, background: C.amber + "14", border: `1px solid ${C.amber}55`, font: `400 14px/1.45 ${FB}`, color: C.ice }}>
+        <b>{mine === 1 ? "One open job is your own booking." : `${mine} open jobs are your own bookings.`}</b> Other drivers can see {mine === 1 ? "it" : "them"}, but you can't take a job from the account that booked it.</div>}
     </Sheet>
   );
 }
