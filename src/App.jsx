@@ -2177,6 +2177,46 @@ const heroChip = (tint) => ({ display: "inline-flex", alignItems: "center", gap:
 
 const CARD_BRANDS = { visa: "Visa", mastercard: "Mastercard", amex: "Amex", discover: "Discover", diners: "Diners Club", jcb: "JCB", unionpay: "UnionPay" };
 
+// One offer the customer can change: minus, type a number, plus, or go back to the suggested price.
+function OfferStepper({ label, value, max, suggested, onChange, onReset }) {
+  const [typing, setTyping] = useState(null);         // text in the box while typing
+  const fit = (n) => Math.min(max, Math.max(OFFER_MIN, n));
+  const step = { ...miniBtn, width: 44, minHeight: 44, padding: 0, borderRadius: 11 };
+  return (
+    <div style={{ marginTop: 8, background: C.night2, borderRadius: 13, padding: "6px 6px 6px 14px", border: `1.5px solid ${C.line}` }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: "block", font: `600 14px/1.3 ${FB}`, color: C.ice }}>{label}</span>
+          {value !== suggested && <button onClick={() => { onReset(); setTyping(null); }} style={{ background: "none", border: "none", cursor: "pointer", padding: "5px 0", textAlign: "left",
+            font: `600 13px ${FB}`, color: C.amber }}>Back to ${suggested}</button>}
+        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+          <button onClick={() => onChange(fit(value - OFFER_STEP))} aria-label={`Lower: ${label}`} disabled={value <= OFFER_MIN}
+            style={{ ...step, opacity: value <= OFFER_MIN ? .4 : 1 }}><Icon e="minus" s={16} /></button>
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "center", minWidth: 62, height: 44,
+            borderRadius: 11, background: C.slate, border: `1px solid ${C.line}`, cursor: "text", padding: "0 6px" }}>
+            <span style={{ font: `800 20px ${FD}`, color: C.mist }}>$</span>
+            <input type="text" inputMode="numeric" pattern="[0-9]*" aria-label={`${label} in dollars`}
+              value={typing ?? String(value)}
+              onFocus={(e) => { setTyping(String(value)); e.target.select(); }}
+              onChange={(e) => {
+                const v = e.target.value.replace(/\D/g, "").slice(0, 3);
+                setTyping(v);
+                if (parseInt(v, 10) >= OFFER_MIN) onChange(fit(parseInt(v, 10)));
+              }}
+              onBlur={() => { const n = parseInt(typing, 10); if (n && fit(n) !== value) onChange(fit(n)); setTyping(null); }}
+              onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+              style={{ width: `${Math.max(2, String(typing ?? value).length)}ch`, border: "none", outline: "none",
+                background: "transparent", padding: 0, font: `800 20px ${FD}`, color: C.ice, textAlign: "center" }} />
+          </label>
+          <button onClick={() => onChange(fit(value + OFFER_STEP))} aria-label={`Raise: ${label}`} disabled={value >= max}
+            style={{ ...step, opacity: value >= max ? .4 : 1 }}><Icon e="plus" s={16} /></button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function RiderHome({ go }) {
   const { state, dispatch } = useStore();
   const LIVE = isLive(state);
@@ -2212,15 +2252,15 @@ function RiderHome({ go }) {
   const linearFt = prop?.sidewalkFt || 80;
   // The customer names the price. DRIFT only recommends (by square footage).
   const [offer, setOffer] = useState(null);           // null = use the Recommended tier
-  const [typing, setTyping] = useState(null);         // text in the price box while typing
+  const [shovelOffer, setShovelOffer] = useState(null); // the shoveling's own offer; null = suggested
   // Read the auto-plow "it snowed" context once (set when they tapped the nudge).
   const [autoCtx] = useState(() => { const v = autoPlowBookContext; autoPlowBookContext = false; return v; });
-  useEffect(() => { setOffer(null); setTyping(null); }, [jobType, prop?.id]);
+  useEffect(() => { setOffer(null); setShovelOffer(null); }, [jobType, prop?.id]);
   // Snow on the ground — pre-filled from the weather service until the customer picks one.
   const [depth, setDepthState] = useState("light");
   const [depthNote, setDepthNote] = useState(null);
   const depthTouched = useRef(false);
-  const setDepth = (id) => { depthTouched.current = true; setDepthState(id); setOffer(null); setTyping(null); };
+  const setDepth = (id) => { depthTouched.current = true; setDepthState(id); setOffer(null); setShovelOffer(null); };
   useEffect(() => {
     let on = true;
     fetchSnowForecast().then((f) => {
@@ -2232,10 +2272,14 @@ function RiderHome({ go }) {
   }, []);
   const walkSqft = shovelSqft(prop);
   const qRec = quoteJob({ jobType, sqft, linearFt, property: prop, salt, depth });
+  const shovelRec = quoteJob({ jobType: "sidewalk", property: prop, salt, depth });
   const shovelAdd = (salted) => quoteJob({ jobType: "sidewalk", property: prop, salt: salted, depth }).suggested;
   const carAdd = quoteJob({ jobType: "digout", property: prop, depth }).standardOffer;
+  // The plow, shoveling and dig-out share one $500 limit, and the plow always keeps at least the minimum.
+  const carPart = addCar ? carAdd : 0;
+  const shovelNow = Math.min(OFFER_MAX - OFFER_MIN - carPart, shovelOffer ?? shovelRec.suggested);
   const extras = jobType !== "driveway" ? [] : [
-    ...(addShovel && walkSqft > 0 ? [{ type: "shovel", offer: shovelAdd(salt), sqft: walkSqft, salt }] : []),
+    ...(addShovel && walkSqft > 0 ? [{ type: "shovel", offer: shovelNow, sqft: walkSqft, salt }] : []),
     ...(addCar ? [{ type: "digout", offer: carAdd, sqft: 0, salt: false }] : []),
   ];
   const extrasOffer = extras.reduce((sum, x) => sum + x.offer, 0);
@@ -2252,7 +2296,9 @@ function RiderHome({ go }) {
   // One-tap extras (dig-out, jump-start, quick sidewalk) book at the Standard
   // suggestion so their totals match what they used to cost. Price shown on the button.
   const quickQuote = (type) => { const qq = quoteJob({ jobType: type, linearFt, property: prop, depth }); return withOffer(qq, qq.standardOffer); };
-  const bump = (d) => setOffer(Math.min(mainMax, Math.max(OFFER_MIN, mainOffer + d)));
+  const hasShovel = extras.some((x) => x.type === "shovel");
+  const lowParts = [mainOffer < qRec.standardOffer && [hasShovel ? "Plow offers" : "Offers", qRec.standardOffer],
+    hasShovel && shovelNow < shovelRec.standardOffer && ["Shoveling offers", shovelRec.standardOffer]].filter(Boolean);
   const animPrice = useCountUp(q.riderTotal);
   const first = state.profile.name ? state.profile.name.split(" ")[0] : null;
   const jt = JOB_TYPES[jobType];
@@ -2601,13 +2647,13 @@ function RiderHome({ go }) {
                 {/* extras: one booking, one set of fees */}
                 {jobType === "driveway" && !needsHazards && (
                   <div style={{ marginTop: 16, borderRadius: 14, border: `1px solid ${C.line}`, background: C.night2, overflow: "hidden" }}>
-                    <ExtraRow icon="broom" title="Add shoveling or snowblowing" on={extras.some((x) => x.type === "shovel")} price={walkSqft > 0 ? shovelAdd(salt) : null}
+                    <ExtraRow icon="broom" title="Add shoveling or snowblowing" on={hasShovel} price={walkSqft > 0 ? shovelNow : null}
                       sub={walkSqft > 0 ? `Sidewalks, patio, porch · ${walkSqft.toLocaleString()} sq ft` : "Sidewalks, patio, porch. Map it to see the price."}
                       onTap={() => (walkSqft > 0 ? setAddShovel((v) => !v) : mapShovel())} mapIt={!(walkSqft > 0)} />
                     {addShovel && walkSqft > 0 && (
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "0 14px 10px 50px" }}>
                         <label style={{ display: "flex", alignItems: "center", gap: 9, minHeight: 40, cursor: "pointer", font: `500 14px ${FB}`, color: C.ice }}>
-                          <input type="checkbox" checked={salt} onChange={(e) => setSalt(e.target.checked)} style={{ width: 20, height: 20, accentColor: C.push }} />
+                          <input type="checkbox" checked={salt} onChange={(e) => { setSalt(e.target.checked); setShovelOffer(null); }} style={{ width: 20, height: 20, accentColor: C.push }} />
                           Salt it too (+${shovelAdd(true) - shovelAdd(false)})</label>
                         <button onClick={mapShovel} style={{ background: "none", border: "none", cursor: "pointer", minHeight: 40, padding: 0, font: `600 13.5px ${FB}`, color: C.amber }}>Edit areas</button>
                       </div>
@@ -2619,7 +2665,7 @@ function RiderHome({ go }) {
                 )}
                 {jobType === "sidewalk" && !needsHazards && (
                   <label style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 46, marginTop: 14, cursor: "pointer", font: `500 14.5px ${FB}`, color: C.ice }}>
-                    <input type="checkbox" checked={salt} onChange={(e) => { setSalt(e.target.checked); setOffer(null); setTyping(null); }} style={{ width: 20, height: 20, accentColor: C.push }} />
+                    <input type="checkbox" checked={salt} onChange={(e) => { setSalt(e.target.checked); setOffer(null); }} style={{ width: 20, height: 20, accentColor: C.push }} />
                     Salt it too (+${shovelAdd(true) - shovelAdd(false)})</label>
                 )}
 
@@ -2663,7 +2709,7 @@ function RiderHome({ go }) {
                 {/* two quiet links: change the offer, or see what it's made of */}
                 {!needsHazards && (
                   <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "0 22px", marginTop: 8 }}>
-                    {[["Change my offer", adjust, () => { setAdjust(v => !v); setShowBreak(false); }],
+                    {[[hasShovel ? "Change my offers" : "Change my offer", adjust, () => { setAdjust(v => !v); setShowBreak(false); }],
                       ["What's in this price?", showBreak, () => { setShowBreak(v => !v); setAdjust(false); }]].map(([label, on, tap]) => (
                       <button key={label} onClick={tap} aria-expanded={on} style={{ background: "none", border: "none", cursor: "pointer", minHeight: 44, padding: 0,
                         font: `600 14px ${FB}`, color: on ? C.ice : C.mist, textDecoration: "underline", textUnderlineOffset: 4, textDecorationColor: C.line,
@@ -2673,50 +2719,19 @@ function RiderHome({ go }) {
                 )}
                 {adjust && !needsHazards && (
                   <div style={{ marginTop: 6, animation: "fadeIn .2s ease" }}>
-                    {/* custom amount */}
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8,
-                      background: C.night2, borderRadius: 13, padding: "6px 6px 6px 14px",
-                      border: `1.5px solid ${C.line}` }}>
-                      <span style={{ font: `600 14px ${FB}`, color: C.ice }}>{extras.length ? "Offer for the plow" : "Offer to your driver"}</span>
-                      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                        <button onClick={() => bump(-OFFER_STEP)} aria-label="Lower offer" disabled={mainOffer <= OFFER_MIN}
-                          style={{ ...miniBtn, width: 40, minHeight: 40, padding: 0, borderRadius: 11, opacity: mainOffer <= OFFER_MIN ? .4 : 1 }}><Icon e="minus" s={16} /></button>
-                        <label style={{ display: "flex", alignItems: "center", justifyContent: "center", minWidth: 66, height: 40,
-                          borderRadius: 11, background: C.slate, border: `1px solid ${C.line}`, cursor: "text", padding: "0 6px" }}>
-                          <span style={{ font: `800 20px ${FD}`, color: C.mist }}>$</span>
-                          <input type="text" inputMode="numeric" pattern="[0-9]*" aria-label="Your offer in dollars"
-                            value={typing ?? String(mainOffer)}
-                            onFocus={(e) => { setTyping(String(mainOffer)); e.target.select(); }}
-                            onChange={(e) => {
-                              const v = e.target.value.replace(/\D/g, "").slice(0, 3);
-                              setTyping(v);
-                              const n = parseInt(v, 10);
-                              if (n >= OFFER_MIN) setOffer(Math.min(mainMax, n));
-                            }}
-                            onBlur={() => {
-                              const n = parseInt(typing, 10);
-                              if (n) setOffer(Math.min(mainMax, Math.max(OFFER_MIN, n)));
-                              setTyping(null);
-                            }}
-                            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                            style={{ width: `${Math.max(2, String(typing ?? mainOffer).length)}ch`, border: "none", outline: "none",
-                              background: "transparent", padding: 0, font: `800 20px ${FD}`, color: C.ice, textAlign: "center" }} />
-                        </label>
-                        <button onClick={() => bump(OFFER_STEP)} aria-label="Raise offer"
-                          style={{ ...miniBtn, width: 40, minHeight: 40, padding: 0, borderRadius: 11 }}><Icon e="plus" s={16} /></button>
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "8px 4px 0", font: `400 13px/1.4 ${FB}`, color: C.mist }}>
-                      <span>Plus ${CALLOUT_FEE + DRIFT_FEE} in fees. Drivers choose which offers to take.</span>
-                      {mainOffer !== qRec.suggested && <button onClick={() => { setOffer(null); setTyping(null); }} style={{ background: "none", border: "none", cursor: "pointer", padding: "6px 0", flexShrink: 0,
-                        font: `600 13px ${FB}`, color: C.amber }}>Back to ${qRec.suggested}</button>}
-                    </div>
-                    {q.low && (
+                    {/* the plow and the shoveling each have their own offer */}
+                    <OfferStepper label={extras.length ? "Offer for the plow" : "Offer to your driver"} value={mainOffer} max={mainMax} suggested={qRec.suggested}
+                      onChange={setOffer} onReset={() => setOffer(null)} />
+                    {hasShovel && <OfferStepper label={salt ? "Offer for shoveling + salt" : "Offer for shoveling"} value={shovelNow} suggested={shovelRec.suggested}
+                      max={Math.max(OFFER_MIN, OFFER_MAX - mainOffer - carPart)} onChange={setShovelOffer} onReset={() => setShovelOffer(null)} />}
+                    <div style={{ padding: "8px 4px 0", font: `400 13px/1.4 ${FB}`, color: C.mist }}>
+                      Plus ${CALLOUT_FEE + DRIFT_FEE} in fees{extras.length ? ", charged once" : ""}. Drivers choose which offers to take.</div>
+                    {lowParts.length > 0 && (
                       <div role="note" style={{ display: "flex", gap: 9, alignItems: "flex-start", marginTop: 8, padding: "10px 12px",
                         borderRadius: 12, background: C.amber + "12", border: `1px solid ${C.amber}40` }}>
                         <span style={{ color: C.amber, display: "flex", marginTop: 1 }}><Icon e="warning" s={15} /></span>
                         <span style={{ font: `400 13.5px/1.45 ${FB}`, color: C.mist }}>
-                          Offers under ${qRec.standardOffer} can take longer to get picked up — drivers choose which jobs to accept, especially mid-storm.</span>
+                          {lowParts.map(([what, min], i) => `${i ? what.toLowerCase() : what} under $${min}`).join(" and ")} can take longer to get picked up — drivers choose which jobs to accept, especially mid-storm.</span>
                       </div>
                     )}
 
@@ -3928,7 +3943,12 @@ function AddExtrasSheet({ o, left, picked, go, onClose, onAdded }) {
   const [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const price = (s) => quoteJob({ jobType: "sidewalk", property: prop, salt: s, depth }).suggested;
   const carPrice = quoteJob({ jobType: "digout", property: prop || o.property, depth }).standardOffer;
-  const extras = [...(shovel && walk > 0 ? [{ type: "shovel", offer: price(salt), sqft: walk, salt }] : []), ...(car ? [{ type: "digout", offer: carPrice }] : [])];
+  // Their own offer for the shoveling (null = suggested). One booking tops out at $500 in offers.
+  const [shovelOffer, setShovelOffer] = useState(null);
+  const shovelRec = quoteJob({ jobType: "sidewalk", property: prop, salt, depth });
+  const shovelMax = Math.max(OFFER_MIN, OFFER_MAX - Math.round(Number(o.quote?.offer || 0)) - (car ? carPrice : 0));
+  const shovelNow = shovelOffer == null ? shovelRec.suggested : Math.min(shovelMax, shovelOffer);
+  const extras = [...(shovel && walk > 0 ? [{ type: "shovel", offer: shovelNow, sqft: walk, salt }] : []), ...(car ? [{ type: "digout", offer: carPrice }] : [])];
   const add = extras.reduce((t, x) => t + x.offer, 0), total = Math.round(Number(o.quote?.riderTotal || 0));
   const map = () => { editPropertyOnOpen = prop.id; editShovel = { forJob: o.jobId, salt, car }; go?.("props"); };
   const send = async () => {
@@ -3945,16 +3965,21 @@ function AddExtrasSheet({ o, left, picked, go, onClose, onAdded }) {
       <p style={{ ...sub, margin: "0 0 14px" }}>Drivers will see one job at your address.</p>
       <div style={{ borderRadius: 14, border: `1px solid ${C.line}`, background: C.night2, overflow: "hidden" }}>
         {left.includes("shovel") && prop && <>
-          <ExtraRow icon="broom" title="Shoveling" on={shovel && walk > 0} price={walk > 0 ? price(salt) : null} mapIt={!(walk > 0)}
+          <ExtraRow icon="broom" title="Shoveling" on={shovel && walk > 0} price={walk > 0 ? shovelNow : null} mapIt={!(walk > 0)}
             sub={walk > 0 ? `Sidewalks, patio, porch · ${walk.toLocaleString()} sq ft` : "Sidewalks, patio, porch. Map it to see the price."} onTap={() => (walk > 0 ? setShovel((v) => !v) : map())} />
           {shovel && walk > 0 && (
             <label style={{ display: "flex", alignItems: "center", gap: 9, minHeight: 44, padding: "0 14px 8px 50px", cursor: "pointer", font: `500 14px ${FB}`, color: C.ice }}>
-              <input type="checkbox" checked={salt} onChange={(e) => setSalt(e.target.checked)} style={{ width: 20, height: 20, accentColor: C.push }} /> Salt it too (+${price(true) - price(false)})</label>
+              <input type="checkbox" checked={salt} onChange={(e) => { setSalt(e.target.checked); setShovelOffer(null); }} style={{ width: 20, height: 20, accentColor: C.push }} /> Salt it too (+${price(true) - price(false)})</label>
           )}
         </>}
         {left.includes("digout") && <><div style={{ height: 1, background: C.line }} />
           <ExtraRow icon="car" title="Dig out a car" on={car} price={carPrice} sub="Parked and buried by the plow" onTap={() => setCar((v) => !v)} /></>}
       </div>
+      {shovel && walk > 0 && <>
+        <OfferStepper label={salt ? "Offer for shoveling + salt" : "Offer for shoveling"} value={shovelNow} max={shovelMax} suggested={shovelRec.suggested}
+          onChange={setShovelOffer} onReset={() => setShovelOffer(null)} />
+        {shovelNow < shovelRec.standardOffer && <p role="note" style={{ font: `400 13px/1.45 ${FB}`, color: C.mist, margin: "8px 4px 0" }}>Shoveling offers under ${shovelRec.standardOffer} can take longer to get picked up.</p>}
+      </>}
       {err && <div role="alert" style={{ marginTop: 12, font: `500 14px/1.45 ${FB}`, color: C.danger }}>{err}</div>}
       <div style={{ marginTop: 14 }}><Btn full kind="good" onClick={send} disabled={busy || !add}>{busy ? "Adding…" : add ? `Add for $${add} · new total $${total + add}` : "Pick something to add"}</Btn></div>
       <p style={{ font: `400 12.5px/1.45 ${FB}`, color: C.mist, textAlign: "center", margin: "9px 4px 0" }}>We'll swap your card hold for the new total. You still pay only when it's done.</p>
