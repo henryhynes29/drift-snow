@@ -49,6 +49,15 @@ async function pay(action, body) {
 export const fetchDriverCards = (driverIds) => pay("driver-card", { driverIds });
 // Customer: hold the card for a posted offer. -> { clientSecret, amount } | { required:false } | { alreadyAuthorized }
 export const startHold = (jobId) => pay("hold", { jobId });
+// Customer: one-tap booking. Holds the saved card named on the button, for the total on the button.
+// -> { authorized, job } | { needsCard, reason } (nothing held: open the card form)
+export const holdSavedCard = (jobId, pm, expect) => pay("hold", { jobId, pm, expect });
+// The card a one-tap booking uses: their default, or else the newest one that hasn't expired.
+export function pickCard({ cards, defaultId } = {}) {
+  const now = new Date(), ym = now.getFullYear() * 12 + now.getMonth() + 1;
+  const ok = (cards || []).filter((c) => c.last4 && c.expYear * 12 + c.expMonth >= ym);
+  return ok.find((c) => c.id === defaultId) || ok[0] || null;
+}
 // Customer: after the card form succeeds, put the offer in front of drivers.
 export const confirmHold = (jobId) => pay("confirm-hold", { jobId });
 // Customer: cancel (or expire) an offer and release the card hold.

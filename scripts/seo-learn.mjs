@@ -39,12 +39,12 @@ const FAQ = {
   lead: "Everything about booking a plow in Duluth, Superior, Hermantown, Proctor, Esko and Cloquet, and about driving for DRIFT. Can't find it? Email driftplowing@gmail.com.",
   sections: [
     { id: "booking", title: "Booking a plow", qs: [
-      ["How do I book a snow plow with DRIFT?", "Open driftplowing.com, map your driveway on the satellite map once (outline where to plow and where the snow goes), and you'll get a recommended price. When it snows, tap once to send your request to local drivers. You'll see when one accepts and can watch them head over."],
+      ["How do I book a snow plow with DRIFT?", "Open driftplowing.com, map your driveway on the satellite map once (outline your driveway and mark any hazards), and you'll get a recommended price. When it snows, tap once to send your request to local drivers. You'll see when one accepts and can watch them head over."],
       ["Do I need to download an app?", "No app store needed. DRIFT runs in your phone's browser, and you can add it to your home screen so it opens like a regular app and can send you notifications."],
       ["How fast can a plow get to me?", "Your request goes to drivers nearby right away. How fast depends on how many drivers are out and how busy the storm is. Offering a bit more than the recommended price usually gets you picked up first."],
       ["Can I schedule a plow before a storm?", "Yes. Pick a day and a 2-hour window up to 6 days ahead. Drivers add scheduled jobs to their routes the night before, and they have to check in before the window starts."],
-      ["Do I have to be home?", "No. Your map shows the driver exactly what to plow, where to put the snow and what to avoid. You'll get before and after photos when it's done."],
-      ["What happens if no driver takes my request?", "Your request stays open for 20 minutes. If nobody accepts, it expires and the hold on your card is released. You aren't charged."],
+      ["Do I have to be home?", "No. Your map shows the driver exactly what to plow and what to avoid. You'll get before and after photos when it's done."],
+      ["What happens if no driver takes my request?", "Your request stays open until a driver takes it or you cancel. If nobody takes it within 6 days, the hold on your card is released. You aren't charged."],
       ["Can I book for a parent or a second property?", "Yes. Add each address as its own property in the app and book whichever one needs plowing."],
     ] },
     { id: "pricing", title: "Prices and fees", qs: [
@@ -63,7 +63,7 @@ const FAQ = {
     ] },
     { id: "property", title: "Your driveway, hazards and damage", qs: [
       ["Why do I have to mark hazards?", "Drivers can't see what's under the snow. Marking curbs, raised concrete, well caps, septic covers, landscaping and anything else a plow could hit is the best way to avoid damage. You only do it once."],
-      ["Where does the snow go?", "Wherever you mark on your map. In Duluth it's against city rules to push snow into the street or alley, and Minnesota law doesn't allow snow on public roads, so mark a spot on your own property."],
+      ["Where does the snow go?", "Your driver piles it on your property. Want it in a certain spot? Add a note when you book. In Duluth it's against city rules to push snow into the street or alley, and Minnesota law doesn't allow snow on public roads."],
       ["What if something gets damaged?", "Report it in the app right away, within 48 hours, with photos. Drivers are independent businesses, and anything you didn't mark on your map is at your own risk, which is why marking hazards matters."],
       ["My driveway is steep. Is that okay?", "Yes. Mark how steep it is when you set up and the recommended price goes up a little so drivers want the job."],
       ["Do you plow gravel driveways?", "Yes. Mark the surface as gravel so drivers know before they accept."],
@@ -135,7 +135,7 @@ const ARTICLES = [
 <h2 id="founder">Built by a local</h2>
 <p>DRIFT was founded in Duluth by a Minnesota Army National Guardsman who also runs a local exterior-cleaning business. It's built by someone who lives here, plows here, and got tired of watching neighbors get stuck every storm. This is a local operation, not a national app parachuting into the Northland.</p>
 <h2 id="how">How it works</h2>
-<p>For homeowners: open the app, outline your driveway on a satellite map, set where the snow goes, and book. For drivers: it's a flexible way to earn with a truck you already own — you keep 80% of every offer, the full call-out fee, and 100% of tips, and you work your own schedule.</p>
+<p>For homeowners: open the app, outline your driveway on a satellite map, mark any hazards, and book. For drivers: it's a flexible way to earn with a truck you already own — you keep 80% of every offer, the full call-out fee, and 100% of tips, and you work your own schedule.</p>
 <h2 id="where">Where we serve</h2>
 <p>DRIFT covers Duluth, Superior, Hermantown, Cloquet, Proctor and Esko — the greater Twin Ports and Northland. ${L("snow-plowing-duluth-mn", "See snow plowing in Duluth")} or ${L("plow-jobs-duluth-mn", "sign up to drive")}.</p>`,
     faq: [
@@ -533,7 +533,7 @@ const HOODS = [
     localTitle: "Plowing the <em>east end</em>",
     local: `<p>Lakeside and Lester Park are mostly homes with driveways, alley garages and sidewalks out front, which means two clocks start when it snows: getting the car out, and the 24-hour sidewalk rule.</p>
 <p><b>Do both in one trip.</b> Add sidewalk clearing to your driveway booking and the same driver handles both.</p>
-<p><b>Alley garages.</b> Outline the apron in front of the garage and mark where the snow goes. It can't go in the alley.</p>`,
+<p><b>Alley garages.</b> Outline the apron in front of the garage, and add a note about where to pile the snow. It can't go in the alley.</p>`,
     faq: HOOD_FAQ("Lakeside and Lester Park"),
   }),
   hood({
@@ -591,7 +591,7 @@ const HOODS = [
     lead: "The West Hillside's steep streets and alley garages, cleared by a local plow that sees the slope before it accepts.",
     localTitle: "Plowing the <em>West Hillside</em>",
     local: `<p>Lincoln Park climbs the hill west of downtown, with steep streets, alley garages and sidewalks out front — a lot going on when it snows. Mark your slope and what you want cleared, and drivers see it all before accepting.</p>
-<p><b>Alley garages.</b> Outline the alley apron and parking pad along with the driveway, and mark where the snow goes. It can't be pushed into the alley or the street.</p>
+<p><b>Alley garages.</b> Outline the alley apron and parking pad along with the driveway, and add a note about where to pile the snow. It can't be pushed into the alley or the street.</p>
 <p><b>Steep is in the price.</b> Mark how steep your drive is and the recommended price nudges up so a driver wants the job in the first place.</p>`,
     faq: HOOD_FAQ("Lincoln Park"),
   }),
@@ -609,12 +609,12 @@ const JOBS = {
     title: "Snow Plow Driver (Independent Contractor)",
     datePosted: "2026-10-21", validThrough: "2027-04-30T23:59",
     towns: [["Duluth", "MN"], ["Hermantown", "MN"], ["Superior", "WI"]],
-    description: "<p>Have a truck with a plow? Pick up paid residential driveway and sidewalk snow removal jobs around Duluth, Hermantown, Superior, Cloquet, Proctor and Esko through the DRIFT app. This is independent contractor work: you choose when you go online and which jobs you take.</p><p><b>How it works:</b> homeowners map their driveway, mark hazards and where the snow goes, and post a job. You see the pay, the distance, the size and the property map before you accept. Plow it, take before and after photos, and get paid through Stripe.</p><p><b>Pay:</b> 80% of the customer's offer, plus the full $10 call-out fee and 100% of tips. Pay varies by job.</p><p><b>What you need:</b> a truck with a plow (or a snowblower for sidewalk jobs), a driver's license and vehicle registration, your own insurance that covers plowing for pay, and a smartphone.</p><p>Free to sign up. You can see open jobs before you fill anything out.</p>",
+    description: "<p>Have a truck with a plow? Pick up paid residential driveway and sidewalk snow removal jobs around Duluth, Hermantown, Superior, Cloquet, Proctor and Esko through the DRIFT app. This is independent contractor work: you choose when you go online and which jobs you take.</p><p><b>How it works:</b> homeowners map their driveway, mark hazards, and post a job. You see the pay, the distance, the size and the property map before you accept. Plow it, take before and after photos, and get paid through Stripe.</p><p><b>Pay:</b> 80% of the customer's offer, plus the full $10 call-out fee and 100% of tips. Pay varies by job.</p><p><b>What you need:</b> a truck with a plow (or a snowblower for sidewalk jobs), a driver's license and vehicle registration, your own insurance that covers plowing for pay, and a smartphone.</p><p>Free to sign up. You can see open jobs before you fill anything out.</p>",
   },
   facts: [["80%", "Of every offer, plus a $10 call-out"], ["100%", "Of tips go to you"], ["$0", "To sign up"]],
   body: `
 <h2 id="what">What the work is</h2>
-<p>Homeowners map their driveway, mark hazards and where the snow goes, and post a job when it snows. You see the pay, the distance, the size and the property map before you accept. Plow it, snap before and after photos, and you're paid through Stripe.</p>
+<p>Homeowners map their driveway, mark hazards, and post a job when it snows. You see the pay, the distance, the size and the property map before you accept. Plow it, snap before and after photos, and you're paid through Stripe.</p>
 <h2 id="pay">What it pays</h2>
 <p>You get 80% of the customer's offer, the full $10 call-out fee and every tip. On a typical two-car driveway that's around $${DRV} before tips. ${L("learn/how-much-do-snow-plow-drivers-make-duluth", "See the per-storm math")}.</p>
 <h2 id="need">What you need</h2>

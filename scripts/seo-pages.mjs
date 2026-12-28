@@ -247,7 +247,7 @@ const stepsSection = () => `<section><div class="wrap">
   <div class="mono">How it works</div>
   <h2>Booked in a minute</h2>
   <div class="steps">
-    <div class="step"><div class="ic">${svg("pin", 21)}</div><h3>Map it once</h3><p>Outline your driveway, walks and where snow goes on a satellite map.</p></div>
+    <div class="step"><div class="ic">${svg("pin", 21)}</div><h3>Map it once</h3><p>Outline your driveway and walks on a satellite map.</p></div>
     <div class="step"><div class="ic">${svg("cash", 21)}</div><h3>Get your price</h3><p>We recommend a fair price from the size, slope and snow. Offer what the job is worth to you.</p></div>
     <div class="step"><div class="ic">${svg("truck", 21)}</div><h3>A local plow rolls out</h3><p>An independent driver nearby accepts. Watch the truck on the map and message them.</p></div>
     <div class="step"><div class="ic">${svg("camera", 21)}</div><h3>Pay when it's done</h3><p>Your card is charged only after the job, with before and after photos.</p></div>

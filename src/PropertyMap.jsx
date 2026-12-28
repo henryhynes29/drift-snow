@@ -599,10 +599,9 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const shovelOnly = focus === "shovel" && hasPlow;
 
   // ---- guided progress: keeps every step, but always shows what's next ----
-  // 4 steps: driveway → where snow goes → hazards marked/none → confirm.
+  // 3 steps: driveway → hazards marked/none → done. (Snow-pile spots drawn before Dec 2026 still show.)
   const steps = [
     { key: "drive", label: "Your driveway", done: hasPlow },
-    { key: "push", label: "Where snow goes", done: pushCount > 0 },
     { key: "haz", label: "Hazards", done: hazards.length > 0 || checked },
     { key: "done", label: "Done", done: hasPlow && checked && !pending },
   ];
@@ -610,7 +609,6 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const nextHint =
     !located ? "Search your address in the box on the map, or tap “Use my location” to begin."
     : !hasPlow ? "Tap “Draw driveway”, then tap each corner of your driveway."
-    : pushCount === 0 ? "Next: tap “Snow goes here” and mark where the plow should pile snow."
     : !(hazards.length || checked) ? "Last step: is there anything a plow could hit?"
     : "All set — tap Save below.";
 
@@ -750,10 +748,6 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
               <button onClick={() => start("plow")} disabled={!located} style={located ? secondary() : disabledBtn()}>
                 <Icon e="plowtruck" s={18} color={located ? C.plow : undefined} /> {hasPlow ? "Add driveway" : "Draw driveway"}
               </button>
-              <button onClick={() => start("push")} disabled={!located}
-                style={located && hasPlow && pushCount === 0 ? primary() : located ? secondary() : disabledBtn()}>
-                <Icon e="pin" s={18} color={located && !(hasPlow && pushCount === 0) ? C.push : undefined} /> Snow goes here
-              </button>
             </div>
           )}
           {located && hasPlow && (
@@ -761,8 +755,8 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
               <Icon e="broom" s={16} color={focus === "shovel" && !shovelZones.length ? undefined : SHOVEL_COLOR} /> {shovelZones.length ? "Add another shoveling area" : "Add sidewalk, patio or porch"}</button>
           )}
           {!shovelOnly && <button onClick={() => setMode("hazpick")} disabled={!located}
-            style={located && hasPlow && pushCount > 0 && !(hazards.length || checked) ? primary() : located ? secondary() : disabledBtn()}>
-            <Icon e="cone" s={16} color={located && !(hasPlow && pushCount > 0 && !(hazards.length || checked)) ? C.danger : undefined} /> Mark a hazard
+            style={located && hasPlow && !(hazards.length || checked) ? primary() : located ? secondary() : disabledBtn()}>
+            <Icon e="cone" s={16} color={located && !(hasPlow && !(hazards.length || checked)) ? C.danger : undefined} /> Mark a hazard
           </button>}
           {located && hasPlow && !hazards.length && !checked && (
             <button onClick={() => setChecked(true)} style={secondary()}><Icon e="check" s={16} /> Nothing to mark</button>
@@ -813,7 +807,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
         padding: "14px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
         <div>
           <div style={{ font: `400 12px ${FB}`, color: C.mist, marginBottom: 3 }}>
-            {plowCount} plow · {pushCount} push · {hazards.length} hazard{hazards.length !== 1 ? "s" : ""}{hasPlow ? ` · ${sqft.toLocaleString()} sq ft` : ""}{shovelFt > 0 ? ` · ${shovelFt.toLocaleString()} sq ft to shovel` : ""}</div>
+            {plowCount} plow area{plowCount !== 1 ? "s" : ""} · {pushCount > 0 ? `${pushCount} snow pile · ` : ""}{hazards.length} hazard{hazards.length !== 1 ? "s" : ""}{hasPlow ? ` · ${sqft.toLocaleString()} sq ft` : ""}{shovelFt > 0 ? ` · ${shovelFt.toLocaleString()} sq ft to shovel` : ""}</div>
           <div style={{ font: `600 15px ${FB}`, color: C.ice }}>{hasPlow ? "Total to plow · you can change it when you book" : "Outline your driveway to see the price"}</div>
         </div>
         <div style={{ font: `700 30px ${FD}`, color: hasPlow ? C.amber : C.mistDim, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>

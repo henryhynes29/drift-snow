@@ -84,7 +84,11 @@ export async function snowCheck({ force = false } = {}) {
 // Auto-plow (notify-to-confirm): when snow that has ALREADY fallen crosses a
 // property's threshold, nudge that customer with a one-tap "send my plow" — we
 // never charge without their tap. One nudge per property per storm (24h cooldown).
+// OFF for now (Henry, Dec 27 2026): not offered in the app, so nobody gets these alerts.
+// To bring it back, turn this on AND AUTO_PLOW_ON in src/App.jsx.
+const AUTO_PLOW_ON = false;
 export async function autoPlowCheck({ force = false } = {}) {
+  if (!AUTO_PLOW_ON) return { skipped: "off" };
   if (!admin) return { skipped: "no database" };
   const f = await forecastSnow({ fresh: true });
   const fell = Number(f.last24 || 0);
