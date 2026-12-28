@@ -5,12 +5,14 @@
 //   node scripts/seo-pages.mjs
 //
 // Every price on these pages comes from src/lib/estimate.js (same math as the app).
-import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PAGES as BASE_PAGES, SITE, UPDATED } from "./seo-content.mjs";
 import { LEARN_PAGES } from "./seo-learn.mjs";
 import { DOCS, LEGAL_UPDATED, EMAIL } from "../src/legal.js";
+import { JOB_PHOTOS } from "./job-photos.mjs";
 const PAGES = [...BASE_PAGES, ...LEARN_PAGES];
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -19,6 +21,26 @@ const PUB = join(ROOT, "public");
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const url = (slug) => `${SITE}/${slug ? slug + "/" : ""}`;
 const APP = "/?go=book"; // opens the app straight to booking
+
+// Real "last updated" dates. A page's date only moves when the words on that page change,
+// so Google and Bing can trust it. Saved in scripts/seo-dates.json (commit that file).
+const DATES_FILE = join(ROOT, "scripts", "seo-dates.json");
+const DATES = existsSync(DATES_FILE) ? JSON.parse(readFileSync(DATES_FILE, "utf8")) : {};
+const TODAY = process.env.SEO_DATE || new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+const ISO = "@@ISO@@", LABEL = "@@LABEL@@"; // swapped for the page's own date once we know it
+function dateFor(key, text) {
+  const hash = createHash("sha256").update(text).digest("hex").slice(0, 16);
+  if (DATES[key]?.hash !== hash) DATES[key] = { hash, date: TODAY };
+  return DATES[key].date;
+}
+const monthLabel = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+// Only the page's own words count: not the menu, footer, styles or the date itself.
+const ownWords = (html) => (html.match(/<title>[\s\S]*?<meta name="description"[^>]*>/)?.[0] || "") + html.slice(html.indexOf("</nav>"), html.lastIndexOf("<footer>"));
+function writePage(file, key, html) {
+  const iso = dateFor(key, ownWords(html));
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, html.replaceAll(ISO, iso).replaceAll(LABEL, monthLabel(iso)));
+}
 
 const ICON = {
   snow: '<path d="M12 2v20M4.9 6l14.2 12M4.9 18L19.1 6M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5"/>',
@@ -130,7 +152,7 @@ function jsonLd(page, crumbs, all) {
   }];
   if (["guide", "article"].includes(page.kind)) ld.push({
     "@context": "https://schema.org", "@type": "Article", headline: page.h1Plain || page.title, description: page.description,
-    datePublished: UPDATED.iso, dateModified: UPDATED.iso, author: { "@type": "Organization", name: "DRIFT", url: SITE + "/" },
+    datePublished: page.published || UPDATED.iso, dateModified: ISO, author: { "@type": "Organization", name: "DRIFT", url: SITE + "/" },
     publisher: { "@type": "Organization", name: "DRIFT", logo: { "@type": "ImageObject", url: SITE + "/icon-512.png" } },
     mainEntityOfPage: url(page.slug), image: SITE + "/og-image.png", inLanguage: "en-US",
     ...(page.body ? { wordCount: words(page.body) } : {}),
@@ -155,7 +177,7 @@ function jsonLd(page, crumbs, all) {
   else if (page.kind !== "faq") ld.push({
     "@context": "https://schema.org", "@type": "Service", name: page.serviceName || page.h1Plain, serviceType: page.serviceType || "Snow removal",
     description: page.description, url: url(page.slug),
-    provider: { "@type": "Organization", name: "DRIFT", url: SITE + "/", logo: SITE + "/icon-512.png" },
+    provider: { "@type": "Organization", "@id": SITE + "/#org", name: "DRIFT", url: SITE + "/", logo: SITE + "/icon-512.png" },
     areaServed: (page.areaServed || [["Duluth", "MN"]]).map(([name, region]) => ({ "@type": region === "hood" ? "Place" : "City", name, ...(region === "hood" ? { containedInPlace: { "@type": "City", name: "Duluth" } } : { containedInPlace: { "@type": "State", name: region === "WI" ? "Wisconsin" : "Minnesota" } }) })),
     ...(page.priceFrom ? { offers: { "@type": "Offer", priceCurrency: "USD", price: String(page.priceFrom), description: "Suggested starting total, including fees. Customers set their own price." } } : {}),
   });
@@ -189,7 +211,7 @@ function head(page, ld) {
 <meta property="og:image" content="${SITE}/og-image.png" />
 <meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
-${["guide", "article"].includes(page.kind) ? `<meta property="article:modified_time" content="${UPDATED.iso}" />\n` : ""}<meta name="geo.region" content="${page.geoRegion || "US-MN"}" />
+${["guide", "article"].includes(page.kind) ? `<meta property="article:modified_time" content="${ISO}" />\n` : ""}<meta name="geo.region" content="${page.geoRegion || "US-MN"}" />
 <meta name="geo.placename" content="${esc(page.place || "Duluth")}" />
 <link rel="preload" href="/fonts/big-shoulders-display-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="/fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
@@ -209,7 +231,7 @@ function hero(page, crumbs) {
   const driver = isDriver(page), longform = ["guide", "article"].includes(page.kind);
   const ctaHref = driver ? DRIVE : APP;
   const ticks = driver
-    ? ["80% of every offer + $10 call-out", "You pick the jobs", "Paid through Stripe", "Free to join"]
+    ? ["80% of every offer + $10 call-out", "You pick the jobs", "Paid every week", "Free to join"]
     : ["No contracts", "Pay only when it's done", "Track your plow live", "Before &amp; after photos"];
   return `<header class="hero"><div class="snow"></div><div class="wrap" style="position:relative">
   <div class="crumbs">${crumbs.map(([n, h]) => (h ? `<a href="${h}">${esc(n)}</a>` : `<span>${esc(n)}</span>`)).join(" &nbsp;/&nbsp; ")}</div>
@@ -217,7 +239,7 @@ function hero(page, crumbs) {
   <p class="lead">${page.lead}</p>
   ${["faq", "hub", "legal"].includes(page.kind) ? "" : `<div class="ctas"><a class="btn" href="${ctaHref}">${esc(page.cta || (driver ? "Start driving" : "Map my driveway"))} ${svg("arrow", 18)}</a>${page.prices ? `<a class="btn ghost" href="#prices">See prices</a>` : ""}</div>
   <div class="ticks">${ticks.map((t) => `<span>${svg("check", 17)}${t}</span>`).join("")}</div>`}
-  ${longform ? `<div class="updated">Updated ${UPDATED.label}${page.body ? ` · ${Math.max(2, Math.round(words(page.body) / 230))} min read` : ""}</div>` : ""}
+  ${longform ? `<div class="updated">Updated ${LABEL}${page.body ? ` · ${Math.max(2, Math.round(words(page.body) / 230))} min read` : ""}</div>` : ""}
 </div></header>`;
 }
 
@@ -284,15 +306,26 @@ function articleSection(page) {
 }
 
 function servicesSection(page, all) {
-  const services = by(all, "service");
+  const services = by(all, "service").filter((s) => !s.footerOnly); // four cards, one row
   return `<section><div class="wrap">
   <div class="mono">Services</div>
   <h2>Everything a storm throws at you</h2>
   <div class="svcs">
-    ${[{ slug: "snow-plowing-duluth-mn", t: "Driveway plowing", d: "Cleared edge to edge, exactly how you outlined it.", p: "Priced from your map" }, ...services.map((s) => ({ slug: s.slug, t: s.cardTitle, d: s.cardText, p: s.cardPrice }))]
+    ${[{ slug: page.costPage || "snow-plowing-duluth-mn", t: "Driveway plowing", d: "Cleared edge to edge, exactly how you outlined it.", p: "Priced from your map" }, ...services.map((s) => ({ slug: s.slug, t: s.cardTitle, d: s.cardText, p: s.cardPrice }))]
       .map((s) => `<a class="svc" href="/${s.slug}/"><div class="t">${esc(s.t)}</div><div class="d">${esc(s.d)}</div>${s.p ? `<div class="p">${esc(s.p)}</div>` : ""}</a>`).join("")}
   </div>
 </div></section>`;
+}
+
+// Real job photos (scripts/job-photos.mjs). Shows nothing until a page has some.
+function photosSection(page) {
+  const jobs = JOB_PHOTOS.filter((j) => j.page === page.slug);
+  return jobs.length ? `<section><div class="wrap">
+  <div class="mono">Real jobs</div>
+  <h2>Before and after</h2>
+  ${jobs.map((j) => `<div class="card" style="margin-bottom:12px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${[["Before", j.before], ["After", j.after]].map(([l, src]) => `<img src="/jobs/${esc(src)}" alt="${esc(`${l} snow plowing: ${j.what} in ${j.where}`)}" width="800" height="600" loading="lazy" style="width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:12px;display:block" />`).join("")}</div>
+  <p style="margin:14px 0 0;color:var(--mist);font-size:15px"><b style="color:var(--ice)">${esc(j.what)}, ${esc(j.where)}.</b> ${esc(j.note)}</p></div>`).join("")}
+</div></section>` : "";
 }
 
 const faqSection = (page) => page.faq?.length ? `<section><div class="wrap">
@@ -363,7 +396,7 @@ function footer(all) {
       <p style="margin:10px 0 0;font-size:13px"><a href="/terms/" style="display:inline;margin-right:14px">Terms</a><a href="/privacy/" style="display:inline">Privacy</a></p></div>
     <div><p class="fh">Areas</p>${cities.map((c) => `<a href="/${c.slug}/">${esc(c.short)}</a>`).join("")}</div>
     <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/drive.html">Earn with DRIFT</a></div>
-    <div><p class="fh">Learn</p>${learn.slice(0, 9).map((g) => `<a href="/${g.slug}/">${esc(g.short)}</a>`).join("")}<a href="/learn/">All guides →</a></div>
+    <div><p class="fh">Learn</p>${learn.slice(0, 11).map((g) => `<a href="/${g.slug}/">${esc(g.short)}</a>`).join("")}<a href="/learn/">All guides →</a></div>
   </div>
 </div></footer>
 </body>
@@ -380,7 +413,7 @@ function layout(page, all) {
   else {
     parts.push(pricesSection(page));
     if (page.kind !== "guide") parts.push(stepsSection());
-    parts.push(localSection(page, all));
+    parts.push(localSection(page, all), photosSection(page));
     if (page.kind !== "guide") parts.push(servicesSection(page, all));
     parts.push(faqSection(page), relatedSection(page, all));
   }
@@ -389,9 +422,7 @@ function layout(page, all) {
 }
 
 for (const page of PAGES) {
-  const file = join(PUB, page.slug, "index.html");
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, layout(page, PAGES));
+  writePage(join(PUB, page.slug, "index.html"), page.slug, layout(page, PAGES));
 }
 
 // Legal pages: the same text as the app's Terms / Privacy screens (src/legal.js), at public URLs
@@ -414,9 +445,7 @@ ${d.sections.map((s) => `<h2 style="font-size:22px;margin:28px 0 10px">${esc(s.h
 <p style="margin-top:28px;font-size:14px">Questions: <a href="mailto:${EMAIL}" style="display:inline;text-decoration:underline">${EMAIL}</a></p>
 </div></div></section>`;
   const ld = [{ "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: crumbs.map(([name, href], i) => ({ "@type": "ListItem", position: i + 1, name, item: href ? SITE + href : url(slug) })) }];
-  const file = join(PUB, slug, "index.html");
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, [head(pg, ld), hero(pg, crumbs), body, footer(PAGES)].join("\n\n"));
+  writePage(join(PUB, slug, "index.html"), slug, [head(pg, ld), hero(pg, crumbs), body, footer(PAGES)].join("\n\n"));
 }
 
 // 404 page (Vercel serves /404.html for any unknown URL). Not indexed, but every link works.
@@ -451,9 +480,9 @@ ${d.sections.map((s) => `<h2 style="font-size:22px;margin:28px 0 10px">${esc(s.h
 > DRIFT is an on-demand snow plowing app for homes in the Twin Ports: Duluth, Hermantown, Proctor, Cloquet and Esko in Minnesota, and Superior, Wisconsin. Homeowners map their driveway on a satellite view, get a recommended price, name their offer, track a local plow live and pay per storm. No seasonal contract.
 
 Key facts:
-- Services: residential driveway plowing, sidewalk snow clearing, car dig-outs and jump-starts. DRIFT does not offer salting, roof snow removal, or commercial lots.
+- Services: residential driveway plowing, sidewalk, patio and step shoveling or snowblowing (with optional salt), car dig-outs and jump-starts. DRIFT does not offer driveway salting, roof snow removal, or commercial lots.
 - Pricing: the customer's price comes from mapping their driveway. They pay their offer plus a $10 call-out fee (goes to the driver) and a $5 booking fee. The card is held, then charged only when the job is done.
-- Drivers are independent local plow operators, not DRIFT employees. They keep 80% of the offer, the full $10 call-out and 100% of tips, and are paid through Stripe.
+- Drivers are independent local plow operators, not DRIFT employees. They keep 80% of the offer, the full $10 call-out and 100% of tips, and are paid weekly.
 - Customers can book now or schedule a day and 2-hour window up to 6 days ahead.
 - Website: ${SITE}/ · Support: driftplowing@gmail.com
 
@@ -478,21 +507,28 @@ ${grp(["jobs"]).map(line).join("\n")}
 // robots + sitemap
 writeFileSync(join(PUB, "robots.txt"), `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${SITE}/sitemap.xml\n`);
 const urls = [
-  { loc: `${SITE}/`, pri: "1.0" },
-  ...PAGES.map((p) => ({ loc: url(p.slug), pri: p.kind === "city" ? (p.slug.includes("duluth") ? "0.9" : "0.8") : ["service", "faq", "hub", "jobs"].includes(p.kind) ? "0.7" : "0.6" })),
-  { loc: `${SITE}/drive.html`, pri: "0.6" },
-  ...LEGAL.map(([slug]) => ({ loc: url(slug), pri: "0.3" })),
+  { loc: `${SITE}/`, pri: "1.0", mod: dateFor("home", readFileSync(join(ROOT, "src/Landing.jsx"), "utf8") + readFileSync(join(ROOT, "index.html"), "utf8")) },
+  ...PAGES.map((p) => ({ loc: url(p.slug), mod: DATES[p.slug].date, pri: p.kind === "city" ? (p.slug.includes("duluth") ? "0.9" : "0.8") : ["service", "faq", "hub", "jobs"].includes(p.kind) ? "0.7" : "0.6" })),
+  { loc: `${SITE}/drive.html`, pri: "0.6", mod: dateFor("drive.html", readFileSync(join(PUB, "drive.html"), "utf8")) },
+  ...LEGAL.map(([slug]) => ({ loc: url(slug), pri: "0.3", mod: DATES[slug].date })),
 ];
 writeFileSync(join(PUB, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${UPDATED.iso}</lastmod><priority>${u.pri}</priority></url>`).join("\n")}
+${urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${u.mod}</lastmod><priority>${u.pri}</priority></url>`).join("\n")}
 </urlset>
 `);
-// vercel.json: long cache for the self-hosted fonts. (No redirects needed: every link
-// uses the trailing-slash URL and each page has a canonical tag.)
+writeFileSync(DATES_FILE, JSON.stringify(DATES, null, 1) + "\n");
+// vercel.json: long cache for the self-hosted fonts, and www -> non-www for the search pages.
+// www.driftplowing.com serves a full second copy of the site; this keeps Google on one copy.
+// ONLY the search pages move. The homepage, app, /api and notifications are left alone on
+// purpose: anyone signed in on www would be signed out if those moved.
 const vpath = join(ROOT, "vercel.json");
 const vercel = JSON.parse(readFileSync(vpath, "utf8"));
-delete vercel.redirects;
+vercel.redirects = [{
+  source: "/((?:snow-|sidewalk-|car-dig-out-|jump-start-|plow-jobs-|guides/|learn|faq|about|contact).*)",
+  has: [{ type: "host", value: "www.driftplowing.com" }],
+  destination: `${SITE}/$1`, permanent: true,
+}];
 vercel.headers = (vercel.headers || []).filter((h) => h.source !== "/fonts/(.*)");
 vercel.headers.push({ source: "/fonts/(.*)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] });
 writeFileSync(vpath, JSON.stringify(vercel, null, 2) + "\n");

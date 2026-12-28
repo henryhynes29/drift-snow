@@ -152,7 +152,7 @@ function PlowTruck() {
 
 function PlowedHeadline() {
   return (
-    <h1 style={{ margin: "0 0 18px", position: "relative", lineHeight: .86, textAlign: "center", letterSpacing: "-.01em", textTransform: "uppercase" }}>
+    <span style={{ display: "block", margin: "0 0 18px", position: "relative", lineHeight: .86, textAlign: "center", letterSpacing: "-.32px", textTransform: "uppercase" }}>
       <span style={{ display: "block", font: `800 clamp(46px,7vw,84px)/.9 ${DISPLAY}`, color: L.ice }}>Your driveway,</span>
       <span className="lp-word" style={{ position: "relative", display: "inline-block", textAlign: "left", font: `900 min(26vw,clamp(92px,14vw,168px))/.84 ${DISPLAY}`,
         paddingRight: ".04em", paddingBottom: ".06em" }}>
@@ -177,7 +177,7 @@ function PlowedHeadline() {
             background: "linear-gradient(#FFFFFF,#CFDCE8)", opacity: .85, filter: "blur(.6px)" }} />
         </span>
       </span>
-    </h1>
+    </span>
   );
 }
 
@@ -802,7 +802,7 @@ function ServiceMap({ bare }) {
 // ---------- Services as tabs (one panel at a time; less scroll) ----------
 const SERVICES = [
   ["plowtruck", "Plowing", "Driveway plowing", "Cleared edge to edge, exactly how you mapped it. The core of what DRIFT does.", "Priced from your map", "snow-plowing-duluth-mn"],
-  ["broom", "Sidewalks", "Sidewalks & steps", "Walks and steps cleared before the city's 24-hour deadline.", "Priced by length", "sidewalk-snow-removal-duluth"],
+  ["broom", "Sidewalks", "Sidewalks & steps", "Walks and steps cleared before the city's 24-hour deadline.", "Priced from your map", "sidewalk-snow-removal-duluth"],
   ["car", "Car dig-outs", "Car dig-outs", "Freed from the berm the city plow left behind your car.", "Flat price", "car-dig-out-duluth"],
   ["battery", "Jump-starts", "Jump-starts", "Dead battery at -20°? A driver nearby can get you going.", "Flat price", "jump-start-duluth"],
 ];
@@ -1046,10 +1046,13 @@ export default function Landing({ onStart, onLegal }) {
             <path d="M0 115 Q120 60 240 105 T520 75" /><path d="M0 220 Q120 165 240 210 T520 180" /><path d="M0 255 Q120 200 240 245 T520 215" /></g>
         </svg>
         <div className="lp-hero" style={{ position: "relative", zIndex: 2, maxWidth: 1120, margin: "0 auto", padding: "64px 22px 80px" }}>
-          <PlowedHeadline />
-          <p style={{ font: `400 clamp(17px,1.6vw,19px)/1.5 ${BODY}`, color: L.mist, maxWidth: 480, margin: "0 auto 22px", textAlign: "center" }}>
+          {/* The tagline is part of the h1 so search engines see the service and the towns in the main heading. */}
+          <h1 style={{ margin: 0, fontSize: "inherit", fontWeight: "inherit" }}>
+          <PlowedHeadline />{" "}
+          <span style={{ display: "block", font: `400 clamp(17px,1.6vw,19px)/1.5 ${BODY}`, color: L.mist, maxWidth: 480, margin: "0 auto 22px", textAlign: "center" }}>
             Snow plowing in Duluth, Superior and Hermantown. Pay per storm, only when it's done. <span style={{ color: L.ice }}>No contracts.</span>
-          </p>
+          </span>
+          </h1>
           <MapStart onStart={onStart} />
           <div style={{ display: "flex", justifyContent: "center" }}><ForecastStrip /></div>
           <div style={{ marginTop: 64 }}><PhoneDemo /></div>
@@ -1218,7 +1221,7 @@ export default function Landing({ onStart, onLegal }) {
 
       {/* ============ LOCAL KNOW-HOW (guides) ============ */}
       <Section kicker="Duluth winter, handled" title="Know the rules. Skip the ticket." style={{ paddingTop: 40 }}
-        lead="Duluth gives you 24 hours to clear your sidewalk, moves cars for snow emergencies and gets around 86 inches of snow a winter. Here's what to know.">
+        lead="Duluth gives you 24 hours to clear your sidewalk, moves cars for snow emergencies and gets around 90 inches of snow a winter. Here's what to know.">
         <div className="lp-guides rv" style={{ display: "flex", gap: 14, overflowX: "auto", paddingBottom: 8, scrollSnapType: "x mandatory" }}>
           {GUIDE_PAGES.map(([t, slug, d]) => (
             <a key={slug} href={`/${slug}/`} className="lp-svc lp-gcard" style={{ flex: "none", width: 268, scrollSnapAlign: "start", display: "block", textDecoration: "none", color: "inherit", borderRadius: 18, padding: "22px 20px",

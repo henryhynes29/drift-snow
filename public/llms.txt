@@ -3,9 +3,9 @@
 > DRIFT is an on-demand snow plowing app for homes in the Twin Ports: Duluth, Hermantown, Proctor, Cloquet and Esko in Minnesota, and Superior, Wisconsin. Homeowners map their driveway on a satellite view, get a recommended price, name their offer, track a local plow live and pay per storm. No seasonal contract.
 
 Key facts:
-- Services: residential driveway plowing, sidewalk snow clearing, car dig-outs and jump-starts. DRIFT does not offer salting, roof snow removal, or commercial lots.
+- Services: residential driveway plowing, sidewalk, patio and step shoveling or snowblowing (with optional salt), car dig-outs and jump-starts. DRIFT does not offer driveway salting, roof snow removal, or commercial lots.
 - Pricing: the customer's price comes from mapping their driveway. They pay their offer plus a $10 call-out fee (goes to the driver) and a $5 booking fee. The card is held, then charged only when the job is done.
-- Drivers are independent local plow operators, not DRIFT employees. They keep 80% of the offer, the full $10 call-out and 100% of tips, and are paid through Stripe.
+- Drivers are independent local plow operators, not DRIFT employees. They keep 80% of the offer, the full $10 call-out and 100% of tips, and are paid weekly.
 - Customers can book now or schedule a day and 2-hour window up to 6 days ahead.
 - Website: https://driftplowing.com/ · Support: driftplowing@gmail.com
 
@@ -30,6 +30,7 @@ Key facts:
 - [Sidewalk snow removal in Duluth](https://driftplowing.com/sidewalk-snow-removal-duluth/): Sidewalk snow shoveling and blowing in Duluth and Superior. Clear your walk before the 24-hour deadline. Book in a minute, pay only when it's done.
 - [Car dig-outs in Duluth](https://driftplowing.com/car-dig-out-duluth/): Snowed in on a Duluth street? Book a local driver to dig out your car and clear the plow berm. Flat price, pay when you're free.
 - [Jump-starts in Duluth](https://driftplowing.com/jump-start-duluth/): Dead battery in the cold? Book a local driver with jumper cables or a jump pack in Duluth, Superior and Hermantown. Flat price, track them live.
+- [Snow shoveling and snowblowing in Duluth, MN](https://driftplowing.com/snow-shoveling-duluth-mn/): Hire someone to shovel or snowblow in Duluth, Superior and Hermantown: walkways, steps, patios and porches. Outline the area, see a price, pay when it's done.
 
 ## Guides and local rules
 - [Duluth sidewalk snow rules](https://driftplowing.com/guides/duluth-sidewalk-snow-rules/): How Duluth's sidewalk snow removal rule works: 24 hours after snow ends, full width, corner curb cuts, what happens if you don't, and Superior's rule too.
@@ -38,6 +39,8 @@ Key facts:
 - [What snow removal costs in Superior, WI](https://driftplowing.com/snow-plowing-cost-superior-wi/): Real per-storm snow removal and plowing prices in Superior, WI by driveway size, what makes it cost more, and per-storm vs. seasonal contracts.
 - [What snow plowing costs in Hermantown, MN](https://driftplowing.com/snow-plowing-cost-hermantown-mn/): Real per-storm snow plowing prices in Hermantown, MN by driveway size, including long and wide drives, plus per-storm vs. seasonal contracts.
 - [What snow plowing costs in Cloquet, MN](https://driftplowing.com/snow-plowing-cost-cloquet-mn/): Real per-storm snow plowing prices in Cloquet and Scanlon, MN by driveway size, what changes the price, and per-storm vs. seasonal contracts.
+- [When will Duluth plow my street or alley?](https://driftplowing.com/guides/when-will-duluth-plow-my-street/): Duluth's plowing order and time goals for main roads, residential streets and alleys, who clears the ridge at the end of your driveway, and what to do while you wait.
+- [Winter parking rules by town in the Twin Ports](https://driftplowing.com/guides/twin-ports-winter-parking-rules/): Winter street parking rules side by side for Hermantown, Proctor, Cloquet, Superior and Duluth: dates, overnight hours, changeover times and what gets you towed.
 - [About DRIFT](https://driftplowing.com/about/): DRIFT is a Duluth-built app that connects Twin Ports homeowners with independent local plow operators. Founded by a Minnesota National Guardsman. Pay per storm, no contract.
 - [Contact DRIFT](https://driftplowing.com/contact/): Get in touch with DRIFT, the on-demand snow plowing app for Duluth, Superior and the Twin Ports. Phone, email and service area.
 - [How to start a snow plow business in Duluth, MN](https://driftplowing.com/learn/how-to-start-a-snow-plow-business-duluth-mn/): Step-by-step: how to start a snow plowing business in Duluth, Minnesota. Equipment, forming an LLC ($155 online), insurance, taxes, pricing and finding customers.

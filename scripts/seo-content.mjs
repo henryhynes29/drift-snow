@@ -3,6 +3,7 @@
 import { SIZES, estimateRange, sidewalkPrice, digoutPrice, jumpstartPrice } from "../src/lib/estimate.js";
 
 export const SITE = "https://driftplowing.com";
+// First-published date for the original pages. "Last updated" dates are automatic now: see scripts/seo-dates.json.
 export const UPDATED = { iso: "2026-11-08", label: "November 2026" };
 
 const driveways = SIZES.map((s) => ({ label: `${s.label} driveway`, hint: s.hint, text: estimateRange(s.sqft).text }));
@@ -20,7 +21,19 @@ const SRC = {
   superior: ["B105: Superior's sidewalk snow rule (ordinance 106-10)", "https://b105country.com/city-of-superior-explains-sidewalk-snow-removal-service/"],
   mndot: ["MnDOT: don't put snow on roads", "https://www.dot.state.mn.us/news/2025/12/11-d3-snow-on-roads.html"],
   cloquet: ["Pine Knot News: Cloquet winter parking", "https://www.pineknotnews.com/story/2026/01/30/news/no-overnight-parking-in-winter/14317.html"],
-  snowiest: ["HomeSnacks: snowiest cities in Minnesota", "https://www.homesnacks.com/snowiest-cities-in-minnesota/"],
+  normals: ["Duluth snowfall averages, 1991–2020 (airport station)", "https://www.currentresults.com/Weather/Minnesota/Places/duluth-snowfall-totals-snow-accumulation-averages.php"],
+  records: ["National Weather Service Duluth: snowiest seasons", "https://www.weather.gov/dlh/seasonal-snowfall-records"],
+  seasons: ["Duluth snowfall by winter (NOAA records)", "https://www.extremeweatherwatch.com/cities/duluth/snowiest-winter-season"],
+  cloquetSnow: ["Cloquet snowfall averages, 1991–2020 (NOAA station)", "https://www.weatherwithattitude.com/town-winter/cloquet-mn"],
+  duluthFaq: ["City of Duluth: snow plowing FAQs", "https://duluthmn.gov/snow/snow-faqs/"],
+  hermantownCode: ["City of Hermantown: traffic code, winter parking (830.09)", "https://hermantownmn.com/wp-content/uploads/2025/01/CHAPTER-8-TRAFFIC-REGULATIONS.pdf"],
+  proctorParking: ["City of Proctor: winter parking", "https://proctormn.gov/public-safety/"],
+  proctorCode: ["City of Proctor: sidewalk and snow rules (Title 9)", "https://proctormn.gov/wp-lib/wp-content/uploads/2023/12/Title-9-2023-updated-corrections-website.pdf"],
+  cloquetFaq: ["City of Cloquet: snow and parking FAQ", "https://www.cloquetmn.gov/departments/faq"],
+  superiorWinter: ["City of Superior: winter road maintenance", "https://www.superiorwi.gov/1129/Winter-Road-Maintenance"],
+  superiorShovel: ["City of Superior: shoveling your sidewalk", "https://superiorwi.gov/DocumentCenter/View/10712/2018-SHOVELING-YOUR-SIDEWALK?bidId="],
+  superiorPrivate: ["Superior BID: city policy on private-property snow", "https://www.superiorbid.com/snow-removal-reminder-2/"],
+  thomson: ["Pine Knot News: Thomson Township snow reminder", "https://www.pineknotnews.com/story/2025/01/03/news/terms-end-in-thomson-township-road-and-bridge-policy-updated/12338.html"],
 };
 
 const COMMON_FAQ = {
@@ -50,12 +63,13 @@ export const PAGES = [
     localTitle: "Snow removal built for <em>Duluth</em>",
     local: `
 <p><b>Looking for a snow plow in Duluth?</b> DRIFT connects you with independent local operators who have plow trucks and snowblowers. They see your request on their phones, accept it, and head over. You don't have to call around or sign a contract.</p>
-<p>Duluth gets about <b>86 inches of snow</b> in a normal winter, and the record is more than 135. A seasonal contract charges the same either way. With DRIFT you pay for the storms that actually happen.</p>
+<p>Duluth gets about <b>90 inches of snow</b> in a normal winter, and it swings hard: a record 140.1 inches in 2022–23, then 38.7 the very next winter. A seasonal contract charges the same either way. With DRIFT you pay for the storms that actually happen.</p>
 <p><b>Hills are part of the price, not a surprise.</b> When you set up, you mark how steep your driveway is. Steeper drives get a slightly higher suggested price so drivers want the job. Mark retaining walls, curbs, wells and spots that ice over too. The driver sees all of it before they accept.</p>
 <p><b>Snow stays on your property.</b> It's against city rules to push snow into the street or alley, so the pile goes in your yard. Want it in a certain spot? Add a note for your driver when you book.</p>
+<p><b>The ridge the city plow leaves is yours to clear.</b> Duluth says the snow at the bottom of the driveway is the owner's job, and the city's goal for residential streets is one lane open within 48 hours after the snow stops. If the plow hasn't come by yet, you may want to time your booking after it does. <a href="/guides/when-will-duluth-plow-my-street/">See when Duluth plows your street</a>.</p>
 <p><b>Don't forget the sidewalk.</b> Duluth requires sidewalks to be cleared within 24 hours after it stops snowing. Add sidewalk clearing to the same booking. <a href="/guides/duluth-sidewalk-snow-rules/">Read Duluth's sidewalk rules</a>.</p>
 <p><b>Parked on the street?</b> During a snow emergency your car has to move. <a href="/guides/duluth-winter-parking/">Here's how winter parking works</a>, and a clear driveway gives you somewhere to put it.</p>`,
-    facts: [["86\"", "Normal Duluth snowfall per winter (NWS)"], ["24 hrs", "To clear your sidewalk after snow stops"], ["$0", "Contract or monthly fee"]],
+    facts: [["90\"", "Normal Duluth snowfall per winter, 1991–2020"], ["24 hrs", "To clear your sidewalk after snow stops"], ["$0", "Contract or monthly fee"]],
     areas: ["Lakeside", "Lester Park", "Congdon", "Woodland", "Hunters Park", "Kenwood", "Chester Park", "Endion", "Hillside", "Park Point", "Duluth Heights", "Piedmont", "Lincoln Park", "West Duluth", "Denfeld", "Spirit Valley", "Morgan Park", "Fond du Lac", "Gary–New Duluth"],
     faq: [
       ["How much does it cost to plow a driveway in Duluth?", `Most single-car driveways come in around ${driveways[0].text} and most two-car driveways around ${driveways[1].text} per storm, including fees. Steep drives and deep snow cost a bit more. You can offer whatever you want. <a href="/snow-plowing-cost-duluth/">See the full price guide</a>.`],
@@ -64,31 +78,39 @@ export const PAGES = [
       ["Do you do snow removal or just plowing?", `Both. Plow trucks clear driveways and garage aprons, and drivers with snowblowers and shovels clear sidewalks, steps and walkways. You can also book a <a href="/car-dig-out-duluth/">car dig-out</a> or a <a href="/sidewalk-snow-removal-duluth/">sidewalk clearing</a> on its own.`],
       COMMON_FAQ.contract, COMMON_FAQ.who,
       ["Can I schedule plowing before a storm?", "Yes. Pick a day and a 2-hour window up to 6 days ahead. Your card is held when you book and charged only when the job is done."],
+      ["The city plow blocked my driveway. Who clears it?", `The property owner. Duluth says snow at the bottom of the driveway is the owner's responsibility, even when the city plow put it there. Outline the end of your driveway on your map and it gets cleared with the rest. If your car is stuck behind the ridge, book a <a href="/car-dig-out-duluth/">car dig-out</a>.`],
     ],
-    sources: [SRC.nws, SRC.duluthSnow, SRC.duluthParking],
+    sources: [SRC.normals, SRC.records, SRC.seasons, SRC.duluthSnow, SRC.duluthFaq, SRC.duluthParking],
+    costPage: "snow-plowing-cost-duluth",
+    related: ["snow-plowing-cost-duluth", "snow-shoveling-duluth-mn", "guides/when-will-duluth-plow-my-street", "guides/duluth-winter-parking"],
   }),
   city({
     slug: "snow-removal-superior-wi", short: "Superior, WI", place: "Superior", geoRegion: "US-WI", areaServed: [["Superior", "WI"]],
     title: "Snow Removal & Snow Plowing Superior WI | No Contract | DRIFT",
     description: "On-demand snow removal in Superior, WI. Book a local plow for your driveway, garage apron or sidewalk, name your price, and pay only when it's done. No contract.",
     h1: "Snow removal in <em>Superior, WI</em>", h1Plain: "Snow removal in Superior, WI", serviceName: "Snow removal in Superior, WI",
-    lead: "Driveways, garage aprons and sidewalks cleared by local plow operators across the bridge. Book in a minute, track the truck, and pay only when it's done.",
+    lead: "Driveways, garage aprons and sidewalks cleared by local plow operators. Book in a minute, track the truck, and pay only when it's done.",
     priceFrom: estimateRange(SIZES[0].sqft).lo,
     localTitle: "Clearing snow in <em>Superior</em>",
     local: `
-<p>Superior sits right on the lake, so it gets the same lake-effect storms as Duluth. DRIFT works the same on both sides of the bridge.</p>
-<p><b>Garage off the alley?</b> Outline the alley apron in front of your garage along with the driveway, and mark where the snow can go. Drivers see your outline before they accept, so there's no back-and-forth.</p>
-<p><b>Sidewalks have a deadline.</b> Superior's ordinance gives property owners <b>24 hours</b> after a snowfall to clear the sidewalk in front of their property. The city only clears a short priority route itself. Add the sidewalk to your booking and it's handled on the same trip. <a href="/sidewalk-snow-removal-duluth/">More on sidewalk clearing</a>.</p>
+<p><b>Need a driveway cleared in Superior?</b> DRIFT sends your request to independent local operators with plows, snowblowers and shovels. You see who accepts, watch them on the map, and pay when the job is done.</p>
+<p><b>Garage off the alley?</b> Outline the apron in front of your garage along with any parking pad. The snow has to stay on your property: Superior doesn't allow snow from private property to go into the street, the alley or anywhere else in the city right-of-way, and the city can cite you or bill you for removing it. Add a note if there's a spot in the yard you want it piled.</p>
+<p><b>Sidewalks have a deadline.</b> Superior's ordinance gives property owners <b>24 hours</b> after a snowfall to clear the public sidewalk next to their property, across the full width and including the ramps at crosswalks. If it isn't done, the city can clear it and charge the owner the cost plus an administrative fee. The city only clears a short priority route itself. <a href="/sidewalk-snow-removal-duluth/">More on sidewalk clearing</a>.</p>
+<p><b>Parking on the street?</b> Superior uses calendar parking: cars switch sides of the street every week, and the changeover is <b>Sunday from 4 to 8 p.m.</b> Moving on time is what lets the city plow your block. When a snow emergency is called, there's no parking on the snow emergency route at all. <a href="/guides/twin-ports-winter-parking-rules/">Compare winter parking rules by town</a>.</p>
 <p><b>Pay per storm.</b> Light winter? You pay less. Big one? Book as many times as you need. There's never a contract.</p>`,
-    facts: [["24 hrs", "To clear your sidewalk after a snowfall (Superior ordinance 106-10)"], ["1 app", "Same drivers and booking on both sides of the bridge"], ["$0", "Contract or monthly fee"]],
+    facts: [["24 hrs", "To clear your sidewalk after a snowfall (Superior ordinance 106-10)"], ["Sun 4–8 pm", "Weekly changeover for calendar parking"], ["$0", "Contract or monthly fee"]],
     areas: ["Billings Park", "North End", "East End", "South End", "Allouez", "Itasca", "Central Superior"],
     faq: [
       ["Do you plow in Superior, Wisconsin?", "Yes. DRIFT covers Superior along with Duluth, Hermantown, Proctor, Esko and Cloquet. Drivers on both sides of the bridge get your request."],
-      ["How much does snow removal cost in Superior?", `Most single-car driveways are around ${driveways[0].text} and two-car driveways around ${driveways[1].text} per storm, including fees. Sidewalks are priced by length. You choose what to offer.`],
+      ["How much does snow removal cost in Superior?", `Most single-car driveways are around ${driveways[0].text} and two-car driveways around ${driveways[1].text} per storm, including fees. Sidewalks are priced by the area you outline. You choose what to offer. <a href="/snow-plowing-cost-superior-wi/">See the Superior price guide</a>.`],
       ["When do I have to shovel my sidewalk in Superior?", "Superior's ordinance requires property owners to clear the sidewalk within 24 hours of a snowfall. Check with the city for the latest rules."],
+      ["Can I push snow into the alley or street in Superior?", "No. City policy says snow from private property can't be placed in the street, alley or sidewalk at any time. Pile it on your own property."],
+      ["When do I switch sides for calendar parking in Superior?", "Sunday between 4 and 8 p.m., every week. The city sets which side is odd and even each year, so check the city's calendar for the current week."],
       COMMON_FAQ.contract, COMMON_FAQ.who,
     ],
-    sources: [SRC.superior],
+    sources: [SRC.superior, SRC.superiorShovel, SRC.superiorPrivate, SRC.superiorWinter],
+    costPage: "snow-plowing-cost-superior-wi",
+    related: ["snow-plowing-cost-superior-wi", "snow-shoveling-duluth-mn", "guides/twin-ports-winter-parking-rules", "learn/per-storm-vs-seasonal-snow-plowing-contract"],
   }),
   city({
     slug: "snow-plowing-hermantown-mn", short: "Hermantown, MN", place: "Hermantown", geoRegion: "US-MN", areaServed: [["Hermantown", "MN"]],
@@ -99,18 +121,24 @@ export const PAGES = [
     priceFrom: estimateRange(SIZES[0].sqft).lo,
     localTitle: "Long driveways, <em>fair prices</em>",
     local: `
-<p><b>Hermantown is the snowiest city in Minnesota</b> — about <b>84 inches</b> a winter, more than Duluth down the hill. That's a lot of plowing, and a seasonal contract charges the same in a light year as a heavy one. With DRIFT you pay per storm, so a mild winter costs you less.</p>
-<p>A lot of Hermantown driveways are longer and wider than in town. That's exactly what DRIFT's pricing is built for: you outline the area on a satellite map and the suggested price comes from the actual square footage, with a lower rate per square foot on big driveways so they don't get priced out.</p>
-<p><b>Keep snow off the road.</b> Minnesota law prohibits putting snow on public roads, ditches and rights-of-way. When you set up, mark where the pile should go on your property and the driver follows it.</p>
-<p><b>Gravel or paved, mark it.</b> Tell drivers about gravel, culverts, mailboxes and anything hiding under the snow. Pins on the map show them exactly where.</p>`,
-    facts: [["84\"", "Snowfall a winter — snowiest city in MN"], ["½ rate", "Per sq ft once a big driveway's price passes $50"], ["$0", "Contract or monthly fee"]],
+<p><b>Hermantown gets airport snow, not lakeshore snow.</b> Duluth's official snowfall is measured up on the hill at the airport, right next to Hermantown. The normal there is <b>90.2 inches a winter</b>. A seasonal contract charges the same in a light year as a heavy one. With DRIFT you pay per storm.</p>
+<p><b>Long driveway? You're not priced out.</b> Many Hermantown driveways run longer and wider than the ones in town. You outline yours on a satellite map and the suggested price comes from the actual square footage, with a lower rate per square foot on big driveways. <a href="/snow-plowing-cost-hermantown-mn/">See Hermantown prices by size</a>.</p>
+<p><b>You need somewhere to put the cars.</b> From <b>November 1 through April 15</b>, Hermantown doesn't allow parking on any city street from <b>2 to 10 a.m.</b>, whether it snowed or not. Cars left out can be towed when the city is plowing. A cleared driveway is the fix, and you can schedule a 2-hour window ahead of a storm. <a href="/guides/twin-ports-winter-parking-rules/">Compare winter parking rules by town</a>.</p>
+<p><b>Keep snow off the road and out of the ditch.</b> Minnesota law prohibits putting snow on public roads, ditches and rights-of-way, and that includes pushing it across the road. Your driver piles it on your property. Add a note if you want it in a certain spot.</p>
+<p><b>Gravel, culverts, mailboxes.</b> Mark them once when you set up. Drivers see every pin before they accept, so nobody finds your culvert end with a blade.</p>
+<p><b>All of Hermantown.</b> Off Miller Trunk Highway, Maple Grove Road, Arrowhead Road, Lavaque Road or anywhere in between, enter your address and your map opens right on the house.</p>`,
+    facts: [["90\"", "Normal snowfall at the airport, next door"], ["2–10 am", "No street parking, Nov 1 – Apr 15"], ["½ rate", "Per sq ft once a big driveway's price passes $50"]],
     faq: [
       ["How much does it cost to plow a long driveway in Hermantown?", `Long or extra-wide driveways usually come in around ${driveways[2].text} and very large ones around ${driveways[3].text} per storm, including fees. The rate per square foot drops on big driveways.`],
-      ["How much snow does Hermantown get?", "About 84 inches in a normal winter, the most of any city in Minnesota and more than Duluth just down the hill. That's why paying per storm instead of a flat seasonal contract can save you money in a lighter year."],
-      ["Where should the snow go?", "Wherever you mark on your property map. State law doesn't allow plowing snow onto the road or into the ditch, so mark a spot in your yard."],
+      ["How much snow does Hermantown get?", "Hermantown doesn't have its own long-term average, but the official Duluth station is at the airport right next door, where the normal is 90.2 inches a winter. Single winters swing a lot: that station recorded 140.1 inches in 2022–23 and 38.7 in 2023–24."],
+      ["Where should the snow go?", "On your property. State law doesn't allow plowing snow onto the road or into the ditch. If you want it in a certain spot, add a note when you book."],
+      ["Can I park on the street overnight in Hermantown in winter?", "No. City code bans parking on city streets from 2 a.m. to 10 a.m., November 1 through April 15. Cars can be towed when plowing is underway."],
+      ["Can I book a plow before the storm hits?", "Yes. Pick a day and a 2-hour window up to 6 days ahead. Your card is held when you book and charged only when the job is done."],
       COMMON_FAQ.contract, COMMON_FAQ.who,
     ],
-    sources: [SRC.snowiest, SRC.mndot],
+    sources: [SRC.normals, SRC.seasons, SRC.hermantownCode, SRC.mndot],
+    costPage: "snow-plowing-cost-hermantown-mn",
+    related: ["snow-plowing-cost-hermantown-mn", "snow-shoveling-duluth-mn", "guides/twin-ports-winter-parking-rules", "learn/get-your-driveway-ready-for-winter"],
   }),
   city({
     slug: "snow-plowing-cloquet-mn", short: "Cloquet, MN", place: "Cloquet", geoRegion: "US-MN", areaServed: [["Cloquet", "MN"], ["Scanlon", "MN"]],
@@ -121,18 +149,24 @@ export const PAGES = [
     priceFrom: estimateRange(SIZES[0].sqft).lo,
     localTitle: "Plowing in <em>Cloquet</em>",
     local: `
-<p>Cloquet gets about <b>66 inches of snow</b> in a normal winter — enough that keeping up with it matters, but a seasonal contract still charges the same in a quiet year. With DRIFT you pay for the storms that actually land.</p>
-<p><b>Overnight parking is off-limits all winter.</b> From November 1 through March 31, Cloquet doesn't allow parking on city streets or in alleys between midnight and 6 a.m. That makes a cleared driveway a must. Book a plow before the evening and you've got room for every car.</p>
+<p>Cloquet gets about <b>71 inches of snow</b> in a normal winter. That's less than Duluth's hilltop, but plenty to need plowing, and a seasonal contract still charges the same in a quiet year. With DRIFT you pay for the storms that actually land.</p>
+<p><b>Overnight parking is off-limits all winter.</b> From November 1 through March 31, Cloquet doesn't allow parking on city streets or in alleys between midnight and 6 a.m. Cars left out are tagged and towed. That makes a cleared driveway a must. Book a plow before the evening and you've got room for every car. <a href="/guides/twin-ports-winter-parking-rules/">Compare winter parking rules by town</a>.</p>
+<p><b>Work around the city plow.</b> Cloquet usually plows after 3 or more inches, and major plowing starts between 3 and 4 a.m. If you'd rather not clear the end of the driveway twice, schedule your 2-hour window for after the plow has been through.</p>
+<p><b>Sidewalks.</b> The city clears certain priority routes and encourages homeowners to clear the walks that aren't on that list. You can add yours to a driveway booking or <a href="/snow-shoveling-duluth-mn/">book shoveling on its own</a>.</p>
+<p><b>Mailbox check.</b> If a plow hits your mailbox, the city repairs or replaces it. If the weight of the snow knocks it over, that's on you, so check the post before the next storm.</p>
 <p><b>Mark the hazards once.</b> Curbs, mailboxes, landscaping edges and soft spots get pinned on your map, so every driver knows where they are, storm after storm.</p>
 <p><b>Scanlon too.</b> DRIFT drivers cover Scanlon and the rest of the Cloquet area, not just the city limits.</p>`,
-    facts: [["66\"", "Cloquet snowfall in a normal winter"], ["Nov 1 – Mar 31", "No overnight street parking, midnight to 6 a.m."], ["$0", "Contract or monthly fee"]],
+    facts: [["71\"", "Cloquet snowfall in a normal winter"], ["Nov 1 – Mar 31", "No overnight street parking, midnight to 6 a.m."], ["$0", "Contract or monthly fee"]],
     faq: [
-      ["Can I park on the street overnight in Cloquet in winter?", "Not from November 1 through March 31 between midnight and 6 a.m., according to local reporting on the city's rule. Check with the city for current details."],
-      ["How much does driveway plowing cost in Cloquet?", `Most driveways come in between ${driveways[0].text} and ${driveways[1].text} per storm, including fees. You choose your offer.`],
-      ["How much snow does Cloquet get?", "About 66 inches in a normal winter. Enough to need regular plowing, and a good reason to pay per storm instead of locking into a flat seasonal contract."],
+      ["Can I park on the street overnight in Cloquet in winter?", "Not from November 1 through March 31 between midnight and 6 a.m. City code covers streets, alleys and boulevards, and cars can be tagged and towed."],
+      ["How much does driveway plowing cost in Cloquet?", `Most driveways come in between ${driveways[0].text} and ${driveways[1].text} per storm, including fees. You choose your offer. <a href="/snow-plowing-cost-cloquet-mn/">See the Cloquet price guide</a>.`],
+      ["When does Cloquet plow the streets?", "The city usually plows after 3 or more inches, with major plowing starting between 3 and 4 a.m. Smaller snowfalls are typically sanded and salted."],
+      ["How much snow does Cloquet get?", "About 71 inches in a normal winter. Enough to need regular plowing, and a good reason to pay per storm instead of locking into a flat seasonal contract."],
       COMMON_FAQ.contract, COMMON_FAQ.who,
     ],
-    sources: [SRC.cloquet, SRC.snowiest],
+    sources: [SRC.cloquetFaq, SRC.cloquet, SRC.cloquetSnow],
+    costPage: "snow-plowing-cost-cloquet-mn",
+    related: ["snow-plowing-cost-cloquet-mn", "snow-shoveling-duluth-mn", "guides/twin-ports-winter-parking-rules", "learn/when-to-plow-during-a-snowstorm"],
   }),
   city({
     slug: "snow-plowing-proctor-mn", short: "Proctor, MN", place: "Proctor", geoRegion: "US-MN", areaServed: [["Proctor", "MN"]],
@@ -143,18 +177,22 @@ export const PAGES = [
     priceFrom: estimateRange(SIZES[0].sqft).lo,
     localTitle: "Plowing in <em>Proctor</em>",
     local: `
-<p>Proctor sits up the hill from West Duluth and catches the same Northland winters — <b>around 70 inches of snow</b> a year. Being right next to Duluth's west end is good news for speed: drivers working Spirit Valley, Denfeld and West Duluth are only minutes away, so a Proctor request often gets picked up fast.</p>
-<p><b>Hills and ridge winds.</b> Proctor's elevation means wind-packed drifts across driveways, not just even snow. When you set up, mark how steep your drive is and where it drifts, and the driver sees it before they accept — steeper, driftier drives get a slightly higher suggested price so they get taken.</p>
-<p><b>Set it up once.</b> Outline your driveway, mark curbs and hazards, and pick the slope. After that, every storm is one tap.</p>
-<p><b>Keep snow off the street.</b> Minnesota law doesn't allow snow to be pushed onto public roads, so mark a pile spot on your own property.</p>`,
-    facts: [["~70\"", "Snowfall a winter, same as the Duluth hillside"], ["Minutes", "From West Duluth drivers to Proctor"], ["$0", "Contract or monthly fee"]],
+<p><b>Looking for a plow in Proctor?</b> Proctor sits up the hill right next to West Duluth, so your request goes to operators working Proctor, Hermantown and Duluth's west end. You see when one accepts and how far out they are.</p>
+<p><b>Your sidewalk clock is shorter here.</b> Duluth and Superior give you 24 hours. Proctor's code calls snow and ice left on a public sidewalk a nuisance after <b>12 hours</b>, and letting it sit is a petty misdemeanor. If you've got a public walk out front, add it to your plow booking or <a href="/snow-shoveling-duluth-mn/">book shoveling on its own</a>.</p>
+<p><b>No overnight street parking.</b> The city lists winter parking as <b>November 15 to April 1</b>: no parking on any street or alley from <b>2 to 7 a.m.</b> The police chief can suspend it when the weather allows. A car that's in the way of plowing can be towed at your cost. <a href="/guides/twin-ports-winter-parking-rules/">Compare winter parking rules by town</a>.</p>
+<p><b>Snow can't go in the street or alley.</b> Proctor bans moving snow from your lot onto public sidewalks, streets and alleys, and the rule covers whoever you have do the work. DRIFT drivers pile it on your property. Add a note if you want it in a certain spot.</p>
+<p><b>Hills and hazards.</b> When you set up, mark how steep your driveway is, plus curbs, walls and anything hiding under the snow. Steeper drives get a slightly higher suggested price so drivers want the job.</p>`,
+    facts: [["12 hrs", "Before snow on a public sidewalk is a violation"], ["2–7 am", "No street or alley parking, Nov 15 – Apr 1"], ["$0", "Contract or monthly fee"]],
     faq: [
       ["How much does driveway plowing cost in Proctor?", `Most single-car driveways are around ${driveways[0].text} and two-car driveways around ${driveways[1].text} per storm, including fees.`],
-      ["How fast can a plow reach Proctor?", "Usually quick. Proctor is right next to Duluth's west end, so drivers working Spirit Valley, Denfeld and West Duluth are only minutes away. You see when a driver accepts and how far out they are, and offering a little more gets you picked up first on a busy storm night."],
+      ["How fast can a plow reach Proctor?", "It depends on how many drivers are out. Proctor is right next to Duluth's west end, so drivers working Spirit Valley, Denfeld and West Duluth are close by. You see when a driver accepts and how far out they are, and offering a little more gets you picked up first on a busy storm night."],
       ["Where can I find a plow in Proctor, MN?", "Book one on DRIFT. Local operators with plow trucks get your request right away, you see when one accepts and watch the truck on the map, and there's no seasonal contract."],
+      ["How long do I have to shovel my sidewalk in Proctor?", "12 hours. City code treats snow and ice left on a public sidewalk longer than that as a public nuisance, and it's the job of the owner or occupant next to the walk."],
+      ["Can I park on the street overnight in Proctor in winter?", "The city lists no parking on streets or alleys from 2 to 7 a.m., November 15 to April 1. The ordinance was amended in 2024, so check with the city for the latest hours."],
       COMMON_FAQ.contract, COMMON_FAQ.who, COMMON_FAQ.price,
     ],
-    sources: [SRC.nws, SRC.mndot],
+    sources: [SRC.proctorCode, SRC.proctorParking, SRC.mndot],
+    related: ["snow-shoveling-duluth-mn", "guides/twin-ports-winter-parking-rules", "snow-plowing-cost-duluth", "snow-plowing-duluth-mn/west-duluth"],
   }),
   city({
     slug: "snow-plowing-esko-mn", short: "Esko, MN", place: "Esko", geoRegion: "US-MN", areaServed: [["Esko", "MN"], ["Thomson Township", "MN"]],
@@ -165,44 +203,49 @@ export const PAGES = [
     priceFrom: estimateRange(SIZES[0].sqft).lo,
     localTitle: "Rural driveways, <em>handled</em>",
     local: `
-<p>Esko and Thomson Township sit in the same snowbelt as the rest of the Northland — <b>around 70 inches a winter</b> — but with longer, more rural driveways than in town. DRIFT is built for exactly that.</p>
-<p><b>Gravel driveway?</b> Mark it as gravel when you set up. Drivers plowing gravel keep the blade up a little so they don't tear up the surface, and the suggested price accounts for it.</p>
-<p><b>Big driveway, fair price.</b> The suggested price comes from the area you outline, and the rate per square foot drops once a big driveway passes $50, so long country drives don't get priced out.</p>
-<p><b>Snow stays off the road.</b> Minnesota law doesn't allow snow on public roads or in the ditch. Mark where the pile goes and the driver follows your map.</p>`,
-    facts: [["~70\"", "Snowfall a winter across the Esko area"], ["½ rate", "Per sq ft once a big driveway's price passes $50"], ["$0", "Contract or monthly fee"]],
+<p><b>Built for longer driveways.</b> Esko and Thomson Township have a lot of homes set back from the road. You outline the whole drive on a satellite map, turnaround included, and the suggested price comes from the real square footage. The rate per square foot drops on big driveways, so a long country drive doesn't get priced out.</p>
+<p><b>Gravel driveway?</b> Tap gravel when you set up. Drivers see it before they accept, so they know to keep the blade up a little, and the suggested price accounts for it.</p>
+<p><b>Don't push it across the road.</b> Thomson Township has reminded residents that plowing a driveway out onto or across a public road is against state law, and that includes the ditch and the empty lot on the other side. Push it to the side and keep it on your own land. That's how DRIFT drivers handle it too, and you can leave a note about where you want the pile.</p>
+<p><b>How much snow?</b> The nearest long-term station, next door in Cloquet, averages about <b>71 inches a winter</b>. Paying per storm means a light year costs you less.</p>
+<p><b>Mark it once.</b> Culvert ends, well caps, septic covers, mailbox posts and the edges of the drive. Pin them on your map and every driver sees them, storm after storm.</p>`,
+    facts: [["71\"", "Normal snowfall next door in Cloquet"], ["½ rate", "Per sq ft once a big driveway's price passes $50"], ["$0", "Contract or monthly fee"]],
     faq: [
       ["Do you plow gravel driveways?", "Yes. Mark the surface as gravel when you set up your property so drivers know before they accept."],
       ["How much does it cost to plow a long driveway in Esko?", `Long driveways usually run about ${driveways[2].text} and very large ones about ${driveways[3].text} per storm, including fees.`],
       ["Do you cover Thomson Township and rural addresses?", "Yes. DRIFT drivers cover Esko and Thomson Township, including longer rural and gravel driveways outside the village center. Outline your drive on the map and you're set."],
+      ["Can I plow snow across the road in Esko?", "No. Minnesota law prohibits putting snow on or across public roads, and that includes the ditch and right-of-way. Thomson Township has reminded residents to keep it on their own property."],
       COMMON_FAQ.contract, COMMON_FAQ.who,
     ],
-    sources: [SRC.nws, SRC.mndot],
+    sources: [SRC.thomson, SRC.cloquetSnow, SRC.mndot],
+    related: ["snow-plowing-cost-duluth", "snow-plowing-cloquet-mn", "learn/get-your-driveway-ready-for-winter", "learn/how-much-snow-before-you-plow"],
   }),
 
   // ---------------- services ----------------
   {
-    kind: "service", slug: "sidewalk-snow-removal-duluth", short: "Sidewalk snow removal", cardTitle: "Sidewalks", cardText: "Walks and steps cleared before the city's 24-hour deadline.", cardPrice: `Around $${SIDEWALK.standardTotal}–$${SIDEWALK.total} for 60 ft`,
+    kind: "service", slug: "sidewalk-snow-removal-duluth", short: "Sidewalk snow removal", cardTitle: "Sidewalks", cardText: "Walks and steps cleared by shovel or snowblower.", cardPrice: `Around $${SIDEWALK.standardTotal}–$${SIDEWALK.total} for 60 ft`,
     place: "Duluth", areaServed: [["Duluth", "MN"], ["Superior", "WI"], ["Hermantown", "MN"]], serviceType: "Sidewalk snow removal",
     title: "Sidewalk Snow Removal Duluth MN | Beat the 24-Hour Rule | DRIFT",
     description: "Sidewalk snow shoveling and blowing in Duluth and Superior. Clear your walk before the 24-hour deadline. Book in a minute, pay only when it's done.",
     h1: "Sidewalk snow removal in <em>Duluth</em>", h1Plain: "Sidewalk snow removal in Duluth", cta: "Get my sidewalk cleared",
-    lead: "Duluth gives you 24 hours after it stops snowing to clear your sidewalk. A local driver with a snowblower can have it done in one trip.",
+    lead: "Duluth gives you 24 hours after it stops snowing to clear your sidewalk. A local operator with a snowblower or shovel can have it done in one trip.",
     prices: [60, 120, 200, 300].map((ft, i) => ({ label: `${ft} ft of sidewalk`, hint: ["Typical city lot", "Corner lot", "Long frontage", "Large or commercial-size"][i], text: `$${sidewalkPrice(ft).standardTotal}–$${sidewalkPrice(ft).total}` })),
-    pricesFine: "Sidewalk prices come from the length of walk you mark on the map. Add it to a driveway plow and one driver does both.",
+    pricesFine: "Prices shown are for a standard 5-foot-wide walk. Yours comes from the area you outline on the map. Add it to a driveway plow and you only pay the call-out and booking fee once.",
     drivewayFrom: DRIVEWAY_FROM,
     localTitle: "The <em>24-hour</em> rule",
     local: `
 <p>In Duluth, property owners have to clear snow and ice from the sidewalk <b>within 24 hours of the end of a snowfall</b>, across the full width of the walk on every side of the property. Corner lots also have to clear the curb cuts down to the street.</p>
 <p>If a walk isn't cleared, the city can send a compliance letter, then have a contractor clear it and bill the property owner. You also can't shovel or blow the snow into the street or alley.</p>
-<p>Superior has a similar rule: clear the sidewalk in front of your property within 24 hours of a snowfall.</p>
+<p>Superior has a similar rule: clear the sidewalk in front of your property within 24 hours of a snowfall. Proctor is stricter, at <b>12 hours</b>.</p>
+<p>Need a patio, porch or steps done too? See <a href="/snow-shoveling-duluth-mn/">snow shoveling and snowblowing</a>.</p>
 <p><a href="/guides/duluth-sidewalk-snow-rules/">Read the full guide to Duluth's sidewalk rules</a>.</p>`,
     facts: [["24 hrs", "After snow stops, in Duluth and Superior"], ["Full width", "Every side of the property, plus corner curb cuts"]],
     faq: [
       ["How long do I have to clear my sidewalk in Duluth?", "24 hours after the snowfall ends. If more snow falls, the city pushes re-checks back to 24 hours after the latest snowfall ends."],
       ["What happens if I don't clear it?", "The city can send a compliance letter. If it still isn't cleared, a contractor can clear it and the cost is charged to the property owner."],
-      ["Can someone clear my sidewalk and driveway in one trip?", "Yes. Add the sidewalk when you book and the same driver handles both."],
+      ["Can someone clear my sidewalk and driveway in one trip?", "Yes. Add the sidewalk when you book and it goes out as one job. If a plow driver only wants the driveway, a second local operator can take the shoveling. Your total doesn't change."],
     ],
-    sources: [SRC.duluthSnow, SRC.superior],
+    sources: [SRC.duluthSnow, SRC.superior, SRC.proctorCode],
+    related: ["snow-shoveling-duluth-mn", "guides/duluth-sidewalk-snow-rules"],
   },
   {
     kind: "service", slug: "car-dig-out-duluth", short: "Car dig-outs", cardTitle: "Car dig-outs", cardText: "Freed from the berm the city plow left behind.", cardPrice: `Around $${DIGOUT.standardTotal}–$${DIGOUT.total}`,
@@ -240,6 +283,38 @@ export const PAGES = [
     faq: [["How much is a jump-start?", `About $${JUMP.standardTotal}–$${JUMP.total} suggested, including fees.`], COMMON_FAQ.who],
   },
 
+  {
+    kind: "service", footerOnly: true, published: "2026-12-27", slug: "snow-shoveling-duluth-mn", short: "Snow shoveling & snowblowing", cardTitle: "Shoveling & snowblowing", cardText: "Steps, walkways, patios and porches, by the job.",
+    place: "Duluth", areaServed: [["Duluth", "MN"], ["Superior", "WI"], ["Hermantown", "MN"], ["Proctor", "MN"], ["Cloquet", "MN"], ["Esko", "MN"]], serviceType: "Snow shoveling and snowblowing",
+    title: "Snow Shoveling & Snowblowing Service Duluth MN | DRIFT",
+    description: "Hire someone to shovel or snowblow in Duluth, Superior and Hermantown: walkways, steps, patios and porches. Outline the area, see a price, pay when it's done.",
+    h1: "Snow shoveling &amp; snowblowing in <em>Duluth, MN</em>", h1Plain: "Snow shoveling and snowblowing in Duluth, MN", cta: "Get it shoveled",
+    lead: "Steps, walkways, patios, porches and sidewalks, cleared by a local operator with a shovel or snowblower. Outline what you want done, see a price, and pay only when it's finished.",
+    prices: [["Steps + front walk", "About 100 sq ft", 100], ["City sidewalk", "60 ft long, 5 ft wide", 300], ["Walk + patio", "About 500 sq ft", 500], ["Corner lot", "About 1,000 sq ft", 1000]].map(([label, hint, sqft]) => { const p = sidewalkPrice(sqft / 5); return { label, hint, text: `$${p.standardTotal}–$${p.total}` }; }),
+    pricesLead: "Typical suggested prices per visit, including the $10 call-out and $5 booking fee. Your price comes from the area you outline, and you can offer more or less.",
+    pricesFine: "Adding shoveling to a driveway plow? You only pay the call-out and booking fee once. Deep snow costs a bit more. You're charged only after the job is done.",
+    localTitle: "Shovel, blower <em>or plow?</em>",
+    local: `
+<p><b>What you can book.</b> Public sidewalks, front walks, steps, porches, patios and the path to the garage or the trash cans. Outline each area on a satellite map and add a note for anything that needs care.</p>
+<p><b>Want ice melt too?</b> Check the salt box when you book shoveling. It adds 10% to the shoveling price, with a $10 minimum. Salting is only offered on shoveled areas, not whole driveways.</p>
+<p><b>Have a driveway?</b> A <a href="/snow-plowing-duluth-mn/">plow</a> is the right tool, and you can add shoveling to the same booking. It goes to plow drivers first as one job. If one only wants the driveway, a shoveler can take the rest, and your total stays the same.</p>
+<p><b>Car buried by the city plow?</b> That's a <a href="/car-dig-out-duluth/">car dig-out</a>, and it's a flat suggested price.</p>
+<h3>Know your deadline</h3>
+<ul><li><b>Duluth:</b> 24 hours after the snow stops, full width, every side of the property. <a href="/guides/duluth-sidewalk-snow-rules/">Full rules</a>.</li><li><b>Superior:</b> 24 hours after a snowfall.</li><li><b>Proctor:</b> 12 hours.</li></ul>
+<p><b>For a parent or neighbor.</b> Add their address as its own property and book it from your phone. You'll get before and after photos when it's done.</p>`,
+    facts: [["1 fee", "Add it to a plow and the call-out and booking fee are charged once"], ["Photos", "Before and after, on every job"], ["$0", "Contract or monthly fee"]],
+    faq: [
+      ["How much does snow shoveling cost in Duluth?", `On DRIFT, steps and a front walk are suggested at about $${sidewalkPrice(20).standardTotal}–$${sidewalkPrice(20).total}, and 60 feet of city sidewalk at about $${SIDEWALK.standardTotal}–$${SIDEWALK.total}, including fees. You choose what to offer.`],
+      ["Can I hire someone to shovel just once?", "Yes. Every booking is one visit. There's no contract, no minimum number of visits and no monthly fee."],
+      ["Will they use a shovel or a snowblower?", "It depends on the operator and the area. Steps and porches get shoveled. Longer walks are often faster with a snowblower. If it matters to you, add a note when you book."],
+      ["Do you put down salt or ice melt?", "Yes, as an option on shoveling. It adds 10% to the shoveling price, with a $10 minimum."],
+      ["Do I have to be home?", "No. Your map shows exactly what to clear, and you get before and after photos when it's done."],
+      ["I have a snowblower. Can I earn money with it?", `Yes. DRIFT has shoveling, snowblowing and dig-out jobs for people without a plow truck. <a href="/drive.html">Earn with DRIFT</a>.`],
+    ],
+    sources: [SRC.duluthSnow, SRC.superior, SRC.proctorCode],
+    related: ["sidewalk-snow-removal-duluth", "snow-plowing-duluth-mn", "learn/snowblower-vs-plow-service", "learn/how-much-snow-before-you-plow"],
+  },
+
   // ---------------- guides ----------------
   {
     kind: "guide", slug: "guides/duluth-sidewalk-snow-rules", short: "Duluth sidewalk snow rules",
@@ -260,6 +335,8 @@ export const PAGES = [
 <p>The city can send a compliance letter. If the walk still isn't cleared when an inspector comes back, a contractor clears it and <b>the cost is charged to the property owner</b>, and unpaid charges can end up on your property taxes.</p>
 <h3>Superior, WI</h3>
 <p>Superior's ordinance (106-10) also gives owners <b>24 hours</b> after a snowfall to clear the sidewalk in front of their property.</p>
+<h3>Proctor, MN</h3>
+<p>Proctor's city code is tighter. Snow and ice left on a public sidewalk for more than <b>12 hours</b> is a public nuisance and a petty misdemeanor.</p>
 <h3>Can't do it yourself?</h3>
 <p>Book a sidewalk clearing on DRIFT. A local driver with a snowblower handles it, and you can add your driveway to the same trip. <a href="/sidewalk-snow-removal-duluth/">See sidewalk prices</a>.</p>`,
     facts: [["24 hrs", "After snow stops"], ["Full width", "All sides + corner curb cuts"], ["No", "Snow in the street or alley"]],
@@ -321,17 +398,18 @@ ${ASP_WEEKS.map((w) => `<tr data-s="${w.s}" data-e="${w.e}"><td>${w.label}</td><
 <h3>Snow depth</h3>
 <p>Deeper snow is a bigger job. The suggested price goes up about 15% for 4–8 inches, 30% for 8–12 inches and 50% for a foot or more.</p>
 <h3>Per storm vs. a seasonal contract</h3>
-<p>Duluth averages about 86 inches of snow a winter, but it swings a lot from year to year. The snowiest winter on record topped 135 inches. A seasonal contract charges the same no matter what. Paying per storm means a light winter costs you less, and you're never locked in.</p>
+<p>Duluth averages about 90 inches of snow a winter, but it swings a lot. The 2022–23 winter set the record at 140.1 inches. The next one brought 38.7. A seasonal contract charges the same no matter what. Paying per storm means a light winter costs you less, and you're never locked in.</p>
 <h3>What's included in the price</h3>
 <p>Your offer, a <b>$10 call-out fee</b> that goes to the driver, and a <b>$5 booking fee</b>. Drivers keep 80% of your offer plus the call-out and every tip. You're charged only after the job is done.</p>`,
-    facts: [["86\"", "Normal Duluth snowfall per winter (NWS)"], ["135\"+", "Duluth's snowiest winter on record"], ["+15–50%", "For deep snow (4\"+)"]],
+    facts: [["90\"", "Normal Duluth snowfall per winter, 1991–2020"], ["140\"", "Duluth's snowiest winter, 2022–23"], ["+15–50%", "For deep snow (4\"+)"]],
     drivewayFrom: DRIVEWAY_FROM,
     faq: [
       ["How much does it cost to plow a driveway in Duluth?", `Most single-car driveways come in around ${driveways[0].text} and two-car driveways around ${driveways[1].text} per storm, including fees.`],
       ["Is a seasonal snow plowing contract worth it in Duluth?", "It depends on the winter. A contract costs the same whether it's a light or heavy year. Paying per storm means you only pay for the snow that actually falls and you're never locked in."],
       COMMON_FAQ.price,
     ],
-    sources: [SRC.nws],
+    sources: [SRC.normals, SRC.records, SRC.seasons],
+    related: ["snow-plowing-duluth-mn", "learn/per-storm-vs-seasonal-snow-plowing-contract", "snow-shoveling-duluth-mn", "learn/how-much-snow-before-you-plow"],
   },
   {
     kind: "guide", slug: "snow-plowing-cost-superior-wi", short: "Snow plowing cost in Superior",
@@ -378,21 +456,21 @@ ${ASP_WEEKS.map((w) => `<tr data-s="${w.s}" data-e="${w.e}"><td>${w.label}</td><
 <h3>Size — and why big drives aren't overpriced</h3>
 <p>A lot of Hermantown driveways are longer and wider than in town. The price comes from the area you outline on a satellite map, and the rate per square foot drops by half once a big driveway's price passes $50, so long drives don't get priced out.</p>
 <h3>Snow depth</h3>
-<p>Hermantown is the snowiest city in Minnesota — about 84 inches a winter, more than Duluth down the hill. The suggested price goes up about 15% for 4–8 inches, 30% for 8–12 inches and 50% for a foot or more.</p>
+<p>The official station at the airport next door averages 90.2 inches a winter. The suggested price goes up about 15% for 4–8 inches, 30% for 8–12 inches and 50% for a foot or more.</p>
 <h3>Gravel and hazards</h3>
 <p>Mark gravel, culverts, mailboxes and anything under the snow. Drivers plowing gravel keep the blade up a little, and the price accounts for it.</p>
 <h3>Per storm vs. a seasonal contract</h3>
-<p>With 84 inches in a normal year it's tempting to lock in a contract, but a contract charges the same in a light winter too. Paying per storm means you only pay for the snow that falls.</p>
+<p>With about 90 inches in a normal year it's tempting to lock in a contract, but a contract charges the same in a light winter too. Paying per storm means you only pay for the snow that falls.</p>
 <h3>What's included</h3>
 <p>Your offer, a <b>$10 call-out fee</b> to the driver, and a <b>$5 booking fee</b>. You're charged only after the job is done.</p>`,
-    facts: [["84\"", "Snowfall a winter — snowiest city in MN"], ["½ rate", "Per sq ft once a big driveway passes $50"], ["+15–50%", "For deep snow (4\"+)"]],
+    facts: [["90\"", "Normal snowfall at the airport, next door"], ["½ rate", "Per sq ft once a big driveway passes $50"], ["+15–50%", "For deep snow (4\"+)"]],
     drivewayFrom: DRIVEWAY_FROM,
     faq: [
       ["How much does it cost to plow a driveway in Hermantown?", `Most single-car driveways come in around ${driveways[0].text} and two-car around ${driveways[1].text}; long or extra-wide drives run about ${driveways[2].text} per storm, including fees.`],
       ["Why doesn't a big Hermantown driveway cost a fortune?", "Because the rate per square foot drops by half once a big driveway's price passes $50, so long and wide drives are priced fairly instead of by a flat per-foot rate."],
       COMMON_FAQ.price, COMMON_FAQ.who,
     ],
-    sources: [SRC.snowiest],
+    sources: [SRC.normals],
     related: ["snow-plowing-hermantown-mn", "snow-plowing-cost-duluth"],
   },
   {
@@ -409,21 +487,90 @@ ${ASP_WEEKS.map((w) => `<tr data-s="${w.s}" data-e="${w.e}"><td>${w.label}</td><
 <h3>Size</h3>
 <p>The price comes from the area you outline on a satellite map, with the rate per square foot dropping by half once a big driveway's price passes $50.</p>
 <h3>Snow depth</h3>
-<p>Cloquet averages about 66 inches of snow a winter. The suggested price goes up about 15% for 4–8 inches, 30% for 8–12 inches and 50% for a foot or more.</p>
+<p>Cloquet averages about 71 inches of snow a winter. The suggested price goes up about 15% for 4–8 inches, 30% for 8–12 inches and 50% for a foot or more.</p>
 <h3>Overnight parking matters here</h3>
 <p>From November 1 through March 31, Cloquet bans street and alley parking between midnight and 6 a.m., so a cleared driveway isn't optional. Booking before evening keeps every car off the street.</p>
 <h3>Per storm vs. a seasonal contract</h3>
 <p>A contract charges the same in a light winter as a heavy one. Paying per storm means you only pay for the snow that falls, and there's no commitment.</p>
 <h3>What's included</h3>
 <p>Your offer, a <b>$10 call-out fee</b> to the driver, and a <b>$5 booking fee</b>. You're charged only after the job is done.</p>`,
-    facts: [["66\"", "Cloquet snowfall in a normal winter"], ["Nov 1 – Mar 31", "No overnight street parking"], ["+15–50%", "For deep snow (4\"+)"]],
+    facts: [["71\"", "Cloquet snowfall in a normal winter"], ["Nov 1 – Mar 31", "No overnight street parking"], ["+15–50%", "For deep snow (4\"+)"]],
     drivewayFrom: DRIVEWAY_FROM,
     faq: [
       ["How much does it cost to plow a driveway in Cloquet?", `Most driveways come in between ${driveways[0].text} and ${driveways[1].text} per storm, including fees. You choose your offer.`],
       ["Does Cloquet's overnight parking ban affect me?", "If you park on the street, yes — from November 1 through March 31 there's no parking midnight to 6 a.m., so a cleared driveway gives every car somewhere to go."],
       COMMON_FAQ.price, COMMON_FAQ.who,
     ],
-    sources: [SRC.cloquet, SRC.snowiest],
+    sources: [SRC.cloquetFaq, SRC.cloquetSnow],
     related: ["snow-plowing-cloquet-mn", "snow-plowing-cost-duluth"],
+  },
+  {
+    kind: "guide", published: "2026-12-27", slug: "guides/when-will-duluth-plow-my-street", short: "When will Duluth plow my street?",
+    crumbs: [["Home", "/"], ["Guides", null], ["When Duluth plows your street", null]],
+    place: "Duluth", title: "When Will Duluth Plow My Street or Alley? (2026–27)",
+    description: "Duluth's plowing order and time goals for main roads, residential streets and alleys, who clears the ridge at the end of your driveway, and what to do while you wait.",
+    h1: "When will Duluth <em>plow my street?</em>", h1Plain: "When will Duluth plow my street or alley?",
+    lead: "The city plows main roads first, then neighborhoods, then alleys. Here are the goals it sets for each, and how to time clearing your own driveway around them.",
+    localKicker: "City plowing", localTitle: "The order and <em>the goals</em>",
+    local: `
+<table><thead><tr><th>Priority</th><th>What it covers</th><th>City's goal after snow stops</th></tr></thead><tbody>
+<tr><td><b>1. Main arterials</b></td><td>Busy roads, bus routes, emergency access</td><td>Two lanes open within 36 hours</td></tr>
+<tr><td><b>2. Residential</b></td><td>Neighborhood streets</td><td>One lane open within 48 hours</td></tr>
+<tr><td><b>3. Alleys</b></td><td>Alleys, after everything else</td><td>Passable within 56 hours</td></tr></tbody></table>
+<p>These are goals, not guarantees. Drifting or heavy snow can push them back, and in a storm that lasts two or three days, residential streets may not be plowed until it stops.</p>
+<h3>Why is there a wall of snow at the end of my driveway?</h3>
+<p>Plows push snow to the curb, and some of it lands across driveways. The city says clearing it is the <b>property owner's job</b>. It also suggests clearing the boulevard on the side the plow comes from, so the blade can drop its snow there before it reaches your driveway.</p>
+<h3>Should I clear my driveway before or after the plow?</h3>
+<p>If you can wait, after. You clear the ridge once instead of twice. If you need out sooner, clear a car's width now and the ridge later. On DRIFT you can <a href="/snow-plowing-duluth-mn/">book a plow now or schedule a 2-hour window</a> up to 6 days ahead.</p>
+<h3>Garage off the alley?</h3>
+<p>Alleys are last in line, so your apron may be clear before the alley is. Don't push the snow into the alley. That's against city rules.</p>
+<h3>Car stuck at the curb?</h3>
+<p>Move it before the plow comes if you can. <a href="/guides/duluth-winter-parking/">Alternate side parking and snow emergency rules</a> decide which side to be on. If it's already buried, book a <a href="/car-dig-out-duluth/">car dig-out</a>.</p>`,
+    facts: [["36 hrs", "Goal for main roads"], ["48 hrs", "Goal for residential streets"], ["56 hrs", "Goal for alleys"]],
+    faq: [
+      ["How long does it take Duluth to plow residential streets?", "The city's goal is one lane open within 48 hours after the snow stops. Heavy or drifting snow can take longer."],
+      ["When does Duluth plow alleys?", "Last. Alleys are priority 3, and the goal is to have them passable within 56 hours after the snow stops."],
+      ["Does Duluth clear the snow the plow leaves in my driveway?", "No. The city says the property owner is responsible for the snow at the bottom of the driveway."],
+      ["Can I push my driveway snow into the street before the plow comes?", "No. City ordinance prohibits it, and the city says violators will be fined. Pile it in your yard."],
+    ],
+    sources: [SRC.duluthFaq, SRC.duluthSnow, SRC.duluthParking],
+    related: ["snow-plowing-duluth-mn", "guides/duluth-winter-parking", "guides/duluth-sidewalk-snow-rules", "learn/when-to-plow-during-a-snowstorm"],
+  },
+  {
+    kind: "guide", published: "2026-12-27", slug: "guides/twin-ports-winter-parking-rules", short: "Winter parking rules by town",
+    crumbs: [["Home", "/"], ["Guides", null], ["Winter parking rules by town", null]],
+    place: "Duluth", title: "Winter Parking Rules: Hermantown, Proctor, Cloquet & Superior",
+    description: "Winter street parking rules side by side for Hermantown, Proctor, Cloquet, Superior and Duluth: dates, overnight hours, changeover times and what gets you towed.",
+    h1: "Winter parking rules <em>by town</em>", h1Plain: "Winter parking rules by town in the Twin Ports",
+    lead: "Every town around Duluth handles winter street parking differently. Here are the dates and hours side by side, so you don't get towed ten minutes from home.",
+    localKicker: "Side by side", localTitle: "Dates and <em>hours</em>",
+    local: `
+<table><thead><tr><th>Town</th><th>When</th><th>The rule</th></tr></thead><tbody>
+<tr><td><b>Hermantown</b></td><td>Nov 1 – Apr 15</td><td>No parking on city streets, 2–10 a.m.</td></tr>
+<tr><td><b>Proctor</b></td><td>Nov 15 – Apr 1</td><td>No parking on streets or alleys, 2–7 a.m.</td></tr>
+<tr><td><b>Cloquet</b></td><td>Nov 1 – Mar 31</td><td>No parking on streets or alleys, midnight–6 a.m.</td></tr>
+<tr><td><b>Superior, WI</b></td><td>Weekly</td><td>Switch sides Sunday, 4–8 p.m.</td></tr>
+<tr><td><b>Duluth</b></td><td>Weekly</td><td>Switch sides Sunday, 4–8 p.m.</td></tr></tbody></table>
+<h3>Hermantown</h3>
+<p>The ban runs every night of the season, snow or no snow. When the city is plowing, police can have the car towed, and you pay the towing and storage before you get it back.</p>
+<h3>Proctor</h3>
+<p>The police chief can suspend the rule for a stretch when the weather allows street parking. If your car is in the way of snow removal it can be towed at your cost, on top of the fine. Proctor amended this ordinance in 2024, so if you're cutting it close, confirm the hours with the city.</p>
+<h3>Cloquet</h3>
+<p>The rule covers streets, alleys, boulevards, sidewalks and public grounds. Cars parked during those hours are tagged and towed. There's an exception for cars at a business that's open between midnight and 2 a.m.</p>
+<h3>Superior</h3>
+<p>Superior calls it calendar parking. Cars park on the odd or even side by the week, and Sunday from 4 to 8 p.m. is the window to switch. In a declared snow emergency there's no parking anywhere on the snow emergency route.</p>
+<h3>Duluth</h3>
+<p>Duluth alternates sides by the week too, with its own calendar and snow emergency rules. <a href="/guides/duluth-winter-parking/">See this week's side and the full 2026–27 schedule</a>.</p>
+<h3>The easy way out</h3>
+<p>Park in the driveway. If it's full of snow, book a plow in <a href="/snow-plowing-hermantown-mn/">Hermantown</a>, <a href="/snow-plowing-proctor-mn/">Proctor</a>, <a href="/snow-plowing-cloquet-mn/">Cloquet</a>, <a href="/snow-removal-superior-wi/">Superior</a> or <a href="/snow-plowing-duluth-mn/">Duluth</a> and pay only when it's done.</p>`,
+    facts: [["2–10 am", "Hermantown, Nov 1 – Apr 15"], ["2–7 am", "Proctor, Nov 15 – Apr 1"], ["12–6 am", "Cloquet, Nov 1 – Mar 31"]],
+    faq: [
+      ["Can you park on the street overnight in Hermantown?", "Not from November 1 through April 15. City code bans parking on city streets from 2 to 10 a.m."],
+      ["What are Proctor's winter parking hours?", "The city lists no parking on streets or alleys from 2 to 7 a.m., November 15 to April 1. The ordinance was amended in 2024, so check with the city for the latest."],
+      ["When does Cloquet's winter parking ban end?", "March 31. It runs from November 1, midnight to 6 a.m. every night."],
+      ["What time do you switch sides in Superior, WI?", "Sunday between 4 and 8 p.m."],
+    ],
+    sources: [SRC.hermantownCode, SRC.proctorParking, SRC.cloquetFaq, SRC.cloquet, SRC.superiorWinter, SRC.duluthParking],
+    related: ["guides/duluth-winter-parking", "guides/when-will-duluth-plow-my-street", "snow-plowing-hermantown-mn", "snow-removal-superior-wi"],
   },
 ];
