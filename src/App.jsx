@@ -1096,30 +1096,52 @@ function DriverCard({ d, status, tone = C.push, onMessage = jumpToChat, style })
   const first = (d.name || "Your driver").split(" ")[0];
   const known = d.name && d.name !== "Your driver";
   const photo = d.photoUrl && !broken ? d.photoUrl : null;
-  const stats = [d.jobs > 0 ? `${d.jobs} plow${d.jobs === 1 ? "" : "s"} on DRIFT` : null, d.truck || null].filter(Boolean).join(" · ");
+  const rated = !!d.rating && d.reviews > 0;
+  // One recent good review with words in it (all of them are behind "Reviews").
+  const [quote, setQuote] = useState(null);
+  useEffect(() => {
+    setQuote(null);
+    if (!d.id || !(d.reviews > 0)) return;
+    let on = true;
+    loadReviews(d.id).then((list) => { if (on) setQuote((list || []).find((r) => r.stars >= 4 && (r.comment || "").trim().length >= 8)?.comment.trim() || null); }).catch(() => {});
+    return () => { on = false; };
+  }, [d.id, d.reviews]);
+  const size = photo ? 124 : 96;
+  const circle = { position: "absolute", left: "50%", bottom: -18, width: size, height: size, marginLeft: -size / 2, boxSizing: "border-box", padding: 0, borderRadius: "50%",
+    overflow: "hidden", border: `5px solid ${C.slate}`, background: C.night2, boxShadow: E.low };
+  const stat = (big, small) => (
+    <div style={{ padding: "10px 4px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, font: `700 20px/1.2 ${FB}`, color: C.ice }}>{big}</div>
+      <div style={{ font: `400 13.5px/1.35 ${FB}`, color: C.mist }}>{small}</div>
+    </div>
+  );
   return (
-    <div data-driver-card style={{ background: C.slate, border: `1px solid ${C.line}`, borderRadius: 20, overflow: "hidden", boxShadow: E.low, animation: `slideUp .4s ${EASE}`, ...style }}>
-      {photo && (
-        <button onClick={() => setBig(true)} aria-label={`See ${known ? `${first}'s` : "your driver's"} photo full size`} style={{ display: "block", width: "100%", padding: 0, border: "none", cursor: "pointer", background: C.night2 }}>
-          <img src={photo} alt={known ? `${first} or their rig` : "Your driver or their rig"} onError={() => setBroken(true)}
-            style={{ display: "block", width: "100%", height: 190, objectFit: "cover" }} />
-        </button>
-      )}
-      <div style={{ padding: 16 }}>
-        <div style={{ display: "flex", gap: 13, alignItems: "center" }}>
-          {!photo && <Avatar name={known ? d.name : "D"} size={56} />}
-          <div style={{ flex: 1, minWidth: 0 }}>
-            {status && <div style={{ font: `600 13px ${FB}`, color: tone, marginBottom: 3 }}>{status}</div>}
-            <div style={{ font: `700 20px/1.2 ${FB}`, color: C.ice, overflowWrap: "anywhere" }}>{d.name || "Your driver"}</div>
-            {stats && <div style={{ font: `400 14px/1.4 ${FB}`, color: C.mist, marginTop: 3 }}>{stats}</div>}
+    <div data-driver-card style={{ background: C.slate, border: `1px solid ${C.line}`, borderRadius: 22, overflow: "hidden", boxShadow: E.mid, animation: `slideUp .4s ${EASE}`, ...style }}>
+      {/* DRIFT hillside, with their photo (or initial) in a round badge */}
+      <div style={{ position: "relative", height: photo ? 128 : 96, background: C.plow + "38" }}>
+        <svg viewBox="0 0 350 128" preserveAspectRatio="none" aria-hidden="true" style={{ display: "block", width: "100%", height: "100%" }}>
+          <path d="M0 74L52 44l46 26 58-46 62 44 44-28 88 46v38H0z" fill={C.plow} opacity=".42" />
+          <path d="M0 92l70-24 76 20 82-26 122 32v34H0z" fill={C.plow} />
+          <path d="M0 112c90-16 240-16 350-2v19H0z" fill={C.slate} />
+        </svg>
+        {photo ? (
+          <button onClick={() => setBig(true)} aria-label={`See ${known ? `${first}'s` : "your driver's"} photo full size`} style={{ ...circle, cursor: "pointer" }}>
+            <img src={photo} alt={known ? `${first} or their rig` : "Your driver or their rig"} onError={() => setBroken(true)}
+              style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} />
+          </button>
+        ) : <div aria-hidden="true" style={{ ...circle, display: "grid", placeItems: "center", color: C.amber, font: `800 40px/1 ${FD}` }}>{known ? first[0].toUpperCase() : <Icon e="truck" s={34} />}</div>}
+      </div>
+      <div style={{ padding: "26px 16px 16px", textAlign: "center" }}>
+        <div style={{ font: `800 38px/1.05 ${FD}`, textTransform: "uppercase", color: C.ice, overflowWrap: "anywhere" }}>{known ? first : "Your driver"}</div>
+        {d.truck && <div style={{ font: `400 14px/1.4 ${FB}`, color: C.mist, marginTop: 2, overflowWrap: "anywhere" }}>{d.truck}</div>}
+        {status && <div style={{ font: `600 14px/1.4 ${FB}`, color: tone, marginTop: 4 }}>{status}</div>}
+        {rated || d.jobs > 0 ? (
+          <div style={{ display: "grid", gridTemplateColumns: rated && d.jobs > 0 ? "1fr 1fr" : "1fr", marginTop: 14, borderTop: `1px solid ${C.line}`, borderBottom: `1px solid ${C.line}` }}>
+            {rated && stat(<><Icon e="star" s={18} color="#D08A1E" /> {d.rating}</>, `${d.reviews} review${d.reviews === 1 ? "" : "s"}`)}
+            {d.jobs > 0 && <div style={{ borderLeft: rated ? `1px solid ${C.line}` : "none" }}>{stat(d.jobs, `plow${d.jobs === 1 ? "" : "s"} on DRIFT`)}</div>}
           </div>
-          {d.rating && d.reviews > 0 ? (
-            <div style={{ textAlign: "center", flexShrink: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 5, font: `800 26px/1 ${FD}`, color: C.ice }}><Icon e="star" s={18} color={C.amber} /> {d.rating}</div>
-              <div style={{ font: `400 12.5px ${FB}`, color: C.mist, marginTop: 4 }}>{d.reviews} rating{d.reviews === 1 ? "" : "s"}</div>
-            </div>
-          ) : known ? <span style={{ font: `600 12.5px ${FB}`, color: C.mist, flexShrink: 0 }}>No ratings yet</span> : null}
-        </div>
+        ) : known ? <div style={{ font: `400 14px/1.4 ${FB}`, color: C.mist, marginTop: 4 }}>New to DRIFT</div> : null}
+        {quote && <div style={{ font: `400 14.5px/1.45 ${FB}`, color: C.ice, marginTop: 14, overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>“{quote}”</div>}
         <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
           <Btn full onClick={onMessage}><Icon e="chat" s={17} /> Message {known ? first : "your driver"}</Btn>
           {d.id && d.reviews > 0 && <Btn kind="ghost" onClick={() => setReviews(true)}>Reviews</Btn>}
@@ -3635,7 +3657,7 @@ function RiderTracking({ go }) {
 
       {/* your driver, up top */}
       {!finding && (
-        <DriverCard d={d} status={shownArrived ? "At your place now" : "Accepted your plow"} tone={shownArrived ? C.push : C.plow} style={{ marginTop: 16 }} />
+        <DriverCard d={d} status={shownArrived ? "At your place now" : null} tone={shownArrived ? C.push : C.plow} style={{ marginTop: 16 }} />
       )}
 
       {/* while finding: a calm radar sweep instead of a map of just your own pin */}
