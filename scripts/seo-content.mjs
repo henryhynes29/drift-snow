@@ -2,7 +2,8 @@
 // anything about city rules links to the city's own page in `sources`.
 import { SIZES, estimateRange, sidewalkPrice, digoutPrice, jumpstartPrice } from "../src/lib/estimate.js";
 
-export const SITE = "https://driftplowing.com";
+// Vercel sends driftplowing.com to www, so www is the address search engines should store.
+export const SITE = "https://www.driftplowing.com";
 // First-published date for the original pages. "Last updated" dates are automatic now: see scripts/seo-dates.json.
 export const UPDATED = { iso: "2026-11-08", label: "November 2026" };
 

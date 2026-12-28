@@ -53,97 +53,110 @@ const ICON = {
 };
 const svg = (k, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 
+// Same look as the homepage (src/Landing.jsx): paper, pine and gold. Change both together.
 const CSS = `
-:root{--bg:#06080C;--bg2:#0B0F16;--panel:#10151E;--panel2:#151B26;--line:rgba(170,195,230,.13);--lineHard:rgba(170,195,230,.22);
---ice:#EEF3F8;--mist:#9BA7B7;--dim:#8693A6;--amber:#FFB020;--amberHot:#FFD166;--onAmber:#1A1204;--steel:#7FA7D6;--good:#3DDC84;
+:root{--bg:#F7F4ED;--bg2:#F1ECE1;--panel:#FFFFFF;--panel2:#FBF9F4;--line:rgba(22,32,27,.10);--lineHard:rgba(22,32,27,.18);
+--ice:#16201B;--mist:#55605B;--dim:#6A746E;--amber:#2F6E57;--gold:#FFB020;--onGold:#1A1204;--good:#2F8E5E;--night:#15241C;--cream:#F4F1EA;
 --fd:"Big Shoulders Display",Impact,"Arial Narrow Bold","Arial Narrow",sans-serif;--fb:"Instrument Sans",-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI",sans-serif;--fm:"IBM Plex Mono",ui-monospace,Menlo,monospace}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 @view-transition{navigation:auto}
 body{margin:0;background:var(--bg);color:var(--ice);font-family:var(--fb);-webkit-font-smoothing:antialiased;line-height:1.55}
-a{color:inherit}.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
-.mono{font-family:var(--fb);font-weight:600;font-size:14px;letter-spacing:-.005em;color:var(--amber)}
-nav{position:sticky;top:0;z-index:10;background:rgba(6,8,12,.82);backdrop-filter:saturate(160%) blur(18px);-webkit-backdrop-filter:saturate(160%) blur(18px);border-bottom:1px solid var(--line)}
-nav .wrap{display:flex;align-items:center;justify-content:space-between;height:60px;gap:16px}
-.logo{display:flex;align-items:center;gap:10px;font-family:var(--fd);font-weight:900;font-size:24px;letter-spacing:.05em;text-decoration:none}
-.mark{width:32px;height:32px;border-radius:9px;background:var(--amber);color:var(--onAmber);display:grid;place-items:center}
-.navlinks{display:flex;gap:22px}.navlinks a{color:var(--mist);text-decoration:none;font-weight:500;font-size:14.5px}.navlinks a:hover{color:var(--ice)}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:54px;padding:0 26px;border-radius:999px;background:var(--amber);color:var(--onAmber);
-font-weight:700;font-size:16.5px;text-decoration:none;border:1.5px solid transparent;transition:transform .15s,box-shadow .2s}
-.btn:hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(255,176,32,.3)}.btn.sm{min-height:42px;padding:0 18px;font-size:14.5px}
-.ghost{background:transparent;color:var(--ice);border-color:var(--lineHard)}.ghost:hover{box-shadow:none;background:rgba(255,255,255,.05)}
-.crumbs{font-size:13px;color:var(--dim);padding-top:22px}.crumbs a{color:var(--mist);text-decoration:none}.crumbs a:hover{color:var(--ice)}
-.hero{position:relative;overflow:hidden;padding:20px 0 54px;background:radial-gradient(60% 70% at 88% 0%,rgba(255,176,32,.14),transparent 60%),radial-gradient(80% 80% at 0% 100%,#0E1A2B,transparent 70%)}
-.snow{position:absolute;inset:0;pointer-events:none;opacity:.32;background:radial-gradient(circle at 30% 40%,#fff 1.1px,transparent 1.7px) 0 0/29px 31px,radial-gradient(circle at 70% 70%,rgba(255,255,255,.75) .8px,transparent 1.3px) 11px 7px/43px 37px;
--webkit-mask-image:linear-gradient(180deg,#000,transparent 90%);mask-image:linear-gradient(180deg,#000,transparent 90%);animation:fall 16s linear infinite}
-@keyframes fall{to{background-position:0 186px,11px 192px}}@media (prefers-reduced-motion:reduce){.snow{animation:none}}
-h1{font-family:var(--fd);font-weight:900;text-transform:uppercase;font-size:clamp(48px,8.6vw,92px);line-height:.9;letter-spacing:.005em;margin:18px 0 18px;max-width:860px}
-h1 em,h2 em{font-style:normal;color:var(--amber)}
-.lead{font-size:clamp(17px,2.1vw,19.5px);color:var(--mist);max-width:640px;margin:0 0 24px}
+a{color:inherit}.wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+.mono{font-weight:600;font-size:14px;color:var(--amber)}
+nav{position:sticky;top:0;z-index:10;background:rgba(247,244,237,.86);backdrop-filter:saturate(160%) blur(18px);-webkit-backdrop-filter:saturate(160%) blur(18px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:12px;padding-bottom:12px}
+.logo{display:flex;align-items:center;gap:10px;font:900 26px/1 var(--fd);letter-spacing:.06em;text-decoration:none}
+.mark{width:32px;height:32px;border-radius:8px;background:#2F6E57;display:grid;place-items:center}
+.navlinks{display:flex;gap:22px}.navlinks a,.signin{color:var(--mist);text-decoration:none;font-weight:500;font-size:14.5px;white-space:nowrap}.navlinks a:hover,.signin:hover{color:var(--ice)}.navlinks a.earn{color:var(--amber);font-weight:700}
+.navend{display:flex;align-items:center;gap:14px}.signin{font-weight:600}
+.navbtn{padding:10px 18px;border-radius:999px;background:var(--ice);color:var(--cream);font-weight:600;font-size:14px;text-decoration:none;white-space:nowrap}
+.tabs{display:none}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:0 28px;border-radius:999px;background:var(--gold);color:var(--onGold);font-weight:600;font-size:17px;text-decoration:none;border:1.5px solid transparent;transition:background .15s}
+.btn:hover{background:#FFC04D}.btn.sm{min-height:46px;padding:0 20px;font-size:15px}
+.ghost{background:transparent;color:var(--ice);border-color:var(--lineHard)}.ghost:hover{background:rgba(22,32,27,.05)}
+.hero{position:relative;overflow:hidden;padding:26px 0 56px;background:radial-gradient(60% 50% at 88% 12%,rgba(47,110,87,.08),transparent 60%)}
+.topo{position:absolute;inset:0;width:100%;height:100%;opacity:.06;pointer-events:none}
+.hgrid{position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:44px;align-items:center}.hgrid.two{grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr)}
+.crumbs{font-size:13.5px;color:var(--dim)}.crumbs a{color:var(--mist);text-decoration:none}.crumbs a:hover{color:var(--ice)}
+h1{font:900 clamp(50px,7vw,88px)/.9 var(--fd);text-transform:uppercase;letter-spacing:-.003em;margin:22px 0 18px;max-width:11.5em;text-wrap:balance}
+h1 em{font-style:normal;color:var(--amber)}h2 em{font-style:normal;color:var(--amber)}
+.lead{font-size:clamp(17px,1.7vw,19px);line-height:1.5;color:var(--mist);max-width:560px;margin:0 0 26px}
 .ctas{display:flex;gap:10px;flex-wrap:wrap}
-.ticks{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:22px;color:var(--ice);font-size:14.5px}.ticks span{display:inline-flex;align-items:center;gap:7px}.ticks svg{color:var(--good)}
-.press{padding:20px 0;border-bottom:1px solid var(--line)}.press .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}.press-label{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--mist);font-weight:700}.press-badge{display:inline-flex;align-items:center;gap:8px;padding:9px 15px;border:1px solid var(--lineHard);border-radius:999px;background:var(--panel);text-decoration:none;transition:border-color .2s,transform .15s}.press-badge:hover{border-color:var(--amber);transform:translateY(-1px)}.press-badge .seen{font-size:11px;color:var(--mist);font-weight:600;white-space:nowrap}.press-badge .outlet{font-family:var(--fd,var(--fb));font-weight:900;font-size:15px;letter-spacing:.02em;color:var(--ice);white-space:nowrap}.press-badge svg{color:var(--mist);opacity:.6}@media(max-width:560px){.press-badge .seen{display:none}}
-section{padding:52px 0}
-h2{font-weight:600;font-size:clamp(30px,4.2vw,46px);line-height:1.06;letter-spacing:-.035em;margin:10px 0 14px}
-h3{font-size:18px;margin:0 0 6px}
-.sub{color:var(--mist);font-size:17px;max-width:640px;margin:0 0 26px}
+.under{margin:16px 0 0;color:var(--mist);font-size:14.5px}
+.road{position:relative;height:62px;margin-top:34px;border-bottom:3px solid var(--ice)}
+.road svg{position:absolute;bottom:-2px;left:0;width:150px;height:66px;overflow:visible}.road i{position:absolute;left:158px;right:0;bottom:0;height:15px;border-radius:14px 3px 0 0;background:#fff;box-shadow:inset 0 -6px 9px rgba(85,110,130,.28),0 0 0 1px rgba(22,32,27,.10)}
+.paper{position:relative;background:#fff;border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;padding:28px 26px 22px;box-shadow:0 20px 50px rgba(22,32,27,.12);transform:rotate(-1deg)}
+.paper:after{content:"";position:absolute;left:0;right:0;bottom:-9px;height:10px;background:linear-gradient(135deg,#fff 50%,transparent 50%) 0 0/14px 10px repeat-x,linear-gradient(225deg,#fff 50%,transparent 50%) 0 0/14px 10px repeat-x}
+.paper .top{font-size:13px;font-weight:500;color:#566170}.paper .ttl{font-weight:600;font-size:28px;line-height:1.1;letter-spacing:-.03em;margin:8px 0 12px}
+.pr{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:12px 0;border-bottom:1px dashed #C9D2DD}.pr span{font-weight:500;font-size:16px}.pr small{display:block;font-size:13px;color:var(--mist);font-weight:400}.pr b{font:900 30px/1 var(--fd);white-space:nowrap}
+.paper .end{margin:14px 0 0;font-size:13px;line-height:1.5;color:#4B5563}
+.press{background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:0}
+.press .wrap{display:grid;grid-template-columns:auto 1fr 1fr;gap:34px;align-items:center;padding-top:26px;padding-bottom:26px}
+.press .seen{font:900 28px/.95 var(--fd);text-transform:uppercase}.press a{display:block;text-decoration:none;border-left:1px solid var(--lineHard);padding-left:20px;font-size:14.5px;line-height:1.45;color:var(--mist)}.press a b{display:block;font:900 17px/1.2 var(--fd);letter-spacing:.03em;color:var(--ice);margin-top:6px}.press a:hover b{color:var(--amber)}
+section{padding:68px 0}
+h2{font-weight:600;font-size:clamp(32px,4.2vw,50px);line-height:1.05;letter-spacing:-.035em;margin:0 0 16px;text-wrap:balance}
+h3{font-size:19px;letter-spacing:-.015em;margin:0 0 6px}
+.sub{color:var(--mist);font-size:17px;max-width:600px;margin:0 0 28px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:22px}
-.prices{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-.price{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
-.price .k{font-weight:600;font-size:15px}.price .h{font-size:13px;color:var(--mist);margin-top:2px}
-.price .v{font-family:var(--fd);font-weight:900;font-size:38px;line-height:1;margin-top:14px;color:var(--ice);white-space:nowrap}
-.prose table{width:100%;border-collapse:collapse;margin:10px 0 16px;font-size:15px}.prose th,.prose td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);color:#C9D3DE}.prose th{color:var(--ice);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.04em}
-.price.hot{border-color:rgba(255,176,32,.5);background:linear-gradient(160deg,rgba(255,176,32,.12),var(--panel) 60%)}.price.hot .v{color:var(--amber)}
-.fine{font-size:13.5px;color:var(--dim);margin-top:14px;max-width:760px}
-.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
-.step{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px}
-.step .ic{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:rgba(255,176,32,.12);color:var(--amber);margin-bottom:14px}
-.step p{margin:0;color:var(--mist);font-size:14.5px}
-.local{display:grid;grid-template-columns:1.25fr .75fr;gap:18px;align-items:start}
-.prose p{color:#C9D3DE;font-size:16.5px;margin:0 0 16px}.prose p b{color:var(--ice)}.prose ul{color:#C9D3DE;font-size:16px;padding-left:20px;margin:0 0 16px}.prose li{margin:6px 0}
-.prose h3{font-size:20px;margin:26px 0 8px}
+.money{background:linear-gradient(180deg,var(--bg),var(--bg2) 25%,var(--bg2) 75%,var(--bg))}.money .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px;align-items:center}
+.fine{font-size:14.5px;color:var(--mist);margin:0;max-width:520px}
+.steps{list-style:none;margin:26px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-top:3px solid var(--ice)}
+.steps li{padding:20px 22px 0 0}.steps b.n{display:block;font:900 46px/1 var(--fd);color:var(--amber);margin-bottom:12px}
+.steps p{margin:0;color:var(--mist);font-size:15px}
+.local{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,.75fr);gap:56px;align-items:start}
+.prose p{font-size:17px;line-height:1.62;color:#39443E;margin:0 0 18px;max-width:66ch}.prose p b{color:var(--ice)}.prose ul,.prose ol{color:#39443E;font-size:17px;line-height:1.6;padding-left:22px;margin:0 0 18px;max-width:66ch}.prose li{margin:6px 0}.prose li b{color:var(--ice)}
+.prose h2{margin-bottom:22px}.prose h3{font-size:21px;margin:30px 0 8px}
 .prose a,details a{color:var(--amber);font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
-.side{position:sticky;top:80px}
-.facts{display:grid;gap:10px}
-.fact{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
-.fact b{display:block;font-family:var(--fd);font-weight:900;font-size:32px;line-height:1;color:var(--amber)}
-.fact span{font-size:14px;color:var(--mist)}
+.prose table{width:100%;border-collapse:collapse;margin:10px 0 22px;font-size:15.5px}.prose th,.prose td{text-align:left;vertical-align:top;padding:12px 12px 12px 0;border-bottom:1px solid var(--line);color:#39443E}.prose th{color:var(--mist);font-weight:600;font-size:13.5px;border-bottom:2px solid var(--ice)}.prose td b{color:var(--ice)}
+.side{position:sticky;top:92px;display:grid;gap:26px}
+.facts{background:radial-gradient(130% 90% at 12% 0%,#24493A 0%,var(--night) 70%);color:var(--cream);border-radius:22px;padding:8px 24px}
+.fact{padding:20px 0;border-top:1px solid rgba(255,255,255,.12)}.fact:first-child{border-top:0}
+.fact b{display:block;font:900 40px/1 var(--fd);color:var(--gold)}.fact span{display:block;font-size:14.5px;line-height:1.45;color:rgba(244,241,234,.78);margin-top:5px}
+.areas h3{margin-bottom:12px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{display:inline-flex;align-items:center;padding:8px 13px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font-size:14px;color:var(--ice);text-decoration:none}
-a.chip:hover{border-color:var(--amber)}
-.svcs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-.svc{display:block;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;text-decoration:none;transition:border-color .2s,transform .2s}
-.svc:hover{border-color:rgba(255,176,32,.5);transform:translateY(-3px)}
-.svc .t{font-weight:600;font-size:20px;letter-spacing:-.015em;line-height:1.25}
-.svc .d{font-size:14px;color:var(--mist);margin-top:8px}.svc .p{font-size:13.5px;color:var(--amber);font-weight:600;margin-top:10px}
+.chip{display:inline-flex;align-items:center;min-height:42px;padding:0 15px;border-radius:999px;border:1px solid var(--lineHard);background:var(--panel);font-size:14.5px;font-weight:500;color:var(--ice);text-decoration:none}span.chip{background:none;border-color:var(--line);color:var(--mist)}
+a.chip:hover{border-color:var(--amber);color:var(--amber)}
+.list{border-top:1px solid var(--lineHard);margin-top:26px}
+.list a{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr) 190px;gap:6px 28px;align-items:baseline;padding:20px 0;border-bottom:1px solid var(--lineHard);text-decoration:none}
+.list .t{font-weight:600;font-size:21px;letter-spacing:-.02em;line-height:1.25}.list .d{color:var(--mist);font-size:15.5px}.list .p{text-align:right;color:var(--amber);font-weight:600;font-size:15px;white-space:nowrap}.list a:hover .t{color:var(--amber)}
+.group{margin-bottom:64px}.group .list{margin-top:0}
 details{border-bottom:1px solid var(--lineHard)}details:first-of-type{border-top:1px solid var(--lineHard)}
-summary{cursor:pointer;list-style:none;padding:20px 40px 20px 0;font-weight:600;font-size:18px;position:relative}
+summary{cursor:pointer;list-style:none;padding:22px 52px 22px 0;font-weight:600;font-size:clamp(17px,2vw,20px);line-height:1.3;position:relative}
 summary::-webkit-details-marker{display:none}
-summary:after{content:"+";position:absolute;right:4px;top:50%;transform:translateY(-50%);font-size:24px;font-weight:300;color:var(--mist);transition:transform .2s}
-details[open] summary:after{transform:translateY(-50%) rotate(45deg);color:var(--amber)}
-details p{margin:0 0 20px;color:var(--mist);font-size:16px;max-width:760px}
-.final{text-align:center;padding:64px 0 80px;background:radial-gradient(50% 70% at 50% 100%,rgba(255,176,32,.14),transparent 70%)}
-.final .sub{margin:0 auto 24px}
-footer{border-top:1px solid var(--line);padding:34px 0 calc(34px + env(safe-area-inset-bottom));color:var(--dim);font-size:13.5px}
-.fgrid{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:24px}
-footer .fh{font-family:var(--fm);font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--mist);font-weight:500;margin:0 0 10px}
-footer a{display:block;color:var(--mist);text-decoration:none;margin:6px 0}footer a:hover{color:var(--ice)}
-.sources{font-size:13px;color:var(--dim)}.sources a{color:var(--mist)}
-.updated{font-size:13px;color:var(--dim);margin-top:14px}
-.article .prose h2{font-size:clamp(26px,3.4vw,34px);margin:38px 0 12px;scroll-margin-top:80px}.article .prose h2:first-child{margin-top:0}
-.article .prose h3{font-size:19px;margin:22px 0 8px}.article .prose p,.article .prose li{font-size:17px;line-height:1.65}
-.article .prose table{width:100%;border-collapse:collapse;margin:8px 0 20px;font-size:15px}.article .prose th,.article .prose td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);color:#C9D3DE}.article .prose th{color:var(--ice);font-weight:600}
-.callout{border-left:3px solid var(--amber);background:var(--panel);border-radius:0 14px 14px 0;padding:14px 18px;margin:18px 0}.callout p{margin:0!important}
-.toc{margin:0;padding:0;list-style:none;color:var(--mist)}.toc li{margin:7px 0;font-size:14.5px}.toc a{color:var(--ice);text-decoration:none}.toc a:hover{color:var(--amber)}
-@media (max-width:860px){.prices,.svcs{grid-template-columns:1fr 1fr}.steps{grid-template-columns:1fr 1fr}.local{grid-template-columns:1fr}.side{position:static}.fgrid{grid-template-columns:1fr 1fr}}
-@media (max-width:560px){.navlinks{display:none}.btn{width:100%}.ctas .btn{width:100%}.steps{grid-template-columns:1fr}h1{font-size:clamp(44px,13vw,64px)}.price{padding:15px}.price .v{font-size:clamp(25px,7.6vw,34px);white-space:nowrap}}
+summary:after{content:"+";position:absolute;right:0;top:50%;width:34px;height:34px;margin-top:-17px;border:1px solid var(--lineHard);border-radius:50%;display:grid;place-items:center;font-size:20px;font-weight:300;color:var(--mist);transition:transform .2s}
+details[open] summary:after{transform:rotate(45deg);color:var(--amber);border-color:var(--amber)}
+details p{margin:0 0 24px;color:var(--mist);font-size:16px;line-height:1.6;max-width:700px}
+.final{padding:12px 0 88px}
+.room{position:relative;overflow:hidden;border-radius:28px;color:var(--cream);padding:60px 54px;display:grid;grid-template-columns:1.3fr .7fr;gap:40px;align-items:end;background:radial-gradient(80% 120% at 100% 0%,rgba(255,176,32,.13),transparent 55%),linear-gradient(165deg,#24493A,var(--night) 55%,#0F1C15)}
+.room h2{font:900 clamp(40px,6vw,62px)/.92 var(--fd);letter-spacing:0;text-transform:uppercase;margin:0}.room h2 em{color:var(--gold);display:block}.room .sub{color:rgba(244,241,234,.78);margin:18px 0 0}.room .btn{width:100%}
+footer{background:#0C0F0D;padding:46px 0 calc(48px + env(safe-area-inset-bottom));color:rgba(244,241,234,.6);font-size:14px}
+.fgrid{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:28px}
+footer .fh{color:var(--cream);font-weight:600;font-size:14px;margin:0 0 10px}
+footer a{display:block;color:rgba(244,241,234,.74);text-decoration:none;margin:8px 0}footer a:hover{color:#fff}
+.sources{font-size:13.5px;color:var(--dim);max-width:820px}.sources a{color:var(--mist)}
+.updated{font-size:14px;color:var(--dim);margin-top:16px}
+.article .prose h2{font-size:clamp(27px,3.2vw,36px);margin:44px 0 14px;scroll-margin-top:90px}.article .prose h2:first-child{margin-top:0}
+.callout{border-left:3px solid var(--amber);background:var(--panel);border-radius:0 14px 14px 0;padding:16px 20px;margin:20px 0}.callout p{margin:0!important}
+.toc{margin:0;padding:0;list-style:none}.toc li{margin:0;font-size:15px;border-top:1px solid var(--line)}.toc a{display:block;padding:10px 0;color:var(--mist);text-decoration:none}.toc a:hover{color:var(--amber)}
+@media (max-width:980px){.navlinks{display:none}}
+@media (max-width:860px){.hgrid.two,.money .wrap,.local,.room{grid-template-columns:minmax(0,1fr)}.money .wrap,.local{gap:36px}.side{position:static}.tocbox{display:none}.steps{grid-template-columns:1fr 1fr;row-gap:14px}.fgrid{grid-template-columns:1fr 1fr}.press .wrap{grid-template-columns:1fr 1fr;gap:18px 22px}.press .seen{grid-column:1/-1;font-size:22px}.press .seen br{display:none}.room{padding:44px 28px;align-items:start;gap:28px}
+.navbtn{display:none}nav .wrap{padding-bottom:8px}.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 16px 10px;padding:4px;border-radius:14px;background:#ECE6D9;border:1px solid var(--line)}.tabs a{display:grid;place-items:center;min-height:44px;border-radius:10px;font-weight:600;font-size:14.5px;text-decoration:none}.tabs a[aria-current]{background:#fff;box-shadow:0 1px 4px rgba(22,32,27,.14)}}
+@media (max-width:560px){section{padding:50px 0}.hero{padding:18px 0 40px}.ctas .btn{width:100%}.steps{grid-template-columns:1fr;row-gap:22px}.steps li{display:grid;grid-template-columns:46px 1fr;padding:16px 0 0}.steps b.n{grid-row:1/3;margin:0;font-size:42px}.steps p{grid-column:2}.list a{grid-template-columns:minmax(0,1fr) auto}.list .d{grid-column:1/-1;grid-row:2}h1{font-size:clamp(46px,14vw,66px)}.press .wrap{grid-template-columns:1fr}.road{margin-top:26px}.final{padding-bottom:64px}.paper{padding:24px 20px 18px}.prose table{font-size:14.5px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}html{scroll-behavior:auto}}
 `;
+const LOGO = `<span class="mark"><svg width="26" height="26" viewBox="0 0 52 52" fill="none" aria-hidden="true"><path d="M14 10 L28 10 Q42 10 42 26 Q42 42 28 42 L14 42 Z" fill="#F4F1EA"/><path d="M22 18 L27 18 Q33 18 33 26 Q33 34 27 34 L22 34 Z" fill="#2F6E57"/><path d="M21 31 L34 23" stroke="#FFB020" stroke-width="3.4" stroke-linecap="round"/><circle cx="34.5" cy="22.6" r="1.9" fill="#FFB020"/></svg></span>`;
+const TOPO = `<svg class="topo" aria-hidden="true" viewBox="0 0 500 400" preserveAspectRatio="xMidYMid slice"><g fill="none" stroke="#1C3A2E" stroke-width="2"><path d="M0 150 Q120 95 240 140 T520 110"/><path d="M0 185 Q120 130 240 175 T520 145"/><path d="M0 115 Q120 60 240 105 T520 75"/><path d="M0 220 Q120 165 240 210 T520 180"/><path d="M0 255 Q120 200 240 245 T520 215"/></g></svg>`;
+// The homepage's plow truck, parked against the snow it's pushing.
+const ROAD = `<div class="road" aria-hidden="true"><svg viewBox="0 0 170 74"><defs><linearGradient id="tb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A6284"/><stop offset="1" stop-color="#24324A"/></linearGradient><linearGradient id="bl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#B8760A"/><stop offset=".55" stop-color="#FFB020"/><stop offset="1" stop-color="#FFD166"/></linearGradient></defs><rect x="8" y="30" width="72" height="22" rx="3" fill="url(#tb)"/><path d="M80 52 V20 Q80 12 88 12 H110 Q116 12 119 18 L126 30 H138 Q142 30 142 34 V52 Z" fill="url(#tb)"/><path d="M88 16 H108 Q112 16 114 20 L119 30 H88 Z" fill="#9CC3EA" opacity=".55"/><rect x="95" y="7" width="12" height="5" rx="2" fill="#FFB020"/><rect x="137" y="33" width="5" height="4" rx="1" fill="#FFF4D6"/><path d="M142 44 H152 M142 50 H150" stroke="#1B2433" stroke-width="3" stroke-linecap="round"/><path d="M150 24 Q168 40 158 66 L150 66 Q155 44 146 28 Z" fill="url(#bl)"/><circle cx="36" cy="56" r="11" fill="#0A0D13" stroke="#3A4658" stroke-width="2"/><circle cx="36" cy="56" r="4" fill="#5D6E86"/><circle cx="112" cy="56" r="11" fill="#0A0D13" stroke="#3A4658" stroke-width="2"/><circle cx="112" cy="56" r="4" fill="#5D6E86"/></svg><i></i></div>`;
 
 const isDriver = (p) => p.audience === "driver";
 const DRIVE = "/drive.html";
 const by = (all, kind) => all.filter((p) => p.kind === kind);
 const toc = (html) => [...html.matchAll(/<h2 id="([^"]+)">([^<]+)<\/h2>/g)].map((m) => [m[1], m[2]]);
 const words = (html) => html.replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length;
-const card = (p) => `<a class="svc" href="/${p.slug}/"><div class="mono" style="color:var(--amber);font-size:11px">${esc(p.cat || (p.kind === "guide" ? "Local rules" : p.kind === "faq" ? "FAQ" : "Guide"))}</div><div class="t" style="margin-top:10px">${esc(p.short)}</div><div class="d">${esc(p.cardText || p.description)}</div></a>`;
+const row = (slug, t, d, p) => `<a href="/${slug}/"><span class="t">${esc(t)}</span><span class="d">${esc(d)}</span><span class="p">${esc(p || "Read →")}</span></a>`;
+const card = (p) => row(p.slug, ["city", "hood"].includes(p.kind) ? `Snow plowing in ${p.short}` : p.short, p.cardText || p.description, p.kind === "service" || p.kind === "city" || p.kind === "hood" ? "See it →" : "");
 
 function jsonLd(page, crumbs, all) {
   const ld = [{
@@ -199,7 +212,7 @@ function head(page, ld) {
 <meta name="description" content="${esc(page.description)}" />
 <link rel="canonical" href="${url(page.slug)}" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
-<meta name="theme-color" content="#06080C" />
+<meta name="theme-color" content="#F7F4ED" />
 <link rel="icon" type="image/png" href="/favicon-64.png" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <meta property="og:type" content="${["guide", "article"].includes(page.kind) ? "article" : "website"}" />
@@ -220,73 +233,72 @@ ${["guide", "article"].includes(page.kind) ? `<meta property="article:modified_t
 ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x)}</script>`).join("\n")}
 </head>
 <body>
-<nav><div class="wrap">
-  <a class="logo" href="/"><span class="mark"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">${ICON.snow}</svg></span>DRIFT</a>
-  <div class="navlinks"><a href="/#how">How it works</a><a href="/snow-plowing-cost-duluth/">Prices</a><a href="/faq/">FAQ</a><a href="/learn/">Learn</a><a href="/drive.html">Earn with DRIFT</a></div>
-  ${isDriver(page) ? `<a class="btn sm" href="${DRIVE}">Start driving</a>` : `<a class="btn sm" href="${APP}">Get a plow</a>`}
-</div></nav>`;
+<nav aria-label="Main"><div class="wrap">
+  <a class="logo" href="/">${LOGO}DRIFT</a>
+  <div class="navlinks"><a href="/#how">How it works</a><a href="/snow-plowing-cost-duluth/">Pricing</a><a href="/#area">Service area</a><a href="/faq/">FAQ</a><a href="/learn/">Learn</a><a class="earn" href="${DRIVE}">Earn with DRIFT</a></div>
+  <div class="navend"><a class="signin" href="/?signin=1">Sign in</a>${isDriver(page) ? `<a class="navbtn" href="${DRIVE}">Start driving</a>` : `<a class="navbtn" href="${APP}">See my price</a>`}</div>
+</div><div class="tabs"><a href="/"${isDriver(page) ? "" : ' aria-current="true"'}>Get a plow</a><a href="${DRIVE}"${isDriver(page) ? ' aria-current="true"' : ""}>Earn with DRIFT</a></div></nav>`;
 }
 
 function hero(page, crumbs) {
   const driver = isDriver(page), longform = ["guide", "article"].includes(page.kind);
   const ctaHref = driver ? DRIVE : APP;
-  const ticks = driver
-    ? ["80% of every offer + $10 call-out", "You pick the jobs", "Paid every week", "Free to join"]
-    : ["No contracts", "Pay only when it's done", "Track your plow live", "Before &amp; after photos"];
-  return `<header class="hero"><div class="snow"></div><div class="wrap" style="position:relative">
+  const plain = ["faq", "hub", "legal", "notfound"].includes(page.kind), receipt = !!page.prices;
+  const under = driver ? "80% of every offer, plus $10 a job and all your tips. Free to join." : "No contract. You're charged only when it's done.";
+  return `<header class="hero">${TOPO}<div class="wrap hgrid${receipt ? " two" : ""}">
+  <div>
   <div class="crumbs">${crumbs.map(([n, h]) => (h ? `<a href="${h}">${esc(n)}</a>` : `<span>${esc(n)}</span>`)).join(" &nbsp;/&nbsp; ")}</div>
   <h1>${page.h1}</h1>
   <p class="lead">${page.lead}</p>
-  ${["faq", "hub", "legal"].includes(page.kind) ? "" : `<div class="ctas"><a class="btn" href="${ctaHref}">${esc(page.cta || (driver ? "Start driving" : "Map my driveway"))} ${svg("arrow", 18)}</a>${page.prices ? `<a class="btn ghost" href="#prices">See prices</a>` : ""}</div>
-  <div class="ticks">${ticks.map((t) => `<span>${svg("check", 17)}${t}</span>`).join("")}</div>`}
+  ${plain ? "" : `<div class="ctas"><a class="btn" href="${ctaHref}">${esc(page.cta || (driver ? "Start driving" : "See my price"))}</a></div>
+  <p class="under">${under}</p>`}
   ${longform ? `<div class="updated">Updated ${LABEL}${page.body ? ` · ${Math.max(2, Math.round(words(page.body) / 230))} min read` : ""}</div>` : ""}
+  ${receipt ? ROAD : ""}
+  </div>
+  ${receipt ? priceSlip(page) : ""}
 </div></header>`;
 }
+// The homepage receipt, used as the price list.
+const priceSlip = (page) => `<div class="paper" id="prices">
+    <div class="top">${esc(page.pricesKicker || "Typical price per storm, fees included")}</div>
+    <div class="ttl">${page.pricesTitle || "What it costs"}</div>
+    ${page.prices.map((p) => `<div class="pr"><span>${esc(p.label)}<small>${esc(p.hint)}</small></span><b>${esc(p.text)}</b></div>`).join("")}
+    <p class="end">${page.kind === "city" || page.kind === "hood" ? "Your exact price comes from the driveway you outline." : "Your exact price comes from what you outline on the map."}</p>
+  </div>`;
 
 // Local press coverage — social proof + outbound links to local-news domains.
 const PRESS = [
-  ["Fox 21", "https://www.fox21online.com/news/local/new-on-demand-snow-removal-service-available-in-twin-ports/article_92824b57-b220-483b-905f-5f2e606a4cd8.html"],
-  ["Northern News Now", "https://www.northernnewsnow.com/2026/12/02/duluth-man-launches-on-demand-snow-removal-service/"],
+  ["FOX 21", "A new on-demand snow removal service that connects customers with nearby snowplow drivers.", "https://www.fox21online.com/news/local/new-on-demand-snow-removal-service-available-in-twin-ports/article_92824b57-b220-483b-905f-5f2e606a4cd8.html"],
+  ["Northern News Now", "A Duluth man launches an on-demand service connecting Northland property owners with independent plowers.", "https://www.northernnewsnow.com/2026/12/02/duluth-man-launches-on-demand-snow-removal-service/"],
 ];
-function pressStrip() {
-  return `<section class="press"><div class="wrap">
-  <span class="press-label">Featured in local news</span>
-  ${PRESS.map(([name, href]) => `<a class="press-badge" href="${href}" target="_blank" rel="noopener" aria-label="As seen on ${esc(name)}"><span class="seen">As seen on</span><span class="outlet">${esc(name)}</span>${svg("arrow", 12)}</a>`).join("")}
+const pressStrip = () => `<section class="press" aria-label="In the news"><div class="wrap"><div class="seen">As seen<br /> on</div>
+  ${PRESS.map(([name, quote, href]) => `<a href="${href}" target="_blank" rel="noopener">“${esc(quote)}”<b>${esc(name)}</b></a>`).join("")}
 </div></section>`;
-}
 
-function pricesSection(page) {
-  return page.prices ? `<section id="prices"><div class="wrap">
-  <div class="mono">${esc(page.pricesKicker || "Prices")}</div>
-  <h2>${page.pricesTitle || "What it costs"}</h2>
-  <p class="sub">${page.pricesLead || "Typical recommended prices per storm, including the $10 driver call-out and $5 booking fee. Your exact price comes from mapping your driveway, and you can always offer more or less."}</p>
-  <div class="prices">${page.prices.map((p, i) => `<div class="price${i === 1 ? " hot" : ""}"><div class="k">${esc(p.label)}</div><div class="h">${esc(p.hint)}</div><div class="v">${esc(p.text)}</div></div>`).join("")}</div>
-  <p class="fine">${page.pricesFine || "Your recommended price comes from the outline you draw on a satellite map of your property. Steep driveways and deep snow (4\"+) cost a bit more. You're charged only after the job is done."}</p>
+// How the price works, in words. The numbers are on the slip at the top.
+const pricesSection = (page) => page.prices ? `<section class="money"><div class="wrap">
+  <div><h2>You set the price. <em>Your driver keeps most of it.</em></h2></div>
+  <div><p class="sub" style="margin-bottom:14px">${page.pricesLead || "Those are typical recommended prices per storm, with the $10 driver call-out and $5 booking fee already in them. You can always offer more or less."}</p>
+  <p class="fine">${page.pricesFine || "Steep driveways and deep snow (4\"+) cost a bit more. Drivers keep 80% of your offer, the call-out fee and every dollar you tip."}</p></div>
 </div></section>` : "";
-}
 
+const STEPS = [["Map your driveway", "Outline it on a satellite map once. No measuring, no phone tag."], ["Name your price", "Offer what the job's worth. We suggest a fair number from the size and the snow."],
+  ["A local plow rolls out", "Someone nearby accepts. Watch the truck on the map and message them."], ["Pay when it's done", "Your card is charged after it's cleared, with before and after photos."]];
 const stepsSection = () => `<section><div class="wrap">
-  <div class="mono">How it works</div>
-  <h2>Booked in a minute</h2>
-  <div class="steps">
-    <div class="step"><div class="ic">${svg("pin", 21)}</div><h3>Map it once</h3><p>Outline your driveway and walks on a satellite map.</p></div>
-    <div class="step"><div class="ic">${svg("cash", 21)}</div><h3>Get your price</h3><p>We recommend a fair price from the size, slope and snow. Offer what the job is worth to you.</p></div>
-    <div class="step"><div class="ic">${svg("truck", 21)}</div><h3>A local plow rolls out</h3><p>An independent driver nearby accepts. Watch the truck on the map and message them.</p></div>
-    <div class="step"><div class="ic">${svg("camera", 21)}</div><h3>Pay when it's done</h3><p>Your card is charged only after the job, with before and after photos.</p></div>
-  </div>
+  <h2>Flurry to <em>cleared</em> in four taps.</h2>
+  <ol class="steps">${STEPS.map(([t, d], i) => `<li><b class="n" aria-hidden="true">${i + 1}</b><h3>${t}</h3><p>${d}</p></li>`).join("")}</ol>
 </div></section>`;
 
 function localSection(page, all) {
   const hoodLinks = Object.fromEntries(by(all, "hood").map((h) => [h.short, h.slug]));
   return `<section><div class="wrap local">
   <div class="prose">
-    <div class="mono">${esc(page.localKicker || "Local know-how")}</div>
     <h2>${page.localTitle}</h2>
     ${page.local}
   </div>
   <aside class="side">
     ${page.facts?.length ? `<div class="facts">${page.facts.map(([b, s]) => `<div class="fact"><b>${esc(b)}</b><span>${s}</span></div>`).join("")}</div>` : ""}
-    ${page.areas?.length ? `<div class="card" style="margin-top:10px"><div class="mono" style="margin-bottom:10px">${esc(page.areasLabel || "Neighborhoods we cover")}</div><div class="chips">${page.areas.map((a) => hoodLinks[a] ? `<a class="chip" href="/${hoodLinks[a]}/">${esc(a)} →</a>` : `<span class="chip">${esc(a)}</span>`).join("")}</div></div>` : ""}
+    ${page.areas?.length ? `<div class="areas"><h3>${esc(page.areasLabel || "Neighborhoods we cover")}</h3><div class="chips">${page.areas.map((a) => hoodLinks[a] ? `<a class="chip" href="/${hoodLinks[a]}/">${esc(a)} →</a>` : `<span class="chip">${esc(a)}</span>`).join("")}</div></div>` : ""}
   </aside>
 </div></section>`;
 }
@@ -296,9 +308,9 @@ function articleSection(page) {
   return `<section><div class="wrap local article">
   <div class="prose">${page.body}</div>
   <aside class="side">
-    ${t.length > 2 ? `<div class="card"><div class="mono" style="margin-bottom:10px">In this guide</div><ul class="toc">${t.map(([id, l]) => `<li><a href="#${id}">${esc(l)}</a></li>`).join("")}</ul></div>` : ""}
-    ${page.facts?.length ? `<div class="facts" style="margin-top:10px">${page.facts.map(([b, s]) => `<div class="fact"><b>${esc(b)}</b><span>${s}</span></div>`).join("")}</div>` : ""}
-    <div class="card" style="margin-top:10px">${isDriver(page)
+    ${t.length > 2 ? `<div class="tocbox"><h3 style="margin-bottom:10px">In this guide</h3><ul class="toc">${t.map(([id, l]) => `<li><a href="#${id}">${esc(l)}</a></li>`).join("")}</ul></div>` : ""}
+    ${page.facts?.length ? `<div class="facts">${page.facts.map(([b, s]) => `<div class="fact"><b>${esc(b)}</b><span>${s}</span></div>`).join("")}</div>` : ""}
+    <div class="card">${isDriver(page)
       ? `<div style="font-weight:700;font-size:17px">Have a plow?</div><p style="color:var(--mist);font-size:14.5px;margin:6px 0 14px">See open jobs and what they pay before you sign anything.</p><a class="btn sm" style="width:100%" href="${DRIVE}">Earn with DRIFT</a>`
       : `<div style="font-weight:700;font-size:17px">Need a plow?</div><p style="color:var(--mist);font-size:14.5px;margin:6px 0 14px">Map your driveway once and book every storm in a tap. No contract.</p><a class="btn sm" style="width:100%" href="${APP}">Map my driveway</a>`}</div>
   </aside>
@@ -308,11 +320,10 @@ function articleSection(page) {
 function servicesSection(page, all) {
   const services = by(all, "service").filter((s) => !s.footerOnly); // four cards, one row
   return `<section><div class="wrap">
-  <div class="mono">Services</div>
-  <h2>Everything a storm throws at you</h2>
-  <div class="svcs">
+  <h2>Built for the whole storm.</h2>
+  <div class="list">
     ${[{ slug: page.costPage || "snow-plowing-duluth-mn", t: "Driveway plowing", d: "Cleared edge to edge, exactly how you outlined it.", p: "Priced from your map" }, ...services.map((s) => ({ slug: s.slug, t: s.cardTitle, d: s.cardText, p: s.cardPrice }))]
-      .map((s) => `<a class="svc" href="/${s.slug}/"><div class="t">${esc(s.t)}</div><div class="d">${esc(s.d)}</div>${s.p ? `<div class="p">${esc(s.p)}</div>` : ""}</a>`).join("")}
+      .map((s) => row(s.slug, s.t, s.d, s.p)).join("")}
   </div>
 </div></section>`;
 }
@@ -321,7 +332,6 @@ function servicesSection(page, all) {
 function photosSection(page) {
   const jobs = JOB_PHOTOS.filter((j) => j.page === page.slug);
   return jobs.length ? `<section><div class="wrap">
-  <div class="mono">Real jobs</div>
   <h2>Before and after</h2>
   ${jobs.map((j) => `<div class="card" style="margin-bottom:12px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${[["Before", j.before], ["After", j.after]].map(([l, src]) => `<img src="/jobs/${esc(src)}" alt="${esc(`${l} snow plowing: ${j.what} in ${j.where}`)}" width="800" height="600" loading="lazy" style="width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:12px;display:block" />`).join("")}</div>
   <p style="margin:14px 0 0;color:var(--mist);font-size:15px"><b style="color:var(--ice)">${esc(j.what)}, ${esc(j.where)}.</b> ${esc(j.note)}</p></div>`).join("")}
@@ -329,68 +339,59 @@ function photosSection(page) {
 }
 
 const faqSection = (page) => page.faq?.length ? `<section><div class="wrap">
-  <div class="mono">FAQ</div>
-  <h2>Questions people ask</h2>
+  <h2>Questions, answered.</h2>
   <div style="max-width:820px">${page.faq.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${a}</p></details>`).join("")}</div>
   <p style="margin-top:18px"><a class="chip" href="/faq/">See all questions →</a></p>
 </div></section>` : "";
 
 function faqHub(page) {
-  return `<section style="padding-top:28px"><div class="wrap">
+  return `<section style="padding-top:52px"><div class="wrap">
   <div class="chips" style="margin-bottom:34px">${page.sections.map((x) => `<a class="chip" href="#${x.id}">${esc(x.title)}</a>`).join("")}</div>
   ${page.sections.map((x) => `<div id="${x.id}" style="max-width:860px;margin-bottom:46px;scroll-margin-top:80px">
-    <div class="mono">${esc(x.kicker || "FAQ")}</div><h2>${esc(x.title)}</h2>
+    <h2>${esc(x.title)}</h2>
     ${x.qs.map(([q, a], i) => `<details id="${x.id}-${i + 1}"><summary>${esc(q)}</summary><p>${a}</p></details>`).join("")}
   </div>`).join("")}
 </div></section>`;
 }
 
 function hubSection(page, all) {
-  return `<section style="padding-top:28px"><div class="wrap">
+  return `<section style="padding-top:52px"><div class="wrap">
   ${page.groups.map((g) => {
     const items = all.filter((p) => g.match(p));
-    return `<div style="margin-bottom:46px"><div class="mono">${esc(g.kicker)}</div><h2>${esc(g.title)}</h2><p class="sub">${g.lead}</p><div class="svcs">${items.map(card).join("")}</div></div>`;
+    return `<div class="group"><h2>${esc(g.title)}</h2><p class="sub">${g.lead}</p><div class="list">${items.map(card).join("")}</div></div>`;
   }).join("")}
 </div></section>`;
 }
 
 function relatedSection(page, all) {
   const rel = (page.related || []).map((slug) => all.find((p) => p.slug === slug)).filter(Boolean);
-  return rel.length ? `<section style="padding-top:10px"><div class="wrap">
-  <div class="mono">Keep reading</div><h2>Related</h2>
-  <div class="svcs">${rel.map(card).join("")}</div>
+  return rel.length ? `<section style="padding-top:20px"><div class="wrap">
+  <h2>Good to know.</h2>
+  <div class="list">${rel.map(card).join("")}</div>
 </div></section>` : "";
 }
 
 function nearSection(page, all) {
   const cities = by(all, "city");
   return `<section style="padding-top:20px"><div class="wrap">
-  <div class="mono" style="margin-bottom:12px">Snow removal near you</div>
+  <h3 style="margin-bottom:14px">Snow removal near you</h3>
   <div class="chips">${cities.map((c) => `<a class="chip" href="/${c.slug}/">${esc(c.short)}</a>`).join("")}</div>
   ${page.sources?.length ? `<p class="sources" style="margin-top:22px">Sources: ${page.sources.map(([n, h]) => `<a href="${h}" rel="nofollow noopener" target="_blank">${esc(n)}</a>`).join(" · ")}. Rules and prices can change, so check the source for the latest.</p>` : ""}
 </div></section>`;
 }
 
 function finalSection(page) {
-  if (isDriver(page)) return `<section class="final"><div class="wrap">
-  <div class="mono">Duluth · Superior · Hermantown</div>
-  <h2>Your plow. <em>Your call.</em></h2>
-  <p class="sub">See open jobs and what they pay before any paperwork. Set up when you're ready.</p>
-  <a class="btn" href="${DRIVE}">Start driving ${svg("arrow", 18)}</a>
-</div></section>`;
-  return `<section class="final"><div class="wrap">
-  <div class="mono">${esc(page.place || "Duluth")}${page.geoRegion === "US-WI" ? ", WI" : ", MN"}</div>
-  <h2>Snow's coming. <em>Beat the rush.</em></h2>
-  <p class="sub">Map your driveway in two minutes and get your recommended price. It's free until you book your first plow.</p>
-  <a class="btn" href="${APP}">Map my driveway ${svg("arrow", 18)}</a>
-</div></section>`;
+  const [a, b, p, cta, href] = isDriver(page)
+    ? ["Your plow.", "Your call.", "See open jobs and what they pay before any paperwork. Set up when you're ready.", "Start driving", DRIVE]
+    : ["Snow's coming.", "Beat the rush.", "Map your driveway in two minutes. It's free until you book your first plow.", "See my price", APP];
+  return `<section class="final"><div class="wrap"><div class="room"><div><h2>${a} <em>${b}</em></h2><p class="sub">${p}</p></div><a class="btn" href="${href}">${cta}</a></div></div></section>`;
 }
 
 function footer(all) {
   const cities = by(all, "city"), services = by(all, "service"), learn = all.filter((p) => ["guide", "article"].includes(p.kind) && !["about", "contact"].includes(p.slug));
   return `<footer><div class="wrap">
   <div class="fgrid">
-    <div><div style="font-family:var(--fd);font-weight:900;font-size:28px;letter-spacing:.05em;color:var(--ice)">DRIFT</div>
+    <div><div style="font-family:var(--fd);font-weight:900;font-size:30px;line-height:1;letter-spacing:.06em;color:var(--cream)">DRIFT</div>
       <p style="margin:8px 0 0;max-width:300px">The app that connects you with independent local plow operators in the Twin Ports. <a href="mailto:driftplowing@gmail.com" style="display:inline;text-decoration:underline">driftplowing@gmail.com</a></p>
       <p style="margin:14px 0 0"><a href="/about/" style="display:inline;margin-right:14px">About</a><a href="/contact/" style="display:inline;margin-right:14px">Contact</a><a href="/faq/" style="display:inline;margin-right:14px">FAQ</a><a href="/learn/" style="display:inline">Learning center</a></p>
       <p style="margin:10px 0 0;font-size:13px"><a href="/terms/" style="display:inline;margin-right:14px">Terms</a><a href="/privacy/" style="display:inline">Privacy</a></p></div>
@@ -411,9 +412,8 @@ function layout(page, all) {
   else if (page.kind === "hub") parts.push(hubSection(page, all));
   else if (page.kind === "article" || page.kind === "jobs") parts.push(articleSection(page), faqSection(page), relatedSection(page, all));
   else {
-    parts.push(pricesSection(page));
+    parts.push(localSection(page, all), photosSection(page), pricesSection(page));
     if (page.kind !== "guide") parts.push(stepsSection());
-    parts.push(localSection(page, all), photosSection(page));
     if (page.kind !== "guide") parts.push(servicesSection(page, all));
     parts.push(faqSection(page), relatedSection(page, all));
   }
@@ -460,10 +460,7 @@ ${d.sections.map((s) => `<h2 style="font-size:22px;margin:28px 0 10px">${esc(s.h
     ["sidewalk-snow-removal-duluth", "Service", "Sidewalk clearing"], ["car-dig-out-duluth", "Service", "Car dig-outs"],
     ["jump-start-duluth", "Service", "Jump-starts"], ["plow-jobs-duluth-mn", "Drivers", "Plow jobs in Duluth"],
   ];
-  const grid = `<section><div class="wrap"><div class="svcs">${picks.map(([slug, k, t]) => {
-    const pg = PAGES.find((x) => x.slug === slug);
-    return `<a class="svc" href="/${slug}/"><div class="mono" style="color:var(--amber);font-size:11px">${k}</div><div class="t" style="margin-top:10px">${t}</div><div class="d">${esc(pg?.cardText || pg?.description || "")}</div></a>`;
-  }).join("")}</div></div></section>`;
+  const grid = `<section><div class="wrap"><div class="list" style="margin-top:0">${picks.map(([slug, , t]) => { const pg = PAGES.find((x) => x.slug === slug); return row(slug, t, pg?.cardText || pg?.description || "", "Open →"); }).join("")}</div></div></section>`;
   const html = [head(nf, []), hero(nf, [["Home", "/"], ["Page not found", null]]), grid, footer(PAGES)].join("\n\n")
     .replace(/<link rel="canonical"[^>]*>\n/, "")
     .replace(/<meta name="robots" content="[^"]*" \/>/, '<meta name="robots" content="noindex, follow" />')

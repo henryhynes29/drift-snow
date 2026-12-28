@@ -9,7 +9,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const KEY = "8836874e94e9c4668c7ec43b05abc498"; // public by design: the same key sits at /8836874e94e9c4668c7ec43b05abc498.txt
-const HOST = "driftplowing.com";
+const HOST = "www.driftplowing.com";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 async function main() {
