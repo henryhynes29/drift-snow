@@ -16,7 +16,7 @@ import { supabaseEnabled } from "./lib/supabase.js";
 import { recordLegalAcceptance, loadProperties, saveProperties, propertiesFromJobs, withPropertyIds, newPropertyId, myActivePlows, myUnfinishedBookings, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, driverCards, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadUnseenReceipt, myRating, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, holdSavedCard, pickCard, listCards, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
-  crewSignup, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, takePlowOnly, takePart, addExtras, tellAccepted, reportJobProblem, messageDrift, deleteMyAccount } from "./lib/payments.js";
+  crewSignup, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, takePlowOnly, takePart, addExtras, tellAccepted, messageSent, reportJobProblem, messageDrift, deleteMyAccount } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
 import { uploadJobPhoto, uploadDriverDoc, myDriverDocs, driverDocsOrNull, signedUrl, uploadIssuePhoto, uploadRigPhoto } from "./lib/photos.js";
 import { unlockRinger, startRing, stopRing, keepAwake, isStandalone, isIOS, canPromptInstall, promptInstall,
@@ -404,13 +404,13 @@ const OwnerDashboard = React.lazy(() => import("./owner/OwnerDashboard.jsx"));
 const OLD_OWNER = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("old") === "1";
 
 // ---- Deep links: notification taps + home-screen shortcuts ----------------
-// ?job=<id> (customer job) · ?offer=<id> (driver: a new request) · ?route=1
+// ?chat=<job id> (a new message, either side) · ?job=<id> (customer job) · ?offer=<id> (driver: a new request) · ?route=1
 // (driver: scheduled route / check-in) · ?go=book|jumpstart|drive · ?rebook=1
-const deepLink = { job: null, offer: null, route: false, go: null, rebook: false, stay: false, confirm: null, code: null, property: null, auto: false };
+const deepLink = { job: null, chat: null, offer: null, route: false, go: null, rebook: false, stay: false, confirm: null, code: null, property: null, auto: false };
 const linkListeners = new Set();
 function readLink(search) {
   const q = new URLSearchParams(search || "");
-  Object.assign(deepLink, { job: q.get("job"), offer: q.get("offer"), route: q.has("route"), go: q.get("go"), rebook: q.has("rebook"),
+  Object.assign(deepLink, { job: q.get("job"), chat: q.get("chat"), offer: q.get("offer"), route: q.has("route"), go: q.get("go"), rebook: q.has("rebook"),
     stay: q.has("stay"), confirm: q.get("confirm"), code: q.get("code"), property: q.get("property"), auto: q.has("auto") });
   // A promo code in the URL (e.g. /fox21 → /?go=book&code=FOX21) is captured once
   // and remembered, so it survives sign-in and the mapping flow before checkout.
@@ -1196,6 +1196,9 @@ const validators = {
 };
 
 // ---- Field: label, formatting, live validation, focus glow ----------------
+// Shown wherever a driver types their number. api/pay.js "driver-card" must never send it.
+const PHONE_PRIVATE = "Only DRIFT sees your number. Customers message you in the app.";
+
 function Field({ label, value, onChange, placeholder, validate, format, inputMode, icon, autoFocus, onValid }) {
   const [touched, setTouched] = useState(false);
   const [focus, setFocus] = useState(false);
@@ -3166,7 +3169,7 @@ function JobChat({ jobId, senderId, peerName, seed }) {
     setText("");
     if (live) {
       const { data, error } = await sendMessage(jobId, senderId, body);
-      if (data) add([data]);                       // show it right away (no waiting on realtime)
+      if (data) { add([data]); messageSent(data.id); }   // show it right away, then notify the other person
       else if (error) { setText(body); }           // keep what they typed so they can resend
     } else {
       setMsgs(c => [...c, { me: true, t: body }]);
@@ -3195,6 +3198,29 @@ function JobChat({ jobId, senderId, peerName, seed }) {
         <Btn sm onClick={send}>Send</Btn>
       </div>
     </div>
+  );
+}
+
+// Tapped a "new message" notification: that job's chat, on top of whatever screen they're on.
+function ChatLinkSheet() {
+  const { state } = useStore();
+  const link = useDeepLink();
+  const [chat, setChat] = useState(null);
+  useEffect(() => {
+    if (!link.chat || !isLive(state) || !state.userId) return;
+    const id = link.chat; consumeLink("chat");
+    fetchJob(id).then(({ data: j }) => {
+      const mine = j?.customer_id === state.userId;
+      if (j && j.driver_id && (mine || j.driver_id === state.userId)) setChat({ id, peer: mine ? "your driver" : "your customer", addr: j.address });
+    }).catch(() => {});
+  }, [link.chat, state.userId]);
+  if (!chat) return null;
+  return (
+    <Sheet onClose={() => setChat(null)}>
+      {chat.addr && <p style={{ ...sub, margin: 0 }}>{chat.addr}</p>}
+      <JobChat key={chat.id} jobId={chat.id} senderId={state.userId} peerName={chat.peer} seed={[]} />
+      <Btn full kind="ghost" onClick={() => setChat(null)} style={{ marginTop: 12 }}>Close</Btn>
+    </Sheet>
   );
 }
 
@@ -5232,10 +5258,14 @@ function ProfileSheet({ onClose, driver, intro }) {
       )}
       <label style={label}>Name</label>
       <input value={name} onChange={(e) => setName(e.target.value)} style={input} autoComplete="name" />
-      <label style={label}>Phone</label>
-      <input value={phone} onChange={(e) => setPhone(fmtPhone(e.target.value))} style={input} inputMode="tel" autoComplete="tel" placeholder="(218) 555-0123" />
-      <label style={label}>Email</label>
-      <div style={{ ...input, color: C.mist }}>{state.profile.email || "—"}</div>
+      {/* The first-time "what customers see" prompt skips private details once we have a phone number. */}
+      {!(intro && state.profile.phone) && <>
+        <label style={label}>Phone{driver ? " · private" : ""}</label>
+        <input value={phone} onChange={(e) => setPhone(fmtPhone(e.target.value))} style={input} inputMode="tel" autoComplete="tel" placeholder="(218) 555-0123" />
+        {driver && <p style={{ font: `400 12.5px/1.4 ${FB}`, color: C.mistDim, margin: "6px 0 0" }}>{PHONE_PRIVATE}</p>}
+        <label style={label}>Email{driver ? " · private" : ""}</label>
+        <div style={{ ...input, color: C.mist }}>{state.profile.email || "—"}</div>
+      </>}
       {driver && <>
         {!hand && <><label style={label}>Truck</label>
         <input value={truck} onChange={(e) => setTruck(e.target.value)} style={input} placeholder="F-350 · 9ft V-Plow" /></>}
@@ -5802,6 +5832,7 @@ function HandSetup({ onBack }) {
           <div style={{ display: "grid", gap: 12, margin: "16px 0" }}>
             <Field label="Full name" icon="user" value={name} onChange={setName} validate={validators.name} placeholder="Jordan Smith" />
             <Field label="Phone" icon="mobile" value={phone} inputMode="tel" format={fmtPhone} onChange={setPhone} validate={validators.phone} placeholder="(218) 555-0123" />
+            <p style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, margin: "-6px 0 0" }}>{PHONE_PRIVATE}</p>
             <div>
               <div style={{ font: `600 12px ${FB}`, color: C.mist, marginBottom: 6 }}>What do you have? Pick both if you can.</div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
@@ -5985,6 +6016,7 @@ function DriverOnboarding() {
               validate={validators.name} placeholder="Marcus Trent" onValid={v => setV("name", v)} />
             <Field label="Phone" icon="mobile" value={phone} inputMode="tel" format={fmtPhone} onChange={setPhone}
               validate={validators.phone} placeholder="(218) 555-0123" onValid={v => setV("phone", v)} />
+            <p style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, margin: "-6px 0 0" }}>{PHONE_PRIVATE}</p>
             {!LIVE_ONB && <UploadRow k="license" label="Driver's license" hint="Front and back · photo or scan" />}
             {LIVE_ONB && <DocUpload kind="license" label="Driver's license" hint="A clear photo of the front" onDone={() => setUploads(u => ({ ...u, license: "verified" }))} />}
           </div>
@@ -9710,6 +9742,7 @@ function Shell({ startEntered = false }) {
             : <DriverApp />}
           <Toast msg={state.toast} />
           {!inSetup && !(state.role === "rider" && state.order?.state === "arrived_done") && <FloatingBugButton />}
+          <ChatLinkSheet />
           {notifOpen && <NotificationSheet onClose={() => setNotifOpen(false)} />}
         </div>
       </div>
