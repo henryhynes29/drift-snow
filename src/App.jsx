@@ -28,6 +28,7 @@ import { snowDepthNow, nextStorm, refreshConditions, fetchSnowForecast } from ".
 import { HAND_TOOLS, HAND_JOBS, isHandCrew, canDo, handCrewReady, handLabel } from "../api/_crew.js";
 import { CITIES, cityById, cityForPoint } from "./lib/cities.js";
 import { deliverExternal } from "./lib/notify.js";
+import { PRICE_BUMP } from "./lib/estimate.js";
 import { surgePct as marketSurgePct, surgeLabel as marketSurgeLabel, SURGE, refreshMarket } from "./lib/market.js";
 import Landing from "./Landing.jsx";
 import SnowScene from "./SnowScene.jsx";
@@ -326,8 +327,10 @@ function quoteJob({ jobType = "driveway", sqft = 0, linearFt = 0, property = nul
 
   // Recommended offers. Standard = old fixed job price minus $5, so that
   // Standard + $10 call-out + $5 DRIFT fee equals what the old price totaled.
-  const standard = Math.max(OFFER_MIN, Math.round(coreBase + saltFee) - (CALLOUT_FEE + DRIFT_FEE - 10));
-  const tiers = OFFER_TIERS.map(t => ({ ...t, offer: Math.max(OFFER_MIN, Math.round(standard * t.mult)) }));
+  // PRICE_BUMP then raises every suggestion (rounded once, at the end).
+  const rawStandard = (Math.round(coreBase + saltFee) - (CALLOUT_FEE + DRIFT_FEE - 10)) * PRICE_BUMP;
+  const standard = Math.max(OFFER_MIN, Math.round(rawStandard));
+  const tiers = OFFER_TIERS.map(t => ({ ...t, offer: Math.max(OFFER_MIN, Math.round(rawStandard * t.mult)) }));
   const q = {
     jobType, jt, sqft, linearFt, mod,
     depth: dep.id, depthLabel: dep.label, depthMult: dep.mult,
