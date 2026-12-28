@@ -24,18 +24,5 @@
         }
       ]
     }
-  ],
-  "redirects": [
-    {
-      "source": "/((?:snow-|sidewalk-|car-dig-out-|jump-start-|plow-jobs-|guides/|learn|faq|about|contact).*)",
-      "has": [
-        {
-          "type": "host",
-          "value": "www.driftplowing.com"
-        }
-      ],
-      "destination": "https://driftplowing.com/$1",
-      "permanent": true
-    }
   ]
 }

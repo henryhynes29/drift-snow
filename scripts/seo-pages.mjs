@@ -518,17 +518,12 @@ ${urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${u.mod}</lastmod><priorit
 </urlset>
 `);
 writeFileSync(DATES_FILE, JSON.stringify(DATES, null, 1) + "\n");
-// vercel.json: long cache for the self-hosted fonts, and www -> non-www for the search pages.
-// www.driftplowing.com serves a full second copy of the site; this keeps Google on one copy.
-// ONLY the search pages move. The homepage, app, /api and notifications are left alone on
-// purpose: anyone signed in on www would be signed out if those moved.
+// vercel.json: long cache for the self-hosted fonts.
+// NEVER add a www <-> non-www redirect here. Vercel's domain settings already send
+// driftplowing.com to www.driftplowing.com, so one here loops and takes the pages down.
 const vpath = join(ROOT, "vercel.json");
 const vercel = JSON.parse(readFileSync(vpath, "utf8"));
-vercel.redirects = [{
-  source: "/((?:snow-|sidewalk-|car-dig-out-|jump-start-|plow-jobs-|guides/|learn|faq|about|contact).*)",
-  has: [{ type: "host", value: "www.driftplowing.com" }],
-  destination: `${SITE}/$1`, permanent: true,
-}];
+delete vercel.redirects;
 vercel.headers = (vercel.headers || []).filter((h) => h.source !== "/fonts/(.*)");
 vercel.headers.push({ source: "/fonts/(.*)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] });
 writeFileSync(vpath, JSON.stringify(vercel, null, 2) + "\n");
