@@ -1923,7 +1923,7 @@ function Onboarding() {
       )}
 
       {step === 1 && (
-        <Fade k="map" style={{ paddingTop: 18 }}>
+        <Fade k="map" style={{ paddingTop: 6 }}>
           <MapPropertyDesigner existing={prefill} saveLabel="Continue" autoStart
             onQuote={(sqft) => quoteJob({ jobType: "driveway", sqft }).riderTotal}
             onDone={finish} />

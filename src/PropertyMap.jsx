@@ -277,7 +277,8 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const [located, setLocated] = useState(!!existing?.center);
   const [locating, setLocating] = useState(false);   // GPS lookup in progress
   const [locErr, setLocErr] = useState("");
-  const controlsRef = useRef(null);
+  const rootRef = useRef(null), controlsRef = useRef(null);
+  const [barH, setBarH] = useState(66);          // height of the app's top bar, so the question pins right under it
   const demoTimers = useRef([]);
   const applyLocRef = useRef(null);   // shared "center the map here + start drawing" fn
 
@@ -343,13 +344,13 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
     return () => clearTimeout(t);
   }, [ready, located, mode, draft.length, demo, demoSeen, touches]);
 
-  // Keep a finished shape in view, and bring the price and next step on screen.
+  // Keep a finished shape in view. (The page scrolls itself when the step changes, below.)
   const showShape = (coords) => {
     setTimeout(() => {
       try {
         const b = new mapboxgl.LngLatBounds(); coords.forEach((c) => b.extend(c));
-        mapRef.current?.fitBounds(b, { padding: 60, maxZoom: 20, duration: 500 });
-        controlsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        mapRef.current?.resize(); // the map just got shorter to make room for the next question
+        mapRef.current?.fitBounds(b, { padding: 32, maxZoom: 20, duration: 500 });
       } catch { /* map already gone */ }
     }, 80);
   };
@@ -552,7 +553,30 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
     onDone({ address, center: centerRef.current, features, zones: zs, hazards, sqft, mapImg: plowMapUrl(features, centerRef.current) });
   };
 
+  // Which step is on screen. It decides how tall the map is and where the page sits.
+  const stage = !located ? "find" : mode === "hazpick" ? "pick" : mode === "shovel" ? "shovel" : mode !== "idle" || !hasPlow ? "draw"
+    : !checked && !hazards.length ? "ask" : "done";
+  const firstStage = useRef(true);
+  useEffect(() => {
+    const bar = document.querySelector("header"); // the app's sticky top bar
+    if (bar?.offsetHeight) setBarH(bar.offsetHeight);
+  }, []);
+  // New step: question at the top, its buttons below. The last step is longer, so make sure its button shows.
+  useEffect(() => {
+    if (firstStage.current) { firstStage.current = false; return; }
+    const t = setTimeout(() => {
+      mapRef.current?.resize();
+      if (stage === "done") controlsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      else rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [stage]);
+
   if (!TOKEN) return <TokenMissing />;
+
+  // Map height = the screen minus everything else that step needs. [everything else, smallest, tallest]
+  const [mapOff, mapMin, mapMax] = { find: [260, 220, 400], draw: [346, 200, 400], shovel: [400, 180, 400], ask: [416, 140, 300], pick: [428, 110, 260], done: [500, 140, 260] }[stage];
+  const tabBar = autoStart ? 0 : 65; // editing from the app: the bottom tabs take room too
 
   // ---- button styles (flat fills, hairlines; read C at render time) ----
   const btn = (extra) => ({ flex: 1, minHeight: 52, borderRadius: 12, cursor: "pointer", border: "1px solid transparent",
@@ -590,19 +614,23 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const text = (extra) => ({ background: "none", border: "none", cursor: "pointer", padding: "10px 6px", minHeight: 44, font: `600 14px ${FB}`, color: C.amber, WebkitTapHighlightColor: "transparent", ...extra });
 
   return (
-    <div className={showSearch ? "dm dm-search" : "dm"}>
+    <div ref={rootRef} className={showSearch ? "dm dm-search" : "dm"} style={{ scrollMarginTop: barH }}>
       {/* the address box hides once we have the house; zoom buttons hide while it's open */}
       <style>{`.dm:not(.dm-search) .mapboxgl-ctrl-geocoder{display:none}.dm-search .mapboxgl-ctrl-top-right{display:none}
         .dm .mapboxgl-ctrl-top-left{width:100%}.dm .mapboxgl-ctrl-geocoder{width:calc(100% - 20px);max-width:none;margin:10px}
-        .dm .mapboxgl-ctrl-geocoder--input{font-size:16px}`}</style>
+        .dm .mapboxgl-ctrl-geocoder--input{font-size:16px}
+        .dm-map{height:clamp(var(--lo),calc(100vh - var(--off)),var(--hi));height:clamp(var(--lo),calc(100svh - var(--off)),var(--hi))}`}</style>
 
+      {/* the question stays pinned under the top bar, so it's always readable while they tap */}
+      <div style={{ position: "sticky", top: barH, zIndex: 6, background: C.night, margin: "0 -20px 4px", padding: "8px 20px 4px" }}>
       {!shovelOnly && (
-        <div role="progressbar" aria-label="Setup" aria-valuemin={0} aria-valuemax={3} aria-valuenow={stepNow} style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+        <div role="progressbar" aria-label="Setup" aria-valuemin={0} aria-valuemax={3} aria-valuenow={stepNow} style={{ display: "flex", gap: 6, marginBottom: 10 }}>
           {[0, 1, 2].map((i) => <span key={i} style={{ flex: 1, height: 4, borderRadius: 3, background: i < stepNow ? C.push : i === stepNow ? C.amber : C.line }} />)}
         </div>
       )}
-      <h2 aria-live="polite" style={{ margin: "0 0 8px", font: `700 21px/1.2 ${FB}`, letterSpacing: "-.02em", color: C.ice }}>{title}</h2>
-      {located && !searching && (
+      <h2 aria-live="polite" style={{ margin: 0, font: `700 21px/1.2 ${FB}`, letterSpacing: "-.02em", color: C.ice }}>{title}</h2>
+      </div>
+      {located && !searching && stage !== "ask" && stage !== "pick" && (
         <div style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 44, marginBottom: 4, font: `400 14px ${FB}`, color: C.mist }}>
           <Icon e="pin" s={15} />
           <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{(address || "Your spot on the map").replace(/, United States$/, "")}</span>
@@ -613,7 +641,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
 
       {/* the map: tall enough to tap accurately, short enough that the buttons stay on screen */}
       <div style={{ position: "relative" }}>
-        <div ref={el} style={{ width: "100%", height: "min(48vh, 400px)", minHeight: 260, borderRadius: 14, overflow: "hidden",
+        <div ref={el} className="dm-map" style={{ width: "100%", "--off": `${mapOff + tabBar}px`, "--lo": `${mapMin}px`, "--hi": `${mapMax}px`, borderRadius: 14, overflow: "hidden",
           border: `1.5px solid ${mode === "shovel" ? SHOVEL_COLOR : active ? C.amber : C.line}` }} />
         {demo && mode === "plow" && <DrawDemo onClose={() => setDemo(false)} />}
         {/* Use my location: until they've picked a spot, offer GPS instead of typing */}
@@ -685,7 +713,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             {HAZARD_TYPES.map((t) => (
               <button key={t.id} onClick={() => pickHazard(t.id)}
-                style={secondary({ flex: "none", minHeight: 54, justifyContent: "space-between", textAlign: "left", font: `600 14px/1.2 ${FB}`, padding: "0 12px" })}>
+                style={secondary({ flex: "none", minHeight: 48, justifyContent: "space-between", textAlign: "left", font: `600 14px/1.2 ${FB}`, padding: "0 12px" })}>
                 <span>{t.label}</span>
                 <span style={{ font: `500 11px ${FB}`, color: C.mistDim, flexShrink: 0, marginLeft: 6 }}>{SHAPE_WORD[t.shape]}</span>
               </button>
