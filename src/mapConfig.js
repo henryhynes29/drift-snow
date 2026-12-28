@@ -6,6 +6,7 @@ export const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || "";
 export const MAP_ENABLED = !!MAPBOX_TOKEN;
 const TOKEN = MAPBOX_TOKEN;
 const HAZARD_FILL = "#FF453A";
+export const SHOVEL_COLOR = "#7C4DFF";   // areas to shovel (sidewalks, patio, porch)
 
 // ---- Static Images URL of an outline (thumbnails + driver view) ----
 export function staticMapUrl(features, center, w = 400, h = 300) {
@@ -23,9 +24,8 @@ export function staticMapUrl(features, center, w = 400, h = 300) {
             ? { stroke: HAZARD_FILL, "stroke-width": 4 }
             : { fill: HAZARD_FILL, "fill-opacity": 0.3, stroke: HAZARD_FILL, "stroke-width": 2 } };
         }
-        const isPush = f.properties?.mode === "push";
-        return { type: "Feature", geometry: f.geometry, properties: {
-          fill: isPush ? C.push : C.plow, "fill-opacity": 0.35, stroke: isPush ? C.push : C.plow, "stroke-width": 2 } };
+        const color = f.properties?.mode === "push" ? C.push : f.properties?.mode === "shovel" ? SHOVEL_COLOR : C.plow;
+        return { type: "Feature", geometry: f.geometry, properties: { fill: color, "fill-opacity": 0.35, stroke: color, "stroke-width": 2 } };
       }),
     };
     const overlay = "geojson(" + encodeURIComponent(JSON.stringify(styled)) + ")";
@@ -35,6 +35,13 @@ export function staticMapUrl(features, center, w = 400, h = 300) {
   return null;
 }
 
+
+// Two pictures of a property: one for the plow, one for the shoveling (null if none is mapped).
+export const plowMapUrl = (features, center) => staticMapUrl((features || []).filter((f) => f.properties?.mode !== "shovel"), center);
+export const shovelMapUrl = (features, center) => {
+  const list = (features || []).filter((f) => f.properties?.mode === "shovel" || f.properties?.mode === "hazard");
+  return list.some((f) => f.properties?.mode === "shovel") ? staticMapUrl(list, center) : null;
+};
 
 // A property's hazards have been marked (or confirmed none) — stored on its plow outlines.
 export const hazardsChecked = (p) => !!p && (!!p.hazardsChecked || (p.features || []).some((f) => f.properties?.hazardsChecked));

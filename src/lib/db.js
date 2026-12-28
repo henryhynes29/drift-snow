@@ -2,6 +2,8 @@
 // Each returns a friendly shape and is a safe no-op when Supabase isn't set up,
 // so callers can be wired in gradually without breaking the demo.
 import { supabase, supabaseEnabled } from "./supabase.js";
+import { fetchDriverCards } from "./payments.js";
+import { shovelMapUrl } from "../mapConfig.js";
 
 const isUuid = (v) => typeof v === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -162,6 +164,7 @@ export async function createJobFromOrder(order, customerId) {
     site: {
       label: p.label || null, center, features: p.features || [], zones: p.zones || [],
       hazards: p.hazards || [], grade: p.grade || "flat", mapImg: p.mapImg || null,
+      shovelImg: shovelMapUrl(p.features, center),
       sqft: p.sqft || 0, size: order?.size || null, emergency: !!order?.emergency,
     },
     eta_minutes: order?.eta ?? null,
@@ -195,7 +198,7 @@ export function rowToOrder(r, driver) {
     size: site.size || r.quote?.size || null,
     property: { id: r.property_id, label: site.label, addr: r.address, center: site.center,
       lat: r.lat, lng: r.lng, features: site.features || [], zones: site.zones || [],
-      hazards: site.hazards || [], grade: site.grade || "flat", mapImg: site.mapImg || null,
+      hazards: site.hazards || [], grade: site.grade || "flat", mapImg: site.mapImg || null, shovelImg: site.shovelImg || null,
       sqft: site.sqft || 0, instructions: r.instructions },
     emergency: !!site.emergency,
     customerId: r.customer_id, driverId: r.driver_id || null,
@@ -341,9 +344,20 @@ export function profileToDriver(p) {
   return { id: p.id, name: p.name || "Your driver", truck: p.truck || "Plow truck",
     tools: p.tools || [], rating: p.rating == null ? null : Number(p.rating).toFixed(1), reviews: p.ratings_count || 0, jobs: p.jobs_count || 0, tier: p.tier || "",
     lateCancels: p.late_cancels || 0, home: p.home_lat != null ? { lat: p.home_lat, lng: p.home_lng } : null, homeRadius: p.home_radius_mi ?? null, areaAlerts: p.area_alerts !== false,
-    rigPhoto: p.rig_photo || null,
+    rigPhoto: p.rig_photo || null, photoUrl: p.photo_url || null,
     serviceCities: Array.isArray(p.service_cities) ? p.service_cities : [],
     payoutMethod: p.payout_method || "bank", payoutHandle: p.payout_handle || "" };
+}
+
+// Customer: the drivers on my jobs -> { [driver id]: driver card }. Goes through the server because
+// profiles are private. Anyone it can't load is simply missing from the result.
+export async function driverCards(ids) {
+  const want = [...new Set((ids || []).filter(isUuid))];
+  if (!supabaseEnabled || !want.length) return {};
+  try {
+    const { drivers } = await fetchDriverCards(want);
+    return Object.fromEntries((drivers || []).map((p) => [p.id, profileToDriver(p)]));
+  } catch { return {}; }
 }
 
 // Switch a driver online/offline (and mark them as a driver after they sign the
@@ -399,8 +413,8 @@ export async function loadAccountStats(userId) {
   const others = [...new Set(rows.map(r => (r.customer_id === userId ? r.driver_id : r.customer_id)).filter(Boolean))];
   let names = {};
   if (others.length) {
-    const { data: ps } = await supabase.from("public_profiles").select("id, name").in("id", others);
-    (ps || []).forEach(p => { names[p.id] = p.name; });
+    const cards = await driverCards(others);
+    Object.values(cards).forEach(p => { names[p.id] = p.name; });
   }
   const when = (r) => new Date(r.completed_at || r.created_at);
   const fmt = (d) => {
@@ -484,20 +498,17 @@ export async function myJobs(userId) {
 export async function myScheduledJobs(userId) {
   if (!supabaseEnabled || !isUuid(userId)) return { data: [] };
   const { data, error } = await supabase.from("jobs")
-    .select("*, driver:driver_id(id, name, rating, ratings_count, jobs_count, truck, rig_photo)")
+    .select("*")
     .eq("customer_id", userId).eq("status", "scheduled")
     .gt("window_end", new Date().toISOString())
     .order("scheduled_for", { ascending: true });
+  const cards = await driverCards((data || []).map((r) => r.driver_id));
   return { data: (data || []).map((r) => ({
     ...rowToOrder(r),
     claimed: !!r.driver_id,
     checkedIn: !!r.checked_in_at,
-    driverName: r.driver?.name || null,
-    driver: r.driver ? {
-      id: r.driver.id, name: r.driver.name, rating: r.driver.rating,
-      ratingsCount: r.driver.ratings_count, jobsCount: r.driver.jobs_count,
-      truck: r.driver.truck, rigPhoto: r.driver.rig_photo,
-    } : null,
+    driverName: cards[r.driver_id]?.name || null,
+    driver: cards[r.driver_id] || null,
   })), error };
 }
 // Customer: bookings from the last 3 days that didn't finish (waiting, on the way, cancelled,
@@ -523,7 +534,7 @@ export async function myActivePlows(userId) {
   const live = (r) => (r.status === "requested" ? ms(r.expires_at) > now : r.status === "scheduled" ? ms(r.window_end) > now : r.status !== "expired");
   const rows = (data || []).filter(live);
   const ids = [...new Set(rows.map((r) => r.driver_id).filter(Boolean))];
-  const people = Object.fromEntries((await Promise.all(ids.map((id) => getProfile(id).then(({ data: p }) => [id, profileToDriver(p)]).catch(() => [id, null])))));
+  const people = await driverCards(ids);
   const gone = (data || []).find((r) => !live(r) && now - Math.max(ms(r.expires_at), ms(r.window_end)) < 12 * 3600e3);
   return { data: rows.map((r) => rowToOrder(r, people[r.driver_id] || null)), expired: gone ? rowToOrder(gone) : null, error: null };
 }
@@ -638,8 +649,9 @@ export async function listFavorites(userId) {
   const { data } = await supabase.from("favorite_drivers").select("driver_id, created_at").eq("customer_id", userId);
   const ids = (data || []).map((f) => f.driver_id);
   if (!ids.length) return [];
-  const { data: ps } = await supabase.from("public_profiles").select("id, name, truck, tools, rating, ratings_count, jobs_count, tier, rig_photo").in("id", ids);
-  return (ps || []).map(profileToDriver);
+  const cards = await driverCards(ids);
+  // Still list a favorite whose details didn't load, so first dibs and "remove" keep working.
+  return ids.map((id) => cards[id] || { id, name: "Your driver", truck: "Plow truck", tools: [], rating: null, reviews: 0, jobs: 0 });
 }
 export async function addFavorite(userId, driverId) {
   if (!supabaseEnabled || !isUuid(userId) || !isUuid(driverId)) return off();

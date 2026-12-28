@@ -45,6 +45,8 @@ async function pay(action, body) {
   return data;
 }
 
+// Customer: name, truck, stars and photo of the drivers on my jobs.
+export const fetchDriverCards = (driverIds) => pay("driver-card", { driverIds });
 // Customer: hold the card for a posted offer. -> { clientSecret, amount } | { required:false } | { alreadyAuthorized }
 export const startHold = (jobId) => pay("hold", { jobId });
 // Customer: after the card form succeeds, put the offer in front of drivers.
@@ -79,7 +81,11 @@ export const removeCard = (pm) => pay("card-remove", { pm });
 export const announceJob = (jobId) => pay("announce", { jobId }).catch(() => null);
 // Driver routes (scheduled plows) — the server checks every rule (deadlines, limits).
 export const crewSignup = () => pay("crew-signup");
-export const schedClaim = (jobId) => pay("sched-claim", { jobId });
+export const schedClaim = (jobId, plowOnly) => pay("sched-claim", { jobId, plowOnly: !!plowOnly });
+// Driver: take the plow and leave the shoveling / dig-out for someone else.
+export const takePlowOnly = (jobId) => pay("take-plow-only", { jobId });
+// Driver just accepted: notify the customer (best effort).
+export const tellAccepted = (jobId) => pay("accepted", { jobId }).catch(() => {});
 export const schedBackout = (jobId) => pay("sched-backout", { jobId });
 export const schedCheckin = () => pay("sched-checkin");
 export const schedStart = (jobId) => pay("sched-start", { jobId });

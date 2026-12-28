@@ -11,6 +11,7 @@ import Stripe from "stripe";
 import webpush from "web-push";
 import { createClient } from "@supabase/supabase-js";
 import { cityForPoint, areaName } from "./_cities.js";
+import { readExtras, extraLabel } from "./_extras.js";
 import { isHandCrew, canDo, handCrewReady, HAND_JOBS } from "./_crew.js";
 
 // STRIPE_API_BASE is only for local testing against a fake Stripe server.
@@ -296,11 +297,12 @@ export async function pushTo(userIds, message, { ttl = 300, urgency = "high" } =
 // "New plow request" alerts. During the first-dibs window only the customer's
 // favorite drivers are alerted; once it ends (or if there are no favorites),
 // every other online driver is. Each group is alerted once. Never throws.
+const withExtras = (job) => readExtras(job.quote, job.offer).map((x) => ` + ${extraLabel(x).toLowerCase()}`).join("");
 export async function announceJob(job) {
   try {
     if (!admin || !VAPID_PUBLIC || !VAPID_PRIVATE || !job || job.status !== "requested") return 0;
     const pay = Math.round(Number(job.driver_pay || 0));
-    const kind = { driveway: "Driveway plow", sidewalk: "Sidewalk", digout: "Car dig-out", jumpstart: "Jump-start" }[job.job_type] || "Snow job";
+    const kind = (JOB_KIND[job.job_type] || "Snow job") + withExtras(job);
     // Area only (e.g. "Hermantown"), never the street address — that unlocks on accept.
     const area = areaName(job.lat, job.lng);
     const where = area ? ` · ${area}` : "";
@@ -405,7 +407,7 @@ export async function openJobsBlast() {
 
 
 // ---------- scheduled plows ----------
-export const JOB_KIND = { driveway: "Driveway plow", sidewalk: "Sidewalk", digout: "Car dig-out", jumpstart: "Jump-start" };
+export const JOB_KIND = { driveway: "Driveway plow", sidewalk: "Shoveling", digout: "Car dig-out", jumpstart: "Jump-start" };
 // "Tue 5–7 AM" in Duluth time
 export function fmtWindow(startIso, endIso) {
   if (!startIso) return "";
@@ -432,7 +434,7 @@ export async function announceScheduled(job) {
     const n = (open || []).length;
     const drivers = await driversFor(job, { online: false });
     return await pushTo(drivers.map((d) => d.id), {
-      title: `New scheduled plow · $${Math.round(Number(job.driver_pay || 0))} · ${fmtWindow(job.scheduled_for, job.window_end)}`,
+      title: `New scheduled ${HAND_JOBS.includes(job.job_type) ? "snow job" : "plow"} · $${Math.round(Number(job.driver_pay || 0))} · ${fmtWindow(job.scheduled_for, job.window_end)}`,
       body: n > 1 ? `${n} scheduled jobs open — add them to your route before the storm.` : `${job.address || "Nearby"} — add it to your route.`,
       tag: "sched-board", url: "/?route=1", sticky: false }, { ttl: 6 * 3600, urgency: "normal" });
   } catch (e) { console.error("[sched]", e.message); return 0; }
