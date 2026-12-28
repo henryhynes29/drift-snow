@@ -8,6 +8,7 @@ import { api, OwnerProvider, OwnerStyles, UiProvider, useOwner, useUi, useLoad, 
 import { SheetHost, useNav, NeedsList, JobsPanel, MapPanel, DriversNow, CustomersNow, TodayStats, DriversPanel, CustomersPanel, PayoutsPanel,
   MessagePanel, SnowPanel, LinksPanel, PatternsPanel, ErrorsPanel } from "./parts.jsx";
 import { AnalyticsPanel, EarningsPanel } from "./analytics.jsx";
+import { TaxPanel } from "./tax.jsx";
 
 const Glass = ({ s = 20 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>;
 const Grid4 = ({ s = 22 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" /></svg>;
@@ -21,10 +22,10 @@ const PAGES = {
   needs: ["Needs you", () => <NeedsList split />, "warning", "Problems, waiting jobs and driver pay"], jobs: ["Jobs", (p) => <JobsPanel board {...p} />, "receipt", "Every booking, open or done"], people: ["People", People, "user", "Drivers and customers"],
   money: ["Money", Money, "cash", "Pay drivers and see earnings"], map: ["Live map", LiveMapPage, "map", "Jobs and drivers right now"], messages: ["Messages", Messages, "bell", "Alerts to drivers or customers"],
   analytics: ["Analytics", AnalyticsPanel, "signal", "Any period, compared"], funnel: ["Booking steps", () => <AnalyticsPanel start="visitors" />, "target", "Where people stop before booking"], links: ["Tracking links", LinksPanel, "link", "Which posts bring people in"],
-  patterns: ["Watch list", PatternsPanel, "shield", "Possible off-app deals"], errors: ["App errors", ErrorsPanel, "lifebuoy", "Crashes and failed charges"],
+  taxes: ["Taxes", TaxPanel, "receipt", "Driver pay, Stripe fees and profit"], patterns: ["Watch list", PatternsPanel, "shield", "Possible off-app deals"], errors: ["App errors", ErrorsPanel, "lifebuoy", "Crashes and failed charges"],
 };
-const SIDE = [["Run the day", ["needs", "jobs", "map", "messages"]], ["People and pay", ["people", "money", "patterns"]], ["Grow and fix", ["analytics", "funnel", "links", "errors"]]];
-const MENU = [["Run the day", ["needs", "map", "messages", "patterns"]], ["Grow and fix", ["analytics", "funnel", "links", "errors"]]];
+const SIDE = [["Run the day", ["needs", "jobs", "map", "messages"]], ["People and pay", ["people", "money", "taxes", "patterns"]], ["Grow and fix", ["analytics", "funnel", "links", "errors"]]];
+const MENU = [["Run the day", ["needs", "map", "messages", "taxes", "patterns"]], ["Grow and fix", ["analytics", "funnel", "links", "errors"]]];
 const DOCK = [["home", "Home"], ["jobs", "Jobs"], ["people", "People"], ["money", "Money"], ["menu", "Menu"]];
 const FIND = Object.entries(PAGES).map(([k, [l, , i, about]]) => [k, l, about, i]);
 const isTab = (p) => DOCK.some(([k]) => k === p);

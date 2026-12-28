@@ -8,6 +8,7 @@ import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsRea
 import { isHandCrew } from "./_crew.js";
 import { forecastSnow, sendSnowAlert } from "./_weather.js";
 import { analytics } from "./_analytics.js";
+import { taxYear, addExpense, removeExpense } from "./_tax.js";
 
 const OWNERS = (process.env.OWNER_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 const num = (v) => Number(v || 0);
@@ -677,6 +678,11 @@ const ACTIONS = {
 
   // ---------- any period, compared with any other (read only) ----------
   async analytics(body) { return await analytics(body); },
+
+  // ---------- tax board ----------
+  async taxes(body) { return await taxYear(body); },
+  async "add-expense"(body, user) { return await addExpense(body, user); },
+  async "remove-expense"(body) { return await removeExpense(body); },
 
   // ---------- where sign-ups come from (?ref= links) ----------
   async sources() {
