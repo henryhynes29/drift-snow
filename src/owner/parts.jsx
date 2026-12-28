@@ -343,21 +343,21 @@ export function PayoutsPanel() {
   const payLink = (r) => { const h = String(r.handle || "").trim();
     if (r.method === "cashapp" && /^\$?[A-Za-z][A-Za-z0-9_-]*$/.test(h)) return `https://cash.app/$${h.replace(/^\$/, "")}/${r.owed}`;
     if (r.method === "venmo" && /^@?[A-Za-z0-9_-]*[A-Za-z][A-Za-z0-9_-]*$/.test(h)) return `https://venmo.com/u/${h.replace(/^@/, "")}`; return null; };
-  const pay = async (r) => {
+  const pay = async (r, d) => {
     const how = METHOD[r.method] || r.method, held = heldFor(r);
     const a = await ui.confirm({ title: `Did you send ${money(r.owed)}?`, yes: "Yes, mark paid", no: "Not yet", input: { label: "Transaction note (optional)", placeholder: "Venmo confirmation number" },
       body: <>Send it to <b>{r.name}</b> in {how} at <b>{r.handle}</b> first. This doesn't move money. It records the payment and tells the driver they've been paid.{held > 0 && <><br /><br /><b>{plural(held, "job")} on hold is included in this amount.</b> Check {held === 1 ? "it" : "them"} before you pay.</>}</> });
     if (!a) return; setBusy(r.id);
-    try { await api("mark-paid", { id: r.id, amount: r.owed, method: r.method, handle: r.handle, reference: a.text }); ui.say(`Marked paid: ${money(r.owed)} to ${r.name}.`); await o.refresh("payouts", "jobs", "watch", "summary"); } catch (e) { fail(ui, "Couldn't mark paid")(e); }
+    try { await api("mark-paid", { id: r.id, amount: r.owed, method: r.method, handle: r.handle, reference: a.text, asOf: d.asOf, covers: r.covers }); ui.say(`Marked paid: ${money(r.owed)} to ${r.name}.`); await o.refresh("payouts", "jobs", "watch", "summary"); } catch (e) { fail(ui, "Couldn't mark paid")(e); }
     setBusy(null);
   };
   const copy = async (h) => ui.say((await copyText(h)) ? `Copied ${h}` : `Couldn't copy. It's ${h}`);
   return <Loaded r={o.payouts} what="driver payouts">{(d) => { const rows = d.drivers || [], owed = rows.filter((r) => r.owed > 0), rest = rows.filter((r) => !(r.owed > 0)), unset = (o.drivers.data?.drivers || []).filter((x) => !payoutSetUp(x)).length;
     return <div className="o-page" style={{ gap: 12 }}><Stats><Stat label="Owed to drivers" value={money(d.totalOwed)} tone={d.totalOwed > 0 ? "warn" : "good"} sub="With tips" /><Stat label="Set up to get paid" value={rows.length} sub={unset ? `${plural(unset, "driver")} not set up` : "Every driver"} /></Stats>
       {o.summary.data && o.summary.data.jobs.owedToDrivers > d.totalOwed && <p className="o-warn" style={{ margin: "0" }}>Finished driver pay adds up to {money(o.summary.data.jobs.owedToDrivers)} before tips, which is more than the total here. A driver you owe hasn't added payout info yet.</p>}
-      {owed.map((r) => <Card key={r.id}><div className="o-sechead"><div><b style={{ fontSize: 17 }}>{r.name}</b><div style={{ color: "var(--mid)", fontSize: 14 }}>{plural(r.owedJobs, "job")}{r.phone ? ` · ${r.phone}` : ""}</div></div><strong style={{ font: "800 28px/1 'Big Shoulders Display',sans-serif" }}>{money(r.owed)}</strong></div>
-        <Facts rows={[[METHOD[r.method] || r.method, r.handle || <span style={{ color: "var(--bad)" }}>No handle saved</span>], ["Paid so far", money(r.paidToDate)], ["Last paid", r.lastPaidAt ? day(r.lastPaidAt) : "Never"]]} />
-        <div className="o-actions">{r.handle && <Btn icon="doc" onClick={() => copy(r.handle)}>Copy handle</Btn>}{payLink(r) && <a className="o-btn" target="_blank" rel="noopener" href={payLink(r)}><Icon name="send" s={18} />Open {METHOD[r.method]}</a>}<Btn kind="main" busy={busy === r.id} disabled={!r.handle || !!busy} onClick={() => pay(r)}>Mark paid</Btn></div></Card>)}
+      {owed.map((r) => <Card key={r.id}><div className="o-sechead"><div><b style={{ fontSize: 17 }}>{r.name}</b><div style={{ color: "var(--mid)", fontSize: 14 }}>{r.owedJobs || !r.lateTips ? plural(r.owedJobs, "job") : ""}{r.lateTips ? `${r.owedJobs ? " + " : ""}${plural(r.lateTips, "late tip")}` : ""}{r.phone ? ` · ${r.phone}` : ""}</div></div><strong style={{ font: "800 28px/1 'Big Shoulders Display',sans-serif" }}>{money(r.owed)}</strong></div>
+        <Facts rows={[[METHOD[r.method] || r.method, r.handle || <span style={{ color: "var(--bad)" }}>No handle saved</span>], ...(r.tips > 0 ? [["Tips in this amount", money(r.tips)]] : []), ["Paid so far", money(r.paidToDate)], ["Last paid", r.lastPaidAt ? day(r.lastPaidAt) : "Never"]]} />
+        <div className="o-actions">{r.handle && <Btn icon="doc" onClick={() => copy(r.handle)}>Copy handle</Btn>}{payLink(r) && <a className="o-btn" target="_blank" rel="noopener" href={payLink(r)}><Icon name="send" s={18} />Open {METHOD[r.method]}</a>}<Btn kind="main" busy={busy === r.id} disabled={!r.handle || !!busy} onClick={() => pay(r, d)}>Mark paid</Btn></div></Card>)}
       {!owed.length && <Card><Empty>{rows.length ? "Everyone's paid up." : "No drivers have added payout info yet."}</Empty></Card>}
       {rest.length > 0 && <Section title="Paid up"><Card className="list">{rest.map((r) => <Row key={r.id} title={r.name} sub={`${METHOD[r.method] || r.method}: ${r.handle || "no handle saved"} · last paid ${r.lastPaidAt ? day(r.lastPaidAt) : "never"}`} right={money(r.paidToDate)} />)}</Card></Section>}</div>; }}</Loaded>;
 }

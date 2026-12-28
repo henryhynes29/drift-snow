@@ -217,7 +217,7 @@ export function rowToOrder(r, driver) {
     arrivedAt: r.arrived_at ? new Date(r.arrived_at).getTime() : null,
     confirmAskedAt: r.confirm_asked_at ? new Date(r.confirm_asked_at).getTime() : null,
     disputedAt: r.disputed_at ? new Date(r.disputed_at).getTime() : null,
-    completedBy: r.completed_by || null,
+    completedBy: r.completed_by || null, tip: Number(r.tip || 0),
     lat: r.lat, lng: r.lng, address: r.address, driverPay: Number(r.driver_pay || 0),
     preferredDriverIds: r.preferred_driver_ids || [],
     timeline: [{ k: "requested", t: "now", label: "Request sent" }],
@@ -401,12 +401,33 @@ export async function loadActiveJob(userId) {
   return { data: mineAsDriver[0] || rows.find(r => r.customer_id === userId) || null };
 }
 
+// A finished plow the customer hasn't rated, tipped or closed yet (last 3 days), so the
+// "all done" screen still shows if the app was closed when the driver finished.
+export async function loadUnseenReceipt(userId, isClosed = () => false) {
+  if (!supabaseEnabled || !isUuid(userId)) return null;
+  const since = new Date(Date.now() - 3 * 864e5).toISOString();
+  const { data } = await supabase.from("jobs").select("*").eq("customer_id", userId).eq("status", "completed")
+    .gte("completed_at", since).order("completed_at", { ascending: false }).limit(5);
+  const rows = (data || []).filter((r) => !Number(r.tip || 0) && !isClosed(r.id));
+  if (!rows.length) return null;
+  const { data: rated, error } = await supabase.from("ratings").select("job_id").eq("rater_id", userId).in("job_id", rows.map((r) => r.id));
+  if (error) return null;
+  const done = new Set((rated || []).map((x) => x.job_id));
+  return rows.find((r) => !done.has(r.id)) || null;
+}
+// The stars this customer already gave a job (null if none).
+export async function myRating(jobId, userId) {
+  if (!supabaseEnabled || !isUuid(jobId) || !isUuid(userId)) return null;
+  const { data } = await supabase.from("ratings").select("stars").eq("job_id", jobId).eq("rater_id", userId).limit(1);
+  return data?.[0]?.stars || null;
+}
+
 // Real history for a signed-in account: finished jobs (as customer and as driver),
 // plus the driver's earnings for today / this week / the last 7 days.
 export async function loadAccountStats(userId) {
   if (!supabaseEnabled || !isUuid(userId)) return null;
   const { data } = await supabase.from("jobs")
-    .select("id, job_type, price, driver_pay, tip, completed_at, created_at, photos, site, address, customer_id, driver_id")
+    .select("id, job_type, price, driver_pay, tip, completed_at, created_at, photos, site, quote, address, customer_id, driver_id")
     .or(`customer_id.eq.${userId},driver_id.eq.${userId}`)
     .eq("status", "completed")
     .order("completed_at", { ascending: false }).limit(60);
@@ -469,7 +490,9 @@ export async function loadAccountStats(userId) {
     lastPaid,
     payouts,
   };
-  return { history, earnings };
+  // Discounts are one per customer, whatever phone they're on (the server enforces the same rule).
+  const promoUsed = rows.some((r) => r.customer_id === userId && Number(r.quote?.discount || 0) > 0);
+  return { history, earnings, promoUsed };
 }
 
 export async function cancelJob(jobId) { return patchJob(jobId, { status: "cancelled" }); }

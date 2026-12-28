@@ -61,6 +61,7 @@ async function driverFix(driverId) {
   const { data } = await admin.from("driver_locations").select("lat, lng, updated_at").eq("driver_id", driverId).maybeSingle();
   return data || null;
 }
+const LATE_TIP = "late tip";   // same words in api/admin.js
 const hasPhotos = (job, phase) => ((job.photos || {})[phase] || []).length > 0;
 // The photos really exist in storage (uploaded by the app to job-photos/<job id>/before-… / after-…).
 async function photosOnFile(job) {
@@ -577,6 +578,13 @@ const ACTIONS = {
     const done = await finishJob(job, "driver", { completed_lat: num(lat), completed_lng: num(lng) });
     if (!done) return { job: await getJob(job.id), alreadyDone: true };
     await touchDriver(user.id);
+    // The payoff alert: opens the before/after photos, rating and tip. Kept for 12 hours
+    // so a phone that was off overnight still gets it. (pushTo never throws.)
+    const doneTitle = { driveway: "Your driveway is plowed", sidewalk: "Your sidewalk is clear", digout: "Your car is dug out",
+      jumpstart: "Your jump-start is done" }[done.job_type] || "Your job is done";
+    await pushTo([done.customer_id], { title: doneTitle,
+      body: `See the before and after photos${done.address ? ` for ${done.address}` : ""}.`,
+      tag: `job-${done.id}`, url: `/?job=${done.id}`, sticky: false }, { ttl: 12 * 3600 });
     return { job: done };
   },
 
@@ -695,7 +703,11 @@ const ACTIONS = {
       }, { idempotencyKey: `tip-transfer-${job.id}` });
       patch.tip_transfer_id = t.id;
     }
-    return { job: await updateJob(job.id, patch), status: pi.status };
+    let done = await updateJob(job.id, patch);
+    // The driver was already paid out by hand (Venmo etc.) for this job: flag the tip so it
+    // shows as owed in the owner's Payouts instead of getting lost.
+    if (done.payout_status === "paid" && !done.tip_transfer_id) done = await updateJob(job.id, { payout_hold_reason: LATE_TIP });
+    return { job: done, status: pi.status };
   },
 
   // ---------- 4b. customer's saved cards (Account → Payment methods) ----------

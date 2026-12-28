@@ -14,7 +14,7 @@ function LiveMap(props) {
 import { useAuth } from "./lib/auth.jsx";
 import { supabaseEnabled } from "./lib/supabase.js";
 import { recordLegalAcceptance, loadProperties, saveProperties, propertiesFromJobs, withPropertyIds, newPropertyId, myActivePlows, myUnfinishedBookings, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
-  updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, driverCards, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
+  updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, driverCards, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadUnseenReceipt, myRating, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, holdSavedCard, pickCard, listCards, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
   crewSignup, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, takePlowOnly, takePart, addExtras, tellAccepted, reportJobProblem, messageDrift, deleteMyAccount } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
@@ -172,7 +172,8 @@ const PROMOS = {
   // Earned by turning notifications on (which requires installing to the Home
   // Screen on iPhone). The server verifies a real push subscription before
   // honoring it, so it can't be faked. One promo per customer.
-  NOTIFY: { pct: 0.10, label: "10% off your first plow", source: "notify", firstOnly: true, needsPush: true },
+  // Good on any plow, first or not, but only once per customer.
+  NOTIFY: { pct: 0.10, label: "10% off your next plow", source: "notify", needsPush: true },
   // A referral reward the user earned (a neighbor they invited did their first
   // plow). Server verifies has_referral_credit() before honoring it. Not
   // first-only — you can earn and use several over time.
@@ -201,14 +202,32 @@ function markPromoUsed() {
   try { localStorage.setItem("drift.promo.used", "1"); } catch { /* ignore */ }
 }
 // Is a promo currently usable for THIS customer? first-plow promos are gone once used.
-function activePromo(hasPriorJobs) {
+function activePromo(hasPriorJobs, usedBefore = false) {
   const code = storedPromo();
   if (!code) return null;
   const def = promoDef(code);
   if (!def) return null;
-  if (def.firstOnly && (promoUsed() || hasPriorJobs)) return null;
+  if (promoUsed() || usedBefore) return null;      // one discount per customer
+  if (def.firstOnly && hasPriorJobs) return null;
   return { code, ...def };
 }
+// The 10% for turning on notifications: can this customer still earn it?
+const promoSpent = (state) => promoUsed() || !!state.promoUsed || Number(state.order?.quote?.discount || 0) > 0;
+const canEarnNotify = (state) => state.role !== "driver" && !promoSpent(state) && !activePromo((state.history || []).length > 0 || state.order?.state === "arrived_done");
+// Call right after a customer turns notifications on. True if it unlocked the 10%.
+function earnNotify(state) {
+  if (!canEarnNotify(state)) return false;
+  rememberPromo("NOTIFY");
+  return true;
+}
+const promoRowLabel = (q) => {
+  const pct = `−${Math.round((q.promoPct || 0) * 100)}%`;
+  return q.promoCode === "NOTIFY" ? `Notifications discount (${pct})` : q.promoCode === "REFERRAL" ? `Referral reward (${pct})` : `${q.promoCode} — first plow (${pct})`;
+};
+// "All done" screens this phone has already closed.
+const receiptKey = (jobId) => `drift.receiptDone.${jobId}`;
+const receiptClosed = (jobId) => { try { return localStorage.getItem(receiptKey(jobId)) === "1"; } catch { return false; } };
+const closeReceipt = (jobId) => { try { if (jobId) localStorage.setItem(receiptKey(jobId), "1"); } catch { /* private mode */ } };
 // Apply a promo to a priced quote: discount the OFFER, hold driver pay steady,
 // absorb it from the platform take. Returns a new quote with discount fields.
 function applyPromo(q, promo) {
@@ -697,7 +716,7 @@ function reducer(s, a) {
     case "SET_ORDER": return { ...s, order: a.order, addingTo: null };
     // Book something else while a plow is still going (it stays saved; see it under active plows).
     case "BOOK_ANOTHER": return { ...s, order: null, addingTo: a.from };
-    case "ACCOUNT_STATS": return { ...s, history: a.history, earnings: { ...s.earnings, ...a.earnings } };
+    case "ACCOUNT_STATS": return { ...s, history: a.history, promoUsed: !!a.promoUsed, earnings: { ...s.earnings, ...a.earnings } };
     case "SIGNED_OUT": return { ...initial, legal: loadLegal() };
     case "ACCEPT_LEGAL": {
       const legal = { ...s.legal, [a.rec.role]: a.rec };
@@ -1970,6 +1989,8 @@ function RiderApp() {
   ];
 
   const openTab = (t) => { setSub(null); setTab(t); };
+  // A finished job opened from its alert: bring its screen up whatever tab they were on.
+  useEffect(() => { if (order?.state === "arrived_done") { openTab("home"); window.scrollTo(0, 0); } }, [order?.jobId, order?.state]);
 
   return (
     <>
@@ -2051,7 +2072,7 @@ function SnowAlertNudge() {
   const dismiss = () => { setShow(false); try { localStorage.setItem("drift.snowNudge", "1"); } catch { /* ignore */ } };
   const turnOn = async () => {
     if (isIOS() && !isStandalone()) { setHowTo(true); return; }
-    try { await enablePush(state.userId); setShow(false); dispatch({ type: "TOAST", msg: "Snow alerts on — we'll give you a heads-up before storms" }); }
+    try { await enablePush(state.userId); setShow(false); dispatch({ type: "TOAST", msg: earnNotify(state) ? "Alerts on — 10% off your next plow is saved" : "Snow alerts on — we'll give you a heads-up before storms" }); }
     catch (e) { dispatch({ type: "TOAST", msg: e.message }); }
   };
   if (!show) return howTo ? <InstallSheet onClose={() => setHowTo(false)} /> : null;
@@ -2061,8 +2082,8 @@ function SnowAlertNudge() {
       <div style={{ width: 36, height: 36, borderRadius: 10, background: C.amber + "1F", color: C.amber,
         display: "grid", placeItems: "center", flexShrink: 0 }}><Icon e="bell" s={18} /></div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ font: `600 14px ${FB}`, color: C.ice }}>Get snow alerts</div>
-        <div style={{ font: `400 13px/1.35 ${FB}`, color: C.mist, marginTop: 2 }}>A heads-up before a storm so you can book early.</div>
+        <div style={{ font: `600 14px ${FB}`, color: C.ice }}>{canEarnNotify(state) ? "Get 10% off your next plow" : "Get snow alerts"}</div>
+        <div style={{ font: `400 13px/1.35 ${FB}`, color: C.mist, marginTop: 2 }}>{canEarnNotify(state) ? "Turn on notifications to unlock it. You'll also hear before a storm." : "A heads-up before a storm so you can book early."}</div>
       </div>
       <Btn sm kind="dark" onClick={turnOn} style={{ padding: "0 12px" }}>Turn on</Btn>
       <button onClick={dismiss} aria-label="Dismiss" style={{ background: "none", border: "none", color: C.mistDim, cursor: "pointer", padding: 4,
@@ -2219,7 +2240,7 @@ function RiderHome({ go }) {
   // The server re-checks eligibility before honoring either, so this is just the
   // on-screen price.
   const referralReady = (state.referralEarned || 0) > 0;
-  const promo = referralReady ? { code: "REFERRAL", ...PROMOS.REFERRAL } : activePromo((state.history || []).length > 0);
+  const promo = referralReady ? { code: "REFERRAL", ...PROMOS.REFERRAL } : activePromo((state.history || []).length > 0, !!state.promoUsed);
   const q = promo ? applyPromo(qBase, promo) : qBase;
   // One-tap extras (dig-out, jump-start, quick sidewalk) book at the Standard
   // suggestion so their totals match what they used to cost. Price shown on the button.
@@ -2702,7 +2723,7 @@ function RiderHome({ go }) {
                       <Row label="Call-out fee (all to your driver)" value={`$${CALLOUT_FEE}`} />
                       <Row label="DRIFT booking fee" value={`$${DRIFT_FEE}`} />
                       {q.discount > 0 && (
-                        <Row label={`${q.promoCode} — first plow (−${Math.round((q.promoPct || 0) * 100)}%)`} value={`−$${q.discount}`} />
+                        <Row label={promoRowLabel(q)} value={`−$${q.discount}`} />
                       )}
                       <div style={{ height: 1, background: C.line, margin: "8px 0" }} />
                       <Row label="Total" value={`$${q.riderTotal}`} big />
@@ -3700,7 +3721,7 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
   const installed = isStandalone(), ios = isIOS();
   // Only dangle the 10% if it's actually available to this customer (no promo
   // already used or waiting) and they're a customer, not a driver.
-  const offerDiscount = state.role !== "driver" && !promoUsed() && !storedPromo();
+  const offerDiscount = canEarnNotify(state);
   const needsInstallFirst = ios && !installed;             // iPhone: notifications only work from the Home Screen app
   const canPush = pushSupported() && !needsInstallFirst;
   const unavailable = !pushSupported() && !needsInstallFirst;
@@ -3719,12 +3740,11 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
     setBusy(true); setErr("");
     try {
       await enablePush(state.userId); setPushOn(true);
-      // Reward turning alerts on: unlock the 10%-off-first-plow promo (unless
+      // Reward turning alerts on: unlock 10% off their next plow (unless
       // they've already got/used one). The server re-verifies the subscription.
-      const earned = !promoUsed() && !storedPromo();
-      if (earned) rememberPromo("NOTIFY");
+      const earned = earnNotify(state);
       dispatch({ type: "TOAST", msg: earned
-        ? "Notifications on — and you've unlocked 10% off your first plow 🎉"
+        ? "Notifications on — and you've unlocked 10% off your next plow"
         : "Notifications on — we'll tell you when your plow is coming" });
       if (installed || !canPromptInstall()) setOpen(false);   // Android with install offer: show step 2
     } catch (e) { setErr(e.message); }
@@ -3744,7 +3764,7 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
           background: C.amber + "12", border: `1px solid ${C.amber}55` }}>
           <span style={{ color: C.amber, display: "flex", flexShrink: 0 }}><Icon e="bell" s={18} /></span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ font: `600 14px ${FB}`, color: C.ice }}>{offerDiscount ? "Get 10% off your first plow" : needsInstallFirst ? "Get alerts for this plow" : "Notifications are off"}</div>
+            <div style={{ font: `600 14px ${FB}`, color: C.ice }}>{offerDiscount ? "Get 10% off your next plow" : needsInstallFirst ? "Get alerts for this plow" : "Notifications are off"}</div>
             <div style={{ font: `400 12.5px/1.35 ${FB}`, color: C.mist, marginTop: 1 }}>
               {offerDiscount ? "Turn on notifications to unlock it — plus hear when your plow's on the way."
                 : needsInstallFirst ? "Add DRIFT to your Home Screen to hear when it's on the way." : "You won't hear when your driver is on the way or done."}</div>
@@ -3770,7 +3790,7 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
               <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 0 10px", padding: "10px 12px", borderRadius: 12,
                 background: C.push + "14", border: `1px solid ${C.push}55` }}>
                 <span style={{ color: C.push, display: "flex", flexShrink: 0 }}><Icon e="gift" s={17} /></span>
-                <span style={{ font: `600 14px/1.35 ${FB}`, color: C.ice }}>Turn them on and get <strong>10% off your first plow</strong>.</span>
+                <span style={{ font: `600 14px/1.35 ${FB}`, color: C.ice }}>Turn them on and get <strong>10% off your next plow</strong>.</span>
               </div>
             )}
             <p style={{ ...sub, margin: "0 0 6px" }}>Turn on notifications and we'll let you know when:</p>
@@ -4137,6 +4157,54 @@ function DeleteAccount({ auth }) {
   );
 }
 
+// On the "all done" screen: the 10% for turning on notifications (iPhone needs the
+// Home Screen app first), then the plain Home Screen nudge.
+function NextPlowCard() {
+  const { state, dispatch } = useStore();
+  const [, bump] = useState(0);
+  const [pushOn, setPushOn] = useState(null);     // null = still checking
+  const [justEarned, setJustEarned] = useState(false);
+  const [howTo, setHowTo] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => onInstallChange(() => bump((x) => x + 1)), []);
+  useEffect(() => { pushEnabled().then(setPushOn).catch(() => setPushOn(false)); }, []);
+  if (pushOn === null) return null;
+  const installed = isStandalone(), installFirst = isIOS() && !installed;
+  const deal = !pushOn && canEarnNotify(state) && (installFirst || pushSupported());
+  if (installed && !deal && !justEarned) return null;
+  const install = async () => { if (canPromptInstall()) { await promptInstall(); bump((x) => x + 1); } else setHowTo(true); };
+  const turnOn = async () => {
+    setBusy(true);
+    try {
+      await enablePush(state.userId);
+      const earned = earnNotify(state); setPushOn(true); setJustEarned(earned);
+      dispatch({ type: "TOAST", msg: earned ? "10% off your next plow is saved" : "Notifications on" });
+    } catch (e) { dispatch({ type: "TOAST", msg: e.message }); }
+    setBusy(false);
+  };
+  const title = deal ? "Get 10% off your next plow" : justEarned ? "10% off is saved" : "Next storm, book in one tap";
+  const body = deal ? (installFirst ? "Add DRIFT to your Home Screen, then turn on notifications there." : "Turn on notifications to unlock it. We'll also warn you before a storm.")
+    : justEarned ? (installed ? "It comes off your next plow automatically." : "It comes off your next plow. Add DRIFT to your Home Screen to book in one tap.")
+    : "Put DRIFT on your Home Screen. Your driveway's already saved.";
+  return (
+    <div style={{ marginTop: 18, display: "flex", gap: 12, alignItems: "center", padding: "13px 14px", borderRadius: 16,
+      background: C.slate, border: `1px solid ${C.amber}55` }}>
+      <span style={{ width: 40, height: 40, borderRadius: 11, background: C.amber, color: C.onAmber, display: "grid", placeItems: "center", flexShrink: 0 }}>
+        <Icon e={deal || justEarned ? "gift" : "snowflake"} s={20} /></span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ font: `600 15px ${FB}`, color: C.ice }}>{title}</div>
+        <div style={{ font: `400 13px/1.35 ${FB}`, color: C.mist, marginTop: 2 }}>{body}</div>
+      </div>
+      {!(installed && justEarned) && (
+        <button onClick={deal && !installFirst ? turnOn : install} disabled={busy} style={{ ...miniBtn, minHeight: 40, padding: "0 13px", fontSize: 13, flexShrink: 0,
+          background: C.amber, color: C.onAmber, border: "none" }}>
+          {busy ? "…" : deal && !installFirst ? "Turn on" : canPromptInstall() ? "Add" : "Show me"}</button>
+      )}
+      {howTo && <InstallSheet onClose={() => setHowTo(false)} />}
+    </div>
+  );
+}
+
 function RiderReceipt() {
   const { state, dispatch } = useStore();
   const o = state.order, q = o.quote, d = isLive(state) ? (o.driver || { name: "Your driver", rating: null, jobs: 0, truck: "" }) : state.driver;
@@ -4154,29 +4222,53 @@ function RiderReceipt() {
     dispatch({ type: "TOAST", msg: fav ? "Removed from favorites" : `${d.name.split(" ")[0]} saved — they'll get first dibs on your next offer` });
   };
   const [tip, setTip] = useState(0);
-  const [done, setDone] = useState(false);
+  const [customTip, setCustomTip] = useState(null);   // text while typing their own amount
+  const [busy, setBusy] = useState(false);
+  const [tipErr, setTipErr] = useState("");
+  const [ratedBefore, setRatedBefore] = useState(null);
+  const ratingSaved = useRef(false), rateTried = useRef(false);
+  // Opened again later (from the alert or a refresh): don't ask for stars twice.
+  useEffect(() => { if (isLive(state) && o.jobId) myRating(o.jobId, state.userId).then((n) => { if (n) { ratingSaved.current = true; setRatedBefore(n); } }).catch(() => {}); }, [o.jobId]);
+  // Tips go on the card that paid for the job, so only offer one if that charge went through.
+  const canTip = !isLive(state) || (o.paymentStatus === "captured" && !(o.tip > 0));
   const [publicOk, setPublicOk] = useState(false);
   const [report, setReport] = useState(false);
-  const [install, setInstall] = useState(false);
-  const addToHome = async () => { if (canPromptInstall()) await promptInstall(); else setInstall(true); };
 
-  const finish = () => {
+  const finish = async () => {
+    if (busy) return;
+    setBusy(true); setTipErr("");
     // save the rating + written review (shows on the driver's profile)
-    if (rating > 0 && state.userId) {
-      rateJob({ jobId: o.jobId || o.id, raterId: state.userId, rateeId: d.id || o.driverId, stars: rating, comment, publicOk: publicOk && rating >= 4 && !!comment.trim() })
-        .then((r) => { if (r?.error && isLive(state)) console.warn("rating not saved:", r.error.message); });
-    }
-    // route the tip to the driver: earnings + notification now, real charge when Stripe's on
-    if (tip > 0) {
-      dispatch({ type: "TIP", amt: tip });
-      notify(dispatch, { kind: "payment", title: `$${tip} tip from your customer`,
-        body: `Nice work on ${o.property?.label || "the job"} — 100% of the tip is yours.`, role: "driver" });
-      if (isLive(state) && o.jobId && o.paymentStatus && o.paymentStatus !== "not_required") {
-        tipJob(o.jobId, tip).catch((e) => dispatch({ type: "TOAST", msg: `Tip didn't go through — ${e.message}` }));
+    if (rating > 0 && state.userId && !ratingSaved.current) {
+      const res = await rateJob({ jobId: o.jobId || o.id, raterId: state.userId, rateeId: d.id || o.driverId, stars: rating, comment, publicOk: publicOk && rating >= 4 && !!comment.trim() })
+        .catch((e) => ({ error: e }));
+      if (!res?.error) ratingSaved.current = true;
+      else if (isLive(state) && !rateTried.current) {   // one retry, then let them through
+        rateTried.current = true;
+        setTipErr(`Your rating didn't save${tip > 0 ? ", and no tip was sent" : ""}. Check your signal and try again.`);
+        setBusy(false); return;
       }
     }
-    dispatch({ type: "CLEAR_ORDER" });
-    dispatch({ type: "TOAST", msg: tip ? `Thanks! $${tip} tip sent to ${d.name.split(" ")[0]}` : "Thanks! Receipt saved to Trips" });
+    // The tip: only say it was sent once the card has actually been charged.
+    if (tip > 0) {
+      if (isLive(state) && o.jobId) {
+        try { await tipJob(o.jobId, tip); }
+        catch (e) {
+          // The charge may have gone through even if the answer got lost: check the job.
+          const row = await fetchJob(o.jobId).then((x) => x.data).catch(() => null);
+          if (!(Number(row?.tip) > 0)) {
+            setTipErr(row ? `The tip didn't go through: ${e.message}` : "We couldn't confirm the tip. Check your signal and try again. You won't be charged twice.");
+            setBusy(false); return;
+          }
+        }
+      } else {
+        dispatch({ type: "TIP", amt: tip });
+        notify(dispatch, { kind: "payment", title: `$${tip} tip from your customer`,
+          body: `Nice work on ${o.property?.label || "the job"} — 100% of the tip is yours.`, role: "driver" });
+      }
+    }
+    closeReceipt(o.jobId);
+    dispatch({ type: "CLEAR_ORDER", jobId: o.jobId });
+    dispatch({ type: "TOAST", msg: tip ? `Thanks! $${tip} tip sent to ${d.name.split(" ")[0]}` : "Thanks! Receipt saved to History" });
   };
 
   return (
@@ -4197,25 +4289,26 @@ function RiderReceipt() {
 
       <div style={{ background: C.night2, border: `1px solid ${C.line}`, borderRadius: 14, padding: 18 }}>
         {q.offer != null && <>
-          <Row label={readExtras(q, q.offer).length ? (o.jobType === "driveway" || !o.jobType ? "Plow" : jtR.label) : "Your offer"} value={`$${q.offer - readExtras(q, q.offer).reduce((s, x) => s + x.offer, 0)}`} />
+          {/* The call-out goes to the driver, so it's shown with the offer, not next to DRIFT's fee. */}
+          <Row label={(readExtras(q, q.offer).length ? (o.jobType === "driveway" || !o.jobType ? "Plow" : jtR.label) : "Your offer") + ((q.calloutFee ?? CALLOUT_FEE) > 0 ? " (with call-out)" : "")}
+            value={`$${Number(q.offer) - readExtras(q, q.offer).reduce((s, x) => s + x.offer, 0) + Number(q.calloutFee ?? CALLOUT_FEE)}`} />
           {readExtras(q, q.offer).map((x) => <Row key={x.type} label={extraLabel(x)} value={`$${x.offer}`} />)}
-          {(q.calloutFee ?? CALLOUT_FEE) > 0 && <Row label="Driver call-out fee" value={`$${q.calloutFee ?? CALLOUT_FEE}`} />}
           {(q.driftFee ?? DRIFT_FEE) > 0 && <Row label="DRIFT booking fee" value={`$${q.driftFee ?? DRIFT_FEE}`} />}
           {q.discount > 0 && (
-            <Row label={`${q.promoCode} — first plow (−${Math.round((q.promoPct || 0) * 100)}%)`} value={`−$${q.discount}`} />
+            <Row label={promoRowLabel(q)} value={`−$${q.discount}`} />
           )}
           <div style={{ height: 1, background: C.line, margin: "8px 0" }} />
         </>}
         <Row label={q.offer != null ? "Total" : jtR.label} value={`$${q.riderTotal}`} big />
         <p style={{ font: `400 13px ${FB}`, color: C.mistDim, margin: "8px 0 0" }}>{isLive(state) ? (o.paymentStatus === "captured" ? "Charged to your card when the job was marked done"
-          : o.paymentStatus === "failed" ? "We couldn't charge your card — we'll reach out" : "Receipt saved to Trips")
+          : o.paymentStatus === "failed" ? "We couldn't charge your card — we'll reach out" : "Receipt saved to History")
           : `Charged to ···${state.payment?.last4 || "4242"} when the job was marked done`}</p>
       </div>
 
       <div style={{ marginTop: 18, textAlign: "center" }}>
-        <Eyebrow>Rate {d.name.split(" ")[0]}</Eyebrow>
-        <div style={{ margin: "10px 0" }}><Stars v={rating} size={30} onSet={setRating} /></div>
-        {rating > 0 && (
+        <Eyebrow>{ratedBefore ? "Thanks for rating" : `Rate ${d.name.split(" ")[0]}`}</Eyebrow>
+        <div style={{ margin: "10px 0" }}><Stars v={ratedBefore || rating} size={34} onSet={ratedBefore ? undefined : setRating} /></div>
+        {rating > 0 && !ratedBefore && (
           <textarea value={comment} onChange={(e) => setComment(e.target.value.slice(0, 500))} rows={3}
             placeholder={rating >= 4 ? "What did they do well? (optional)" : "What could have gone better? (optional)"}
             style={{ ...inp, resize: "none", margin: "4px 0 12px", font: `400 15px/1.4 ${FB}` }} />
@@ -4226,36 +4319,45 @@ function RiderReceipt() {
             <span style={{ font: `400 13.5px/1.4 ${FB}`, color: C.mist }}>OK to show this review on driftplowing.com with my first name and town</span>
           </label>
         )}
+        {canTip && (
+          <div style={{ margin: "14px 0 16px", padding: "16px 14px", borderRadius: 16, background: C.slate, border: `1px solid ${C.line}` }}>
+            <div style={{ font: `600 16px ${FB}`, color: C.ice }}>Add a tip</div>
+            <div style={{ font: `400 13.5px ${FB}`, color: C.mist, margin: "3px 0 12px" }}>100% goes to {d.name === "Your driver" ? "your driver" : d.name.split(" ")[0]}. Uses the same card.</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
+              {[5, 10, 15].map(t => {
+                const on = customTip === null && tip === t;
+                return <button key={t} aria-pressed={on} disabled={busy} onClick={() => { setCustomTip(null); setTip(on ? 0 : t); setTipErr(""); }}
+                  style={{ ...miniBtn, minHeight: 48, padding: 0, font: `600 16px ${FB}`, background: on ? C.amber : C.night2,
+                    color: on ? C.onAmber : C.ice, border: `1px solid ${on ? C.amber : C.line}` }}>${t}</button>;
+              })}
+              <button aria-pressed={customTip !== null} disabled={busy} onClick={() => { setTip(0); setCustomTip(customTip === null ? "" : null); setTipErr(""); }}
+                style={{ ...miniBtn, minHeight: 48, padding: 0, font: `600 15px ${FB}`, background: customTip !== null ? C.amber : C.night2,
+                  color: customTip !== null ? C.onAmber : C.ice, border: `1px solid ${customTip !== null ? C.amber : C.line}` }}>Other</button>
+            </div>
+            {customTip !== null && (
+              <div style={{ position: "relative", marginTop: 10 }}>
+                <span style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", font: `600 17px ${FB}`, color: C.mist }}>$</span>
+                <input autoFocus inputMode="numeric" aria-label="Tip amount in dollars" placeholder="Amount, up to $200" value={customTip} disabled={busy}
+                  onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 3); const n = Math.min(200, Number(v || 0)); setCustomTip(v ? String(n) : ""); setTip(n); setTipErr(""); }}
+                  style={{ ...inp, background: C.night2, minHeight: 48, paddingLeft: 30, font: `600 17px ${FB}` }} />
+              </div>
+            )}
+          </div>
+        )}
+        {o.tip > 0 && <div style={{ font: `500 14px ${FB}`, color: C.mist, margin: "4px 0 14px" }}>You tipped ${o.tip}. Thank you!</div>}
         {canFav && (
           <button onClick={toggleFav} style={{ ...miniBtn, margin: "0 auto 12px", display: "inline-flex", alignItems: "center", gap: 6,
             color: fav ? C.onAmber : C.ice, background: fav ? C.amber : C.night2, border: fav ? "none" : `1px solid ${C.line}` }}>
             <Icon e="heart" s={15} /> {fav ? `${d.name.split(" ")[0]} is a favorite` : `Save ${d.name.split(" ")[0]} as a favorite`}</button>
         )}
-        <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-          {[5, 10, 15].map(t => (
-            <button key={t} onClick={() => setTip(tip === t ? 0 : t)} style={{ ...miniBtn, background: tip === t ? C.amber : C.night2,
-              color: tip === t ? C.onAmber : C.ice, border: tip === t ? "none" : `1px solid ${C.line}` }}>Tip ${t}</button>
-          ))}
-        </div>
       </div>
 
-      {isLive(state) && !isStandalone() && (
-        <div style={{ marginTop: 18, display: "flex", gap: 12, alignItems: "center", padding: "13px 14px", borderRadius: 16,
-          background: C.slate, border: `1px solid ${C.amber}55` }}>
-          <span style={{ width: 40, height: 40, borderRadius: 11, background: C.amber, color: C.onAmber, display: "grid", placeItems: "center", flexShrink: 0 }}>
-            <Icon e="snowflake" s={20} /></span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ font: `600 15px ${FB}`, color: C.ice }}>Next storm, book in one tap</div>
-            <div style={{ font: `400 13px/1.35 ${FB}`, color: C.mist, marginTop: 2 }}>Put DRIFT on your Home Screen. Your driveway's already saved.</div>
-          </div>
-          <button onClick={addToHome} style={{ ...miniBtn, minHeight: 40, padding: "0 13px", fontSize: 13, flexShrink: 0, background: C.amber, color: C.onAmber, border: "none" }}>
-            {canPromptInstall() ? "Add" : "Show me"}</button>
-        </div>
-      )}
-      {install && <InstallSheet onClose={() => setInstall(false)} />}
+      {isLive(state) && <NextPlowCard />}
 
+      {tipErr && <div role="alert" style={{ marginTop: 16, padding: "12px 14px", borderRadius: 12, background: C.danger + "12", border: `1px solid ${C.danger}55`,
+        font: `500 14px/1.4 ${FB}`, color: C.ice }}>{tipErr}</div>}
       <div style={{ marginTop: 20 }}>
-        <Btn full onClick={finish}>{tip ? `Submit + tip $${tip}` : "Submit"}</Btn>
+        <Btn full onClick={finish} disabled={busy}>{busy ? (tip ? "Sending your tip…" : "Saving…") : tip ? `Done, tip $${tip}` : "Done"}</Btn>
       </div>
       {isLive(state) && o.jobId && (
         <button onClick={() => setReport(true)} style={{ display: "block", margin: "16px auto 0", background: "none", border: "none", cursor: "pointer",
@@ -5192,7 +5294,7 @@ function SnowAlertsRow({ on, onInstall }) {
       if (isIOS() && !isStandalone()) { onInstall(); return; }   // iPhone needs the home-screen app first
       await enablePush(state.userId); setPhoneOn(true);
       if (!on) { await setSnowAlerts(state.userId, true); auth.refreshProfile(); }
-      dispatch({ type: "TOAST", msg: "Snow alerts on — we'll give you a heads-up before storms" });
+      dispatch({ type: "TOAST", msg: earnNotify(state) ? "Alerts on — 10% off your next plow is saved" : "Snow alerts on — we'll give you a heads-up before storms" });
     } catch (e) { dispatch({ type: "TOAST", msg: e.message }); }
   };
   return <ListRow icon="snowflake" tint={C.plow} title={active ? "Snow alerts on" : "Turn on snow alerts"}
@@ -6670,7 +6772,7 @@ function AppSetupCard({ role = "rider", onShown }) {
     if (!canPush) { setHowTo(true); return; }
     setBusy(true);
     try { await enablePush(state.userId); setPushOn(true);
-      dispatch({ type: "TOAST", msg: role === "driver" ? "Job alerts are on for this phone" : "Notifications on — we'll tell you when your plow is coming" }); }
+      dispatch({ type: "TOAST", msg: role === "driver" ? "Job alerts are on for this phone" : earnNotify(state) ? "Notifications on — 10% off your next plow is saved" : "Notifications on — we'll tell you when your plow is coming" }); }
     catch (e) { dispatch({ type: "TOAST", msg: e.message }); }
     setBusy(false);
   };
@@ -9321,6 +9423,14 @@ function Shell({ startEntered = false }) {
       try { const ref = localStorage.getItem("drift.ref"); if (ref && !prof.ref_source) updateMyProfile(uid, { ref_source: ref }); } catch { /* ignore */ }
       // Pick up a job that was in progress (page refresh, dead battery, new phone).
       const { data: row } = await loadActiveJob(uid);
+      // Plow finished while the app was closed: show the photos, rating and tip once.
+      // A plow that's happening now comes first; a scheduled one can wait.
+      if (role === "rider" && !again && (!row || row.status === "scheduled")) {
+        const seen = await loadUnseenReceipt(uid, receiptClosed).catch(() => null);
+        if (cancelled) return;
+        if (seen && !stateRef.current.order && !stateRef.current.addingTo) { dispatch({ type: "SET_ORDER", order: rowToOrder(seen) }); return; }
+      }
+      if (stateRef.current.order?.state === "arrived_done") return;   // opened from the "it's plowed" alert
       if (cancelled || !row || stateRef.current.addingTo) return;   // mid-way through booking a second one
       if (role === "driver" && row.driver_id === uid) dispatch({ type: "SET_ORDER", order: rowToOrder(row, me) });
       if (role === "rider" && row.customer_id === uid) dispatch({ type: "SET_ORDER", order: rowToOrder(row) });
@@ -9374,6 +9484,19 @@ function Shell({ startEntered = false }) {
 
   // Deep links that belong to the driver side (route / new offer / "Drive" shortcut).
   const link = useDeepLink();
+  // Tapped "Your driveway is plowed": open that job's photos, rating and tip.
+  useEffect(() => {
+    if (!link.job || !state.userId) return;
+    const id = link.job; consumeLink("job");
+    fetchJob(id).then(({ data }) => {
+      if (data?.status !== "completed" || data.customer_id !== stateRef.current.userId) return;
+      if (stateRef.current.role === "driver") {
+        if (stateRef.current.order || stateRef.current.driverOnline) return;   // never interrupt someone who's working
+        dispatch({ type: "ROLE", role: "rider" });
+      }
+      dispatch({ type: "SET_ORDER", order: rowToOrder(data) });
+    }).catch(() => {});
+  }, [link.job, state.userId]);
   useEffect(() => { if (link.stay && state.userId) { consumeLink("stay"); if (state.driverOnline) imHere(); } }, [link.stay, state.userId]);
   useEffect(() => {
     if (!state.userId) return;
@@ -9585,7 +9708,7 @@ function Shell({ startEntered = false }) {
             : !state.driverOnboarded || state.addPlow ? <DriverOnboarding key={state.addPlow ? "add" : "new"} />
             : <DriverApp />}
           <Toast msg={state.toast} />
-          {!inSetup && <FloatingBugButton />}
+          {!inSetup && !(state.role === "rider" && state.order?.state === "arrived_done") && <FloatingBugButton />}
           {notifOpen && <NotificationSheet onClose={() => setNotifOpen(false)} />}
         </div>
       </div>
