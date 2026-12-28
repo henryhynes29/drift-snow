@@ -9684,7 +9684,7 @@ function Shell({ startEntered = false }) {
             </div>
           </header>
 
-          {PREVIEW && <div role="note" style={{ padding: "8px 20px", background: C.plow, color: C.night, font: `600 13px/1.4 ${FB}`, textAlign: "center" }}>{PREVIEW_NOTE}</div>}
+          {PREVIEW && <div role="note" style={{ padding: "8px 84px 8px 20px", background: C.plow, color: C.night, font: `600 13px/1.4 ${FB}` }}>{PREVIEW_NOTE}</div>}
           <OfflineBanner />
           {stillThere && state.role === "driver" && (
             <div role="alert" style={{ margin: "10px 20px 0", background: C.amber + "1A", border: `1px solid ${C.amber}88`, borderRadius: 14,
