@@ -441,6 +441,12 @@ const consumeLink = (k) => { deepLink[k] = (k === "route" || k === "rebook" || k
 // Set when the customer arrived from an auto-plow "it snowed — send your plow" nudge,
 // so the booking screen can show the right context. Read once, then cleared.
 let autoPlowBookContext = false;
+// Home turns into tracking when a driver takes the plow. Jobs the customer stepped away from
+// ("Back to booking") stay closed until they open them again.
+const isGoing = (o) => ["accepted", "enroute", "plowing"].includes(o?.state);
+const steppedAway = new Set();
+const awayKey = (o) => `${o.jobId}${isGoing(o) ? ":going" : ""}`;   // leaving a plow that's still waiting doesn't hide it once a driver takes it
+let midBooking = false;   // a booking step is open on Home: never swap the screen out from under it
 // Auto-plow is off for now: hidden from customers, and api/_weather.js doesn't send its alerts.
 const AUTO_PLOW_ON = false;
 const ADMIN_ROUTE = typeof window !== "undefined" && ["admin", "ops"].some((k) => new URLSearchParams(window.location.search).has(k));
@@ -667,7 +673,9 @@ function bumpToday(payouts = [], amt = 0) {
 }
 function reducer(s, a) {
   switch (a.type) {
-    case "ROLE": return { ...s, role: a.role };
+    // Their own booking never follows them onto the driver side (Home picks it back up when they return).
+    case "ROLE": return { ...s, role: a.role,
+      order: a.role === "driver" && s.role !== "driver" && s.userId && s.order && (s.order.customerId || s.userId) === s.userId ? null : s.order };
     // standby = switched off after a quiet hour. Jobs still show and ring while the app is open.
     case "ONLINE": return { ...s, driverOnline: a.v, driverStandby: !a.v && !!a.standby };
     case "OFFLINE": return { ...s, offline: a.v, queued: a.v ? s.queued : 0 };
@@ -718,6 +726,8 @@ function reducer(s, a) {
           payoutMethod: a.driver?.payoutMethod || "bank", payoutHandle: a.driver?.payoutHandle || "" } };
     }
     case "SET_ORDER": return { ...s, order: a.order, addingTo: null };
+    // From tracking back to the booking screen. The plow keeps going (it's at the top of that screen).
+    case "STEP_AWAY": return { ...s, order: null, addingTo: null };
     // Book something else while a plow is still going (it stays saved; see it under active plows).
     case "BOOK_ANOTHER": return { ...s, order: null, addingTo: a.from };
     case "ACCOUNT_STATS": return { ...s, history: a.history, promoUsed: !!a.promoUsed, earnings: { ...s.earnings, ...a.earnings } };
@@ -1996,6 +2006,24 @@ function RiderApp() {
   ];
 
   const openTab = (t) => { setSub(null); setTab(t); };
+  // Everything this customer has going. A driver took one? Home becomes its tracking screen by itself.
+  const [plows, setPlows] = useState([]);
+  const quiet = useRef(false); quiet.current = !!order || !!state.addingTo;
+  useEffect(() => {
+    if (!isLive(state) || order) return;
+    let on = true;
+    const load = () => myActivePlows(state.userId).then((r) => {
+      if (!on || r.error) return;
+      setPlows(r.data);
+      const go = r.data.filter((j) => isGoing(j) && !steppedAway.has(awayKey(j))).sort((a, b) => (b.state === "plowing") - (a.state === "plowing"))[0];
+      if (go && !quiet.current && !midBooking) { dispatch({ type: "SET_ORDER", order: go }); window.scrollTo(0, 0); }
+    }).catch(() => {});
+    load(); const iv = setInterval(load, 12000);
+    const onVis = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { on = false; clearInterval(iv); document.removeEventListener("visibilitychange", onVis); };
+  }, [state.userId, !!order]);
+  const track = (j) => { steppedAway.delete(awayKey(j)); dispatch({ type: "SET_ORDER", order: j }); window.scrollTo(0, 0); };
   // A finished job opened from its alert: bring its screen up whatever tab they were on.
   useEffect(() => { if (order?.state === "arrived_done") { openTab("home"); window.scrollTo(0, 0); } }, [order?.jobId, order?.state]);
 
@@ -2004,7 +2032,7 @@ function RiderApp() {
       <div style={{ padding: "0 20px", flex: 1 }}>
         {sub === "referral" ? <RiderReferral onBack={() => setSub(null)} />
           : <>
-            {tab === "home" && (order && order.state !== "done" ? <RiderTracking go={openTab} /> : <RiderHome go={openTab} />)}
+            {tab === "home" && (order && order.state !== "done" ? <RiderTracking go={openTab} /> : <RiderHome go={openTab} plows={plows} onTrack={track} />)}
             {tab === "props" && <RiderProperties onBackToBook={() => openTab("home")} />}
             {tab === "trips" && <RiderHistory />}
             {tab === "account" && <RiderAccount onTab={openTab} onReferral={() => setSub("referral")} />}
@@ -2177,7 +2205,7 @@ const heroChip = (tint) => ({ display: "inline-flex", alignItems: "center", gap:
 
 const CARD_BRANDS = { visa: "Visa", mastercard: "Mastercard", amex: "Amex", discover: "Discover", diners: "Diners Club", jcb: "JCB", unionpay: "UnionPay" };
 
-function RiderHome({ go }) {
+function RiderHome({ go, plows = [], onTrack }) {
   const { state, dispatch } = useStore();
   const LIVE = isLive(state);
   const prop = state.activeProperty;
@@ -2329,6 +2357,10 @@ function RiderHome({ go }) {
   const [noteOpen, setNoteOpen] = useState(false);
   const modActive = q.mod !== 1;
 
+  const [otherCard, setOtherCard] = useState(false);   // "Use a different card": go through the card form
+  const stepOpen = !!(confirmBook || payOpen || gate || acct || doc || showSched || adjust || otherCard || instructions.trim());
+  useEffect(() => { midBooking = stepOpen; return () => { midBooking = false; }; }, [stepOpen]);
+
   const buildOrder = (extra = {}) => ({
     id: "o" + Date.now(), state: schedAt ? "scheduled" : "requested", jobType, size: prop?.size || SIZES[1],
     // Carry the typed instructions on this job's property snapshot (per-booking, not saved to the property).
@@ -2342,7 +2374,6 @@ function RiderHome({ go }) {
   // One-tap booking: signed in with a saved card. The button names the total and the line
   // under it names the card, so there's no confirm step and no card form.
   const [card, setCard] = useState(null);
-  const [otherCard, setOtherCard] = useState(false);   // "Use a different card": go through the card form
   useEffect(() => {
     if (!LIVE || !STRIPE_ENABLED) return;
     let on = true;
@@ -2475,7 +2506,7 @@ function RiderHome({ go }) {
     <Fade k="home"><section style={{ paddingTop: 10, paddingBottom: 28 }}>
       <h1 style={{ ...H(30), color: C.ice, margin: "6px 0 18px" }}>
         {greet}{first ? `, ${first}` : ""}</h1>
-      {LIVE && <ActivePlowsStrip />}
+      {LIVE && <ActivePlowsStrip rows={plows} onOpen={onTrack} />}
 
       {/* arrived from an auto-plow "it snowed" nudge — explain why they're here */}
       {AUTO_PLOW_ON && autoCtx && (
@@ -3536,6 +3567,7 @@ function RiderTracking({ go }) {
 
   return (
     <section style={{ paddingTop: 10, paddingBottom: 28 }}>
+      {!!o.jobId && !needsCard && !holding && <BackToBooking o={o} />}
       {/* one big answer, one line (Uber / DoorDash) */}
       <div style={{ padding: "14px 2px 0" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 7, font: `500 12px ${FM}`, letterSpacing: ".1em", textTransform: "uppercase",
@@ -3696,6 +3728,17 @@ function RiderTracking({ go }) {
             font: `500 14px ${FB}`, color: C.danger, padding: 8 }}>Cancel request</button>
       )}
     </section>
+  );
+}
+
+// Tracking -> booking screen, without touching the plow that's going.
+function BackToBooking({ o }) {
+  const { dispatch } = useStore();
+  return (
+    <button onClick={() => { steppedAway.add(awayKey(o)); dispatch({ type: "STEP_AWAY" }); window.scrollTo(0, 0); }}
+      style={{ display: "inline-flex", alignItems: "center", gap: 5, minHeight: 44, padding: "0 10px 0 0", background: "none", border: "none", cursor: "pointer",
+        font: `600 15px ${FB}`, color: C.amber, WebkitTapHighlightColor: "transparent" }}>
+      <span style={{ display: "flex", transform: "rotate(180deg)" }}><Icon e="chevronright" s={17} /></span>Back to booking</button>
   );
 }
 
@@ -3963,28 +4006,21 @@ function AddExtrasSheet({ o, left, picked, go, onClose, onAdded }) {
 }
 
 // Booking screen: plows already going, one tap to get back to each.
-function ActivePlowsStrip() {
-  const { state, dispatch } = useStore();
-  const [rows, setRows] = useState([]);
-  useEffect(() => {
-    let on = true;
-    const load = () => myActivePlows(state.userId).then((r) => { if (on && !r.error) setRows(r.data); }).catch(() => {});
-    load(); const iv = setInterval(load, 20000);
-    return () => { on = false; clearInterval(iv); };
-  }, [state.userId]);
+function ActivePlowsStrip({ rows, onOpen }) {
   if (!rows.length) return null;
   return (
     <div style={{ display: "grid", gap: 8, marginBottom: 14 }}>
-      {rows.map((j) => (
-        <button key={j.jobId} onClick={() => dispatch({ type: "SET_ORDER", order: j })} style={{ display: "flex", alignItems: "center", gap: 10, textAlign: "left",
+      {[...rows].sort((a, b) => isGoing(b) - isGoing(a)).map((j) => (
+        <button key={j.jobId} onClick={() => onOpen(j)} style={{ display: "flex", alignItems: "center", gap: 10, textAlign: "left",
           padding: "12px 14px", borderRadius: 14, cursor: "pointer", background: C.slate, border: `1px solid ${C.push}66` }}>
           <span style={{ color: C.push, display: "flex" }}><Icon e={JOB_TYPES[j.jobType]?.icon || "plowtruck"} s={18} /></span>
           <span style={{ flex: 1, minWidth: 0 }}>
-            <span style={{ display: "block", font: `600 14px ${FB}`, color: C.ice }}>{JOB_TYPES[j.jobType]?.label || "Plow"} {j.paymentStatus === "pending" ? "needs your card" : "booked"}</span>
+            <span style={{ display: "block", font: `600 14px ${FB}`, color: C.ice }}>{isGoing(j) ? `${j.driver?.name?.split(" ")[0] || "Your driver"} is ${j.state === "plowing" ? "working now" : j.arrivedAt ? "at your place" : "on the way"}`
+              : `${JOB_TYPES[j.jobType]?.label || "Plow"} ${j.paymentStatus === "pending" ? "needs your card" : j.state === "requested" ? "is waiting for a driver" : "booked"}`}</span>
             <span style={{ display: "block", font: `400 12.5px ${FB}`, color: C.mist, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {j.scheduledFor ? `${fmtWindowLocal(j.scheduledFor)} · ` : ""}{j.property?.addr || "Your property"}</span>
           </span>
-          <span style={{ font: `600 13px ${FB}`, color: C.push }}>View</span>
+          <span style={{ font: `600 13px ${FB}`, color: C.push }}>{isGoing(j) ? "Track" : "View"}</span>
         </button>
       ))}
     </div>
@@ -4009,6 +4045,7 @@ function RiderScheduled({ o, d, cancelOffer, needsCard, holding, onAuthorized, g
   ];
   return (
     <section style={{ paddingTop: 14, paddingBottom: 28 }}>
+      {!!o.jobId && !needsCard && !holding && <BackToBooking o={o} />}
       <Eyebrow>Scheduled plow</Eyebrow>
       <div style={{ font: `800 44px/.95 ${FD}`, textTransform: "uppercase", color: C.ice, marginTop: 8 }}>{fmtWindowLocal(o.scheduledFor)}</div>
       <div style={{ font: `400 15px ${FB}`, color: C.mist, marginTop: 8 }}>
@@ -5403,7 +5440,7 @@ function ActivePlows({ onTab }) {
     : j.state === "requested" ? ["Looking for a driver · stays open until you cancel", C.amber]
     : j.state === "scheduled" ? (j.checkedInAt ? [`${name(j)} is confirmed`, C.push] : j.driverId ? [`${name(j)} claimed it`, C.plow] : ["Waiting for a driver to claim it", C.amber])
     : j.state === "plowing" ? [`${name(j)} is plowing now`, C.push] : j.arrivedAt ? [`${name(j)} is at your property`, C.push] : [`${name(j)} is on the way`, C.push];
-  const open = (j) => { dispatch({ type: "SET_ORDER", order: j }); onTab("home"); };
+  const open = (j) => { steppedAway.delete(awayKey(j)); dispatch({ type: "SET_ORDER", order: j }); onTab("home"); };
   const close = () => { setAsk(null); setCharge(null); };
   const cancel = async () => {
     const j = ask; setBusy(true);
@@ -9695,7 +9732,10 @@ function Shell({ startEntered = false }) {
         const photosOnJob = [...(order.photos.before || []), ...(order.photos.after || [])].map((p) => p.path).join("|");
         dispatch({ type: "SET_ORDER", order: { ...order, photos: { before: add("before"), after: add("after") }, photosOnJob, ...(sending ? { state: "arrived_done", sending: true } : {}) } });
       }
-      if (role === "rider" && row.customer_id === uid) dispatch({ type: "SET_ORDER", order: rowToOrder(row) });
+      if (role === "rider" && row.customer_id === uid) {
+        const mine = rowToOrder(row);
+        if (!midBooking && !steppedAway.has(awayKey(mine))) dispatch({ type: "SET_ORDER", order: mine });
+      }
     })();
     return () => { cancelled = true; };
   }, [auth.session, auth.profile, auth.profileReady, loadTry]);

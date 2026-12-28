@@ -400,7 +400,9 @@ export async function loadActiveJob(userId) {
   const rank = { plowing: 0, enroute: 1, accepted: 2, requested: 3, scheduled: 4 };
   const mineAsDriver = rows.filter(r => r.driver_id === userId && !r.quote?.handoff)
     .sort((a, b) => rank[a.status] - rank[b.status] || new Date(a.accepted_at || 0) - new Date(b.accepted_at || 0));
-  return { data: mineAsDriver[0] || rows.find(r => r.customer_id === userId) || null };
+  return { data: mineAsDriver[0]
+    || rows.find(r => r.customer_id === userId && ["accepted", "enroute", "plowing"].includes(r.status))   // a driver's coming: that one first
+    || rows.find(r => r.customer_id === userId) || null };
 }
 
 // A finished plow the customer hasn't rated, tipped or closed yet (last 3 days), so the
