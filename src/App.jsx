@@ -29,6 +29,7 @@ import { snowDepthNow, nextStorm, refreshConditions, fetchSnowForecast } from ".
 import { HAND_TOOLS, HAND_JOBS, isHandCrew, canDo, handCrewReady, handLabel } from "../api/_crew.js";
 import { CITIES, cityById, cityForPoint } from "./lib/cities.js";
 import { deliverExternal } from "./lib/notify.js";
+import { PRICE_BUMP } from "./lib/estimate.js";
 import { surgePct as marketSurgePct, surgeLabel as marketSurgeLabel, SURGE, refreshMarket } from "./lib/market.js";
 import Landing from "./Landing.jsx";
 import SnowScene from "./SnowScene.jsx";
@@ -139,7 +140,6 @@ const PRICING = {
 const CALLOUT_FEE = 10;     // flat, goes entirely to the driver
 const DRIFT_FEE = 5;        // DRIFT's booking fee
 const DRIVER_SHARE = 0.80;  // of the customer's offer
-const PLOW_RAISE = 1.10;    // plow prices went up 10% on Dec 27, 2026 (mirrored in lib/estimate.js)
 const OFFER_MIN = 10, OFFER_MAX = 500, OFFER_STEP = 2;
 const OFFER_TIERS = [
   { id: "standard", label: "Standard", mult: 1.00, note: "Fair rate" },
@@ -330,8 +330,10 @@ function quoteJob({ jobType = "driveway", sqft = 0, linearFt = 0, property = nul
 
   // Recommended offers. Standard = old fixed job price minus $5, so that
   // Standard + $10 call-out + $5 DRIFT fee equals what the old price totaled.
-  const standard = Math.max(OFFER_MIN, Math.round((Math.round(coreBase + saltFee) - (CALLOUT_FEE + DRIFT_FEE - 10)) * (jobType === "driveway" ? PLOW_RAISE : 1)));
-  const tiers = OFFER_TIERS.map(t => ({ ...t, offer: Math.max(OFFER_MIN, Math.round(standard * t.mult)) }));
+  // PRICE_BUMP then raises plow suggestions only (rounded once, at the end).
+  const rawStandard = (Math.round(coreBase + saltFee) - (CALLOUT_FEE + DRIFT_FEE - 10)) * (jobType === "driveway" ? PRICE_BUMP : 1);
+  const standard = Math.max(OFFER_MIN, Math.round(rawStandard));
+  const tiers = OFFER_TIERS.map(t => ({ ...t, offer: Math.max(OFFER_MIN, Math.round(rawStandard * t.mult)) }));
   const salted = salt && jobType === "sidewalk";
   const q = {
     jobType, jt, sqft, linearFt, mod,
@@ -5928,7 +5930,9 @@ function useMarket() {
     let on = true;
     const load = () => marketStats().then((x) => on && x && setM(x));
     load(); const iv = setInterval(load, 60000);
-    return () => { on = false; clearInterval(iv); };
+    const onVis = () => { if (document.visibilityState === "visible") load(); }; // fresh counts when the app is reopened
+    document.addEventListener("visibilitychange", onVis);
+    return () => { on = false; clearInterval(iv); document.removeEventListener("visibilitychange", onVis); };
   }, [LIVE]);
   return m;
 }
@@ -6021,45 +6025,41 @@ function JobsPreview({ onSetup, onBack, crew }) {
   );
 }
 
-// Scheduled-jobs card: plows customers booked for a future window that any driver
-// can claim NOW to line up their route ahead of the storm. No fake weather, and
-// when nothing's open yet it says so instead of a wall of zeros.
-function DriverStormCard({ onRoute }) {
-  const { state } = useStore();
-  const LIVE = isLive(state);
+// Jobs on the board: open right now | scheduled ahead, side by side, so a driver sees both
+// before going online. Same area-wide counts as the live list and the scheduled board.
+// Shows a dash (never a made-up 0) until the counts load. Tapping the scheduled half opens it.
+function DriverBoardCard({ onRoute, online }) {
   const m = useMarket();
-  const [hide, setHide] = useState(false);
-  if (hide) return null;
-  const sched = m?.openScheduled || 0, now = m?.openNow || 0, pay = m?.openPay || 0;
-  const anything = sched > 0 || now > 0;
+  const now = m?.openNow || 0, sched = m?.openScheduled || 0, pay = m?.openPay || 0;
+  const half = (n, color, dot, label, note) => (<>
+    <span style={{ display: "flex", alignItems: "center", gap: 7, font: `600 14px/1.2 ${FB}`, color: C.ice }}>
+      <span style={{ width: 8, height: 8, flexShrink: 0, borderRadius: dot ? "50%" : 2.5, background: n > 0 ? color : C.mistDim,
+        animation: dot && n > 0 ? "pulse 1.6s infinite" : "none" }} />{label}</span>
+    <span style={{ display: "block", font: `800 58px/.95 ${FD}`, color: n > 0 ? color : C.mistDim, margin: "10px 0 8px" }}>{m ? n : "–"}</span>
+    {note}
+  </>);
+  const noteStyle = { display: "flex", alignItems: "center", gap: 3, font: `400 13px/1.3 ${FB}`, color: C.mist };
+  const box = (n, color) => ({ minWidth: 0, padding: "14px 14px 13px", borderRadius: 14, textAlign: "left",
+    background: n > 0 ? `${color}14` : C.night2, border: `1px solid ${n > 0 ? `${color}40` : C.line}` });
   return (
-    <div style={{ marginBottom: 14, borderRadius: 18, padding: "16px 16px 14px", position: "relative", overflow: "hidden",
-      background: `linear-gradient(160deg, ${C.plow}22, ${C.slate} 60%)`, border: `1px solid ${C.plow}55` }}>
-      <button onClick={() => setHide(true)} aria-label="Dismiss" style={{ position: "absolute", top: 8, right: 8, background: "none", border: "none",
-        color: C.mistDim, cursor: "pointer", padding: 6 }}><Icon e="close" s={15} /></button>
-      <div style={{ font: `500 12px ${FM}`, letterSpacing: ".08em", textTransform: "uppercase", color: C.plow }}>Scheduled jobs</div>
-
-      {anything ? <>
-        <div style={{ ...H(23), color: C.ice, marginTop: 6 }}>
-          {sched > 0 ? `${sched} plow${sched === 1 ? "" : "s"} booked ahead — claim them now` : `${now} customer${now === 1 ? "" : "s"} need a plow now`}</div>
-        <p style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, margin: "6px 0 0" }}>
-          These are jobs customers scheduled for a set time. Grab the ones you want and they're on your route — do them in their window.</p>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, margin: "14px 0 14px" }}>
-          {[[sched, "booked ahead"], [now, "need one now"], [`$${pay.toLocaleString()}`, "up for grabs"]].map(([v, l]) => (
-            <div key={l}><div style={{ font: `800 26px/1 ${FD}`, color: C.ice }}>{v}</div>
-              <div style={{ font: `400 12px/1.3 ${FB}`, color: C.mist, marginTop: 4 }}>{l}</div></div>
-          ))}
+    <section aria-label="Jobs on the board" style={{ marginBottom: 14, borderRadius: 20, padding: 10, background: C.slate,
+      border: `1px solid ${C.line}`, boxShadow: E.low }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, padding: "4px 6px 11px" }}>
+        <span style={{ font: `700 16.5px ${FB}`, letterSpacing: "-.01em", color: C.ice }}>On the board</span>
+        {pay > 0 && <span style={{ font: `400 13.5px ${FB}`, color: C.mist, textAlign: "right" }}>
+          <b style={{ color: C.ice }}>${pay.toLocaleString()}</b> up for grabs</span>}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <div style={box(now, C.push)}>
+          {half(now, C.push, true, "Open now", <span style={noteStyle}>{!m ? "Checking…" : !now ? "None waiting" : online ? "Across all areas" : "Go online to take one"}</span>)}
         </div>
-      </> : <>
-        <div style={{ ...H(22), color: C.ice, marginTop: 6 }}>No jobs on the board yet</div>
-        <p style={{ font: `400 13px/1.45 ${FB}`, color: C.mist, margin: "6px 0 14px" }}>
-          When customers schedule plows ahead of a storm, they show up here to claim. Check back when snow's in the forecast — or go online to catch live requests.</p>
-      </>}
-
-      <button onClick={onRoute} style={{ width: "100%", minHeight: 50, borderRadius: 14, border: "none", cursor: "pointer",
-        background: C.plow, color: "#fff", font: `700 15.5px ${FB}`, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-        <Icon e="map" s={17} /> {sched > 0 ? "See the scheduled board" : "Open your route"}</button>
-    </div>
+        <button onClick={onRoute} aria-label={`${m ? sched : "No count yet for"} scheduled ahead. Open the scheduled jobs`}
+          style={{ ...box(sched, C.plow), cursor: "pointer", WebkitTapHighlightColor: "transparent" }}>
+          {half(sched, C.plow, false, "Scheduled", <span style={{ ...noteStyle, color: C.plow, fontWeight: 600 }}>
+            {sched > 0 ? "See and claim" : "Open your route"}<Icon e="chevronright" s={14} color={C.plow} /></span>)}
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -7218,7 +7218,7 @@ function DriverDrive({ onGoAccount }) {
       {held && !online && <CrewHoldCard onGoAccount={onGoAccount} />}
       {!online && view === "live" && <DriverSetupChecklist onGoAccount={onGoAccount} />}
 
-      {view === "live" && !hand && <DriverStormCard onRoute={() => setView("route")} />}
+      {view === "live" && !hand && <DriverBoardCard online={online} onRoute={() => setView("route")} />}
 
       {/* live jobs vs scheduled routes */}
       <div role="tablist" style={{ display: "flex", gap: 4, padding: 4, borderRadius: 14, background: C.night2, border: `1px solid ${C.line}`, marginBottom: 14 }}>
