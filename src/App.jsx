@@ -441,6 +441,12 @@ const consumeLink = (k) => { deepLink[k] = (k === "route" || k === "rebook" || k
 // Set when the customer arrived from an auto-plow "it snowed — send your plow" nudge,
 // so the booking screen can show the right context. Read once, then cleared.
 let autoPlowBookContext = false;
+// Home turns into tracking when a driver takes the plow. Jobs the customer stepped away from
+// ("Back to booking") stay closed until they open them again.
+const isGoing = (o) => ["accepted", "enroute", "plowing"].includes(o?.state);
+const steppedAway = new Set();
+const awayKey = (o) => `${o.jobId}${isGoing(o) ? ":going" : ""}`;   // leaving a plow that's still waiting doesn't hide it once a driver takes it
+let midBooking = false;   // a booking step is open on Home: never swap the screen out from under it
 // Auto-plow is off for now: hidden from customers, and api/_weather.js doesn't send its alerts.
 const AUTO_PLOW_ON = false;
 const ADMIN_ROUTE = typeof window !== "undefined" && ["admin", "ops"].some((k) => new URLSearchParams(window.location.search).has(k));
@@ -667,7 +673,14 @@ function bumpToday(payouts = [], amt = 0) {
 }
 function reducer(s, a) {
   switch (a.type) {
-    case "ROLE": return { ...s, role: a.role };
+    // One account can book and drive. Their own booking stays on the customer side (Home picks it back
+    // up), and a job they're driving waits for them on the driver side.
+    case "ROLE": {
+      if (!s.userId || a.role === s.role) return { ...s, role: a.role };
+      const own = !!s.order && (s.order.customerId || s.userId) === s.userId;
+      return a.role === "driver" ? { ...s, role: a.role, order: own ? s.parked : s.order || s.parked, parked: null }
+        : { ...s, role: a.role, order: own ? s.order : null, parked: own ? s.parked : s.order };
+    }
     // standby = switched off after a quiet hour. Jobs still show and ring while the app is open.
     case "ONLINE": return { ...s, driverOnline: a.v, driverStandby: !a.v && !!a.standby };
     case "OFFLINE": return { ...s, offline: a.v, queued: a.v ? s.queued : 0 };
@@ -702,10 +715,13 @@ function reducer(s, a) {
       const props = a.properties || [];
       // Coming back to the tab reloads the account: stay on the property they had picked.
       const picked = s.userId === a.userId && s.activeProperty ? props.find((p) => p.id === s.activeProperty.id) : null;
-      const mine = { properties: props, activeProperty: picked || props[0] || null, onboarded: props.length > 0 };
+      // Someone else signed in (even in another tab): nothing from the last account carries over.
+      const swap = s.userId && s.userId !== a.userId ? { order: null, parked: null, addingTo: null, driverOnline: false, driverStandby: false } : {};
+      const mine = { ...swap, properties: props, activeProperty: picked || props[0] || null, onboarded: props.length > 0 };
+      const side = s.userId === a.userId ? s.role : null;   // just refreshing: stay on the side they're using
       if (a.role === "driver") {
         const d = a.driver || {};
-        return { ...s, ...real, ...mine, userId: a.userId, role: "driver", profile: a.profile || s.profile,
+        return { ...s, ...real, ...mine, userId: a.userId, role: side || "driver", profile: a.profile || s.profile,
           driverOnboarded: !!a.isDriver,
           driver: { ...s.driver, id: a.userId, name: d.name || a.profile?.name || "",
             truck: d.truck || "", tools: d.tools || [], rating: d.rating ?? null, reviews: d.reviews || 0, jobs: d.jobs ?? 0, lng: null, lat: null,
@@ -713,11 +729,13 @@ function reducer(s, a) {
             serviceCities: Array.isArray(d.serviceCities) ? d.serviceCities : [], areaAlerts: d.areaAlerts !== false, rigPhoto: d.rigPhoto || null,
             payoutMethod: d.payoutMethod || "bank", payoutHandle: d.payoutHandle || "" } };
       }
-      return { ...s, ...real, ...mine, userId: a.userId, role: "rider", profile: a.profile || s.profile,
+      return { ...s, ...real, ...mine, userId: a.userId, role: side || "rider", profile: a.profile || s.profile,
         driver: { ...s.driver, id: a.userId, name: a.profile?.name || "", rating: null, jobs: 0, truck: "", tools: [], lng: null, lat: null,
           payoutMethod: a.driver?.payoutMethod || "bank", payoutHandle: a.driver?.payoutHandle || "" } };
     }
     case "SET_ORDER": return { ...s, order: a.order, addingTo: null };
+    // From tracking back to the booking screen. The plow keeps going (it's at the top of that screen).
+    case "STEP_AWAY": return { ...s, order: null, addingTo: null };
     // Book something else while a plow is still going (it stays saved; see it under active plows).
     case "BOOK_ANOTHER": return { ...s, order: null, addingTo: a.from };
     case "ACCOUNT_STATS": return { ...s, history: a.history, promoUsed: !!a.promoUsed, earnings: { ...s.earnings, ...a.earnings } };
@@ -1083,36 +1101,58 @@ function DriverCard({ d, status, tone = C.push, onMessage = jumpToChat, style })
   const [big, setBig] = useState(false);
   const [reviews, setReviews] = useState(false);
   useEffect(() => { setBroken(false); }, [d.photoUrl]);
-  const first = (d.name || "Your driver").split(" ")[0];
-  const known = d.name && d.name !== "Your driver";
+  const first = (d.name || "").trim().split(/\s+/)[0] || "Your driver";
+  const known = !!(d.name || "").trim() && d.name !== "Your driver";
   const photo = d.photoUrl && !broken ? d.photoUrl : null;
-  const stats = [d.jobs > 0 ? `${d.jobs} plow${d.jobs === 1 ? "" : "s"} on DRIFT` : null, d.truck || null].filter(Boolean).join(" · ");
+  const rated = !!d.rating && d.reviews > 0;
+  // One recent good review with words in it (all of them are behind "Reviews").
+  const [quote, setQuote] = useState(null);
+  useEffect(() => {
+    setQuote(null);
+    if (!d.id || !(d.reviews > 0)) return;
+    let on = true;
+    loadReviews(d.id).then((list) => { if (on) setQuote((list || []).find((r) => r.stars >= 4 && (r.comment || "").trim().length >= 8)?.comment.trim() || null); }).catch(() => {});
+    return () => { on = false; };
+  }, [d.id, d.reviews]);
+  const size = photo ? 124 : 96;
+  const circle = { position: "absolute", left: "50%", bottom: -18, width: size, height: size, marginLeft: -size / 2, boxSizing: "border-box", padding: 0, borderRadius: "50%",
+    overflow: "hidden", border: `5px solid ${C.slate}`, background: C.night2, boxShadow: E.low };
+  const stat = (big, small) => (
+    <div style={{ padding: "10px 4px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, font: `700 20px/1.2 ${FB}`, color: C.ice }}>{big}</div>
+      <div style={{ font: `400 13.5px/1.35 ${FB}`, color: C.mist }}>{small}</div>
+    </div>
+  );
   return (
-    <div data-driver-card style={{ background: C.slate, border: `1px solid ${C.line}`, borderRadius: 20, overflow: "hidden", boxShadow: E.low, animation: `slideUp .4s ${EASE}`, ...style }}>
-      {photo && (
-        <button onClick={() => setBig(true)} aria-label={`See ${known ? `${first}'s` : "your driver's"} photo full size`} style={{ display: "block", width: "100%", padding: 0, border: "none", cursor: "pointer", background: C.night2 }}>
-          <img src={photo} alt={known ? `${first} or their rig` : "Your driver or their rig"} onError={() => setBroken(true)}
-            style={{ display: "block", width: "100%", height: 190, objectFit: "cover" }} />
-        </button>
-      )}
-      <div style={{ padding: 16 }}>
-        <div style={{ display: "flex", gap: 13, alignItems: "center" }}>
-          {!photo && <Avatar name={known ? d.name : "D"} size={56} />}
-          <div style={{ flex: 1, minWidth: 0 }}>
-            {status && <div style={{ font: `600 13px ${FB}`, color: tone, marginBottom: 3 }}>{status}</div>}
-            <div style={{ font: `700 20px/1.2 ${FB}`, color: C.ice, overflowWrap: "anywhere" }}>{d.name || "Your driver"}</div>
-            {stats && <div style={{ font: `400 14px/1.4 ${FB}`, color: C.mist, marginTop: 3 }}>{stats}</div>}
+    <div data-driver-card style={{ background: C.slate, border: `1px solid ${C.line}`, borderRadius: 22, overflow: "hidden", boxShadow: E.mid, animation: `slideUp .4s ${EASE}`, ...style }}>
+      {/* DRIFT hillside, with their photo (or initial) in a round badge */}
+      <div style={{ position: "relative", height: photo ? 128 : 96, background: C.plow + "38" }}>
+        <svg viewBox="0 0 350 128" preserveAspectRatio="none" aria-hidden="true" style={{ display: "block", width: "100%", height: "100%" }}>
+          <path d="M0 74L52 44l46 26 58-46 62 44 44-28 88 46v38H0z" fill={C.plow} opacity=".42" />
+          <path d="M0 92l70-24 76 20 82-26 122 32v34H0z" fill={C.plow} />
+          <path d="M0 112c90-16 240-16 350-2v19H0z" fill={C.slate} />
+        </svg>
+        {photo ? (
+          <button onClick={() => setBig(true)} aria-label={`See ${known ? `${first}'s` : "your driver's"} photo full size`} style={{ ...circle, cursor: "pointer" }}>
+            <img src={photo} alt={known ? `${first} or their rig` : "Your driver or their rig"} onError={() => setBroken(true)}
+              style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} />
+          </button>
+        ) : <div aria-hidden="true" style={{ ...circle, display: "grid", placeItems: "center", color: C.amber, font: `800 40px/1 ${FD}` }}>{known ? first[0].toUpperCase() : <Icon e="truck" s={34} />}</div>}
+      </div>
+      <div style={{ padding: "26px 16px 16px", textAlign: "center" }}>
+        <div style={{ font: `800 38px/1.05 ${FD}`, textTransform: "uppercase", color: C.ice, overflowWrap: "anywhere" }}>{known ? first : "Your driver"}</div>
+        {d.truck && <div style={{ font: `400 14px/1.4 ${FB}`, color: C.mist, marginTop: 2, overflowWrap: "anywhere" }}>{d.truck}</div>}
+        {status && <div style={{ font: `600 14px/1.4 ${FB}`, color: tone, marginTop: 4 }}>{status}</div>}
+        {rated || d.jobs > 0 ? (
+          <div style={{ display: "grid", gridTemplateColumns: rated && d.jobs > 0 ? "1fr 1fr" : "1fr", marginTop: 14, borderTop: `1px solid ${C.line}`, borderBottom: `1px solid ${C.line}` }}>
+            {rated && stat(<><Icon e="star" s={18} color="#D08A1E" /> {d.rating}</>, `${d.reviews} review${d.reviews === 1 ? "" : "s"}`)}
+            {d.jobs > 0 && <div style={{ borderLeft: rated ? `1px solid ${C.line}` : "none" }}>{stat(d.jobs, `plow${d.jobs === 1 ? "" : "s"} on DRIFT`)}</div>}
           </div>
-          {d.rating && d.reviews > 0 ? (
-            <div style={{ textAlign: "center", flexShrink: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 5, font: `800 26px/1 ${FD}`, color: C.ice }}><Icon e="star" s={18} color={C.amber} /> {d.rating}</div>
-              <div style={{ font: `400 12.5px ${FB}`, color: C.mist, marginTop: 4 }}>{d.reviews} rating{d.reviews === 1 ? "" : "s"}</div>
-            </div>
-          ) : known ? <span style={{ font: `600 12.5px ${FB}`, color: C.mist, flexShrink: 0 }}>No ratings yet</span> : null}
-        </div>
-        <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-          <Btn full onClick={onMessage}><Icon e="chat" s={17} /> Message {known ? first : "your driver"}</Btn>
-          {d.id && d.reviews > 0 && <Btn kind="ghost" onClick={() => setReviews(true)}>Reviews</Btn>}
+        ) : known ? <div style={{ font: `400 14px/1.4 ${FB}`, color: C.mist, marginTop: 4 }}>New to DRIFT</div> : null}
+        {quote && <div style={{ font: `400 14.5px/1.45 ${FB}`, color: C.ice, marginTop: 14, overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>“{quote}”</div>}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
+          <Btn onClick={onMessage} style={{ flex: "1 1 170px" }}><Icon e="chat" s={17} /> Message {!known ? "your driver" : first.length > 11 ? "" : first}</Btn>
+          {d.id && d.reviews > 0 && <Btn kind="ghost" onClick={() => setReviews(true)} style={{ flex: "0 1 auto" }}>Reviews</Btn>}
         </div>
       </div>
       {reviews && <ReviewsSheet userId={d.id} name={first} rating={d.rating} count={d.reviews} onClose={() => setReviews(false)} />}
@@ -1996,6 +2036,36 @@ function RiderApp() {
   ];
 
   const openTab = (t) => { setSub(null); setTab(t); };
+  // Everything this customer has going. A driver took one? Home becomes its tracking screen by itself.
+  const [plows, setPlows] = useState([]);
+  const quiet = useRef(false); quiet.current = !!order || !!state.addingTo;
+  const coming = useRef(new Set());   // plows a driver was on, so a finish isn't missed while they're on the booking screen
+  useEffect(() => {
+    if (!isLive(state) || order) return;
+    let on = true;
+    const load = () => myActivePlows(state.userId).then((r) => {
+      if (!on || r.error) return;
+      setPlows(r.data);
+      const go = r.data.filter((j) => isGoing(j) && !steppedAway.has(awayKey(j))).sort((a, b) => (b.state === "plowing") - (a.state === "plowing"))[0];
+      if (go && !quiet.current && !midBooking) { coming.current.add(go.jobId); dispatch({ type: "SET_ORDER", order: go }); window.scrollTo(0, 0); return; }
+      r.data.filter(isGoing).forEach((j) => coming.current.add(j.jobId));
+      // One of them isn't going anymore: if it's finished, show the photos, stars and tip.
+      const gone = [...coming.current].find((id) => !r.data.some((j) => j.jobId === id));
+      if (!gone || quiet.current || midBooking) return;
+      fetchJob(gone).then(async ({ data: row }) => {
+        if (!on || !row) return;
+        const card = row.status === "completed" && row.driver_id ? (await driverCards([row.driver_id]).catch(() => ({})))[row.driver_id] : null;
+        if (!on || quiet.current || midBooking) return;
+        coming.current.delete(gone);
+        if (row.status === "completed" && !receiptClosed(gone)) { dispatch({ type: "SET_ORDER", order: rowToOrder(row, card) }); window.scrollTo(0, 0); }
+      }).catch(() => {});
+    }).catch(() => {});
+    load(); const iv = setInterval(load, 12000);
+    const onVis = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { on = false; clearInterval(iv); document.removeEventListener("visibilitychange", onVis); };
+  }, [state.userId, !!order, tab]);
+  const track = (j) => { steppedAway.delete(awayKey(j)); dispatch({ type: "SET_ORDER", order: j }); window.scrollTo(0, 0); };
   // A finished job opened from its alert: bring its screen up whatever tab they were on.
   useEffect(() => { if (order?.state === "arrived_done") { openTab("home"); window.scrollTo(0, 0); } }, [order?.jobId, order?.state]);
 
@@ -2004,7 +2074,7 @@ function RiderApp() {
       <div style={{ padding: "0 20px", flex: 1 }}>
         {sub === "referral" ? <RiderReferral onBack={() => setSub(null)} />
           : <>
-            {tab === "home" && (order && order.state !== "done" ? <RiderTracking go={openTab} /> : <RiderHome go={openTab} />)}
+            {tab === "home" && (order && order.state !== "done" ? <RiderTracking go={openTab} /> : <RiderHome go={openTab} plows={plows} onTrack={track} />)}
             {tab === "props" && <RiderProperties onBackToBook={() => openTab("home")} />}
             {tab === "trips" && <RiderHistory />}
             {tab === "account" && <RiderAccount onTab={openTab} onReferral={() => setSub("referral")} />}
@@ -2177,7 +2247,47 @@ const heroChip = (tint) => ({ display: "inline-flex", alignItems: "center", gap:
 
 const CARD_BRANDS = { visa: "Visa", mastercard: "Mastercard", amex: "Amex", discover: "Discover", diners: "Diners Club", jcb: "JCB", unionpay: "UnionPay" };
 
-function RiderHome({ go }) {
+// One offer the customer can change: minus, type a number, plus, or go back to the suggested price.
+function OfferStepper({ label, value, max, suggested, onChange, onReset }) {
+  const [typing, setTyping] = useState(null);         // text in the box while typing
+  const fit = (n) => Math.min(max, Math.max(OFFER_MIN, n));
+  const step = { ...miniBtn, width: 44, minHeight: 44, padding: 0, borderRadius: 11 };
+  return (
+    <div style={{ marginTop: 8, background: C.night2, borderRadius: 13, padding: "6px 6px 6px 14px", border: `1.5px solid ${C.line}` }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: "block", font: `600 14px/1.3 ${FB}`, color: C.ice }}>{label}</span>
+          {value !== suggested && <button onClick={() => { onReset(); setTyping(null); }} style={{ background: "none", border: "none", cursor: "pointer", padding: "5px 0", textAlign: "left",
+            font: `600 13px ${FB}`, color: C.amber }}>Back to ${suggested}</button>}
+        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+          <button onClick={() => onChange(fit(value - OFFER_STEP))} aria-label={`Lower: ${label}`} disabled={value <= OFFER_MIN}
+            style={{ ...step, opacity: value <= OFFER_MIN ? .4 : 1 }}><Icon e="minus" s={16} /></button>
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "center", minWidth: 62, height: 44,
+            borderRadius: 11, background: C.slate, border: `1px solid ${C.line}`, cursor: "text", padding: "0 6px" }}>
+            <span style={{ font: `800 20px ${FD}`, color: C.mist }}>$</span>
+            <input type="text" inputMode="numeric" pattern="[0-9]*" aria-label={`${label} in dollars`}
+              value={typing ?? String(value)}
+              onFocus={(e) => { setTyping(String(value)); e.target.select(); }}
+              onChange={(e) => {
+                const v = e.target.value.replace(/\D/g, "").slice(0, 3);
+                setTyping(v);
+                if (parseInt(v, 10) >= OFFER_MIN) onChange(fit(parseInt(v, 10)));
+              }}
+              onBlur={() => { const n = parseInt(typing, 10); if (n && fit(n) !== value) onChange(fit(n)); setTyping(null); }}
+              onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+              style={{ width: `${Math.max(2, String(typing ?? value).length)}ch`, border: "none", outline: "none",
+                background: "transparent", padding: 0, font: `800 20px ${FD}`, color: C.ice, textAlign: "center" }} />
+          </label>
+          <button onClick={() => onChange(fit(value + OFFER_STEP))} aria-label={`Raise: ${label}`} disabled={value >= max}
+            style={{ ...step, opacity: value >= max ? .4 : 1 }}><Icon e="plus" s={16} /></button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RiderHome({ go, plows = [], onTrack }) {
   const { state, dispatch } = useStore();
   const LIVE = isLive(state);
   const prop = state.activeProperty;
@@ -2212,15 +2322,15 @@ function RiderHome({ go }) {
   const linearFt = prop?.sidewalkFt || 80;
   // The customer names the price. DRIFT only recommends (by square footage).
   const [offer, setOffer] = useState(null);           // null = use the Recommended tier
-  const [typing, setTyping] = useState(null);         // text in the price box while typing
+  const [shovelOffer, setShovelOffer] = useState(null); // the shoveling's own offer; null = suggested
   // Read the auto-plow "it snowed" context once (set when they tapped the nudge).
   const [autoCtx] = useState(() => { const v = autoPlowBookContext; autoPlowBookContext = false; return v; });
-  useEffect(() => { setOffer(null); setTyping(null); }, [jobType, prop?.id]);
+  useEffect(() => { setOffer(null); setShovelOffer(null); }, [jobType, prop?.id]);
   // Snow on the ground — pre-filled from the weather service until the customer picks one.
   const [depth, setDepthState] = useState("light");
   const [depthNote, setDepthNote] = useState(null);
   const depthTouched = useRef(false);
-  const setDepth = (id) => { depthTouched.current = true; setDepthState(id); setOffer(null); setTyping(null); };
+  const setDepth = (id) => { depthTouched.current = true; setDepthState(id); setOffer(null); setShovelOffer(null); };
   useEffect(() => {
     let on = true;
     fetchSnowForecast().then((f) => {
@@ -2232,10 +2342,14 @@ function RiderHome({ go }) {
   }, []);
   const walkSqft = shovelSqft(prop);
   const qRec = quoteJob({ jobType, sqft, linearFt, property: prop, salt, depth });
+  const shovelRec = quoteJob({ jobType: "sidewalk", property: prop, salt, depth });
   const shovelAdd = (salted) => quoteJob({ jobType: "sidewalk", property: prop, salt: salted, depth }).suggested;
   const carAdd = quoteJob({ jobType: "digout", property: prop, depth }).standardOffer;
+  // The plow, shoveling and dig-out share one $500 limit, and the plow always keeps at least the minimum.
+  const carPart = addCar ? carAdd : 0;
+  const shovelNow = Math.min(OFFER_MAX - OFFER_MIN - carPart, shovelOffer ?? shovelRec.suggested);
   const extras = jobType !== "driveway" ? [] : [
-    ...(addShovel && walkSqft > 0 ? [{ type: "shovel", offer: shovelAdd(salt), sqft: walkSqft, salt }] : []),
+    ...(addShovel && walkSqft > 0 ? [{ type: "shovel", offer: shovelNow, sqft: walkSqft, salt }] : []),
     ...(addCar ? [{ type: "digout", offer: carAdd, sqft: 0, salt: false }] : []),
   ];
   const extrasOffer = extras.reduce((sum, x) => sum + x.offer, 0);
@@ -2252,7 +2366,9 @@ function RiderHome({ go }) {
   // One-tap extras (dig-out, jump-start, quick sidewalk) book at the Standard
   // suggestion so their totals match what they used to cost. Price shown on the button.
   const quickQuote = (type) => { const qq = quoteJob({ jobType: type, linearFt, property: prop, depth }); return withOffer(qq, qq.standardOffer); };
-  const bump = (d) => setOffer(Math.min(mainMax, Math.max(OFFER_MIN, mainOffer + d)));
+  const hasShovel = extras.some((x) => x.type === "shovel");
+  const lowParts = [mainOffer < qRec.standardOffer && [hasShovel ? "Plow offers" : "Offers", qRec.standardOffer],
+    hasShovel && shovelNow < shovelRec.standardOffer && ["Shoveling offers", shovelRec.standardOffer]].filter(Boolean);
   const animPrice = useCountUp(q.riderTotal);
   const first = state.profile.name ? state.profile.name.split(" ")[0] : null;
   const jt = JOB_TYPES[jobType];
@@ -2329,6 +2445,10 @@ function RiderHome({ go }) {
   const [noteOpen, setNoteOpen] = useState(false);
   const modActive = q.mod !== 1;
 
+  const [otherCard, setOtherCard] = useState(false);   // "Use a different card": go through the card form
+  const stepOpen = !!(confirmBook || payOpen || gate || acct || doc || showSched || adjust || otherCard || instructions.trim() || schedAt || addShovel || addCar || offer != null || shovelOffer != null);
+  useEffect(() => { midBooking = stepOpen; return () => { midBooking = false; }; }, [stepOpen]);
+
   const buildOrder = (extra = {}) => ({
     id: "o" + Date.now(), state: schedAt ? "scheduled" : "requested", jobType, size: prop?.size || SIZES[1],
     // Carry the typed instructions on this job's property snapshot (per-booking, not saved to the property).
@@ -2342,7 +2462,6 @@ function RiderHome({ go }) {
   // One-tap booking: signed in with a saved card. The button names the total and the line
   // under it names the card, so there's no confirm step and no card form.
   const [card, setCard] = useState(null);
-  const [otherCard, setOtherCard] = useState(false);   // "Use a different card": go through the card form
   useEffect(() => {
     if (!LIVE || !STRIPE_ENABLED) return;
     let on = true;
@@ -2475,7 +2594,7 @@ function RiderHome({ go }) {
     <Fade k="home"><section style={{ paddingTop: 10, paddingBottom: 28 }}>
       <h1 style={{ ...H(30), color: C.ice, margin: "6px 0 18px" }}>
         {greet}{first ? `, ${first}` : ""}</h1>
-      {LIVE && <ActivePlowsStrip />}
+      {LIVE && <ActivePlowsStrip rows={plows} onOpen={onTrack} />}
 
       {/* arrived from an auto-plow "it snowed" nudge — explain why they're here */}
       {AUTO_PLOW_ON && autoCtx && (
@@ -2601,13 +2720,13 @@ function RiderHome({ go }) {
                 {/* extras: one booking, one set of fees */}
                 {jobType === "driveway" && !needsHazards && (
                   <div style={{ marginTop: 16, borderRadius: 14, border: `1px solid ${C.line}`, background: C.night2, overflow: "hidden" }}>
-                    <ExtraRow icon="broom" title="Add shoveling or snowblowing" on={extras.some((x) => x.type === "shovel")} price={walkSqft > 0 ? shovelAdd(salt) : null}
+                    <ExtraRow icon="broom" title="Add shoveling or snowblowing" on={hasShovel} price={walkSqft > 0 ? shovelNow : null}
                       sub={walkSqft > 0 ? `Sidewalks, patio, porch · ${walkSqft.toLocaleString()} sq ft` : "Sidewalks, patio, porch. Map it to see the price."}
                       onTap={() => (walkSqft > 0 ? setAddShovel((v) => !v) : mapShovel())} mapIt={!(walkSqft > 0)} />
                     {addShovel && walkSqft > 0 && (
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "0 14px 10px 50px" }}>
                         <label style={{ display: "flex", alignItems: "center", gap: 9, minHeight: 40, cursor: "pointer", font: `500 14px ${FB}`, color: C.ice }}>
-                          <input type="checkbox" checked={salt} onChange={(e) => setSalt(e.target.checked)} style={{ width: 20, height: 20, accentColor: C.push }} />
+                          <input type="checkbox" checked={salt} onChange={(e) => { setSalt(e.target.checked); setShovelOffer(null); }} style={{ width: 20, height: 20, accentColor: C.push }} />
                           Salt it too (+${shovelAdd(true) - shovelAdd(false)})</label>
                         <button onClick={mapShovel} style={{ background: "none", border: "none", cursor: "pointer", minHeight: 40, padding: 0, font: `600 13.5px ${FB}`, color: C.amber }}>Edit areas</button>
                       </div>
@@ -2619,7 +2738,7 @@ function RiderHome({ go }) {
                 )}
                 {jobType === "sidewalk" && !needsHazards && (
                   <label style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 46, marginTop: 14, cursor: "pointer", font: `500 14.5px ${FB}`, color: C.ice }}>
-                    <input type="checkbox" checked={salt} onChange={(e) => { setSalt(e.target.checked); setOffer(null); setTyping(null); }} style={{ width: 20, height: 20, accentColor: C.push }} />
+                    <input type="checkbox" checked={salt} onChange={(e) => { setSalt(e.target.checked); setOffer(null); }} style={{ width: 20, height: 20, accentColor: C.push }} />
                     Salt it too (+${shovelAdd(true) - shovelAdd(false)})</label>
                 )}
 
@@ -2663,7 +2782,7 @@ function RiderHome({ go }) {
                 {/* two quiet links: change the offer, or see what it's made of */}
                 {!needsHazards && (
                   <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "0 22px", marginTop: 8 }}>
-                    {[["Change my offer", adjust, () => { setAdjust(v => !v); setShowBreak(false); }],
+                    {[[hasShovel ? "Change my offers" : "Change my offer", adjust, () => { setAdjust(v => !v); setShowBreak(false); }],
                       ["What's in this price?", showBreak, () => { setShowBreak(v => !v); setAdjust(false); }]].map(([label, on, tap]) => (
                       <button key={label} onClick={tap} aria-expanded={on} style={{ background: "none", border: "none", cursor: "pointer", minHeight: 44, padding: 0,
                         font: `600 14px ${FB}`, color: on ? C.ice : C.mist, textDecoration: "underline", textUnderlineOffset: 4, textDecorationColor: C.line,
@@ -2673,50 +2792,19 @@ function RiderHome({ go }) {
                 )}
                 {adjust && !needsHazards && (
                   <div style={{ marginTop: 6, animation: "fadeIn .2s ease" }}>
-                    {/* custom amount */}
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8,
-                      background: C.night2, borderRadius: 13, padding: "6px 6px 6px 14px",
-                      border: `1.5px solid ${C.line}` }}>
-                      <span style={{ font: `600 14px ${FB}`, color: C.ice }}>{extras.length ? "Offer for the plow" : "Offer to your driver"}</span>
-                      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                        <button onClick={() => bump(-OFFER_STEP)} aria-label="Lower offer" disabled={mainOffer <= OFFER_MIN}
-                          style={{ ...miniBtn, width: 40, minHeight: 40, padding: 0, borderRadius: 11, opacity: mainOffer <= OFFER_MIN ? .4 : 1 }}><Icon e="minus" s={16} /></button>
-                        <label style={{ display: "flex", alignItems: "center", justifyContent: "center", minWidth: 66, height: 40,
-                          borderRadius: 11, background: C.slate, border: `1px solid ${C.line}`, cursor: "text", padding: "0 6px" }}>
-                          <span style={{ font: `800 20px ${FD}`, color: C.mist }}>$</span>
-                          <input type="text" inputMode="numeric" pattern="[0-9]*" aria-label="Your offer in dollars"
-                            value={typing ?? String(mainOffer)}
-                            onFocus={(e) => { setTyping(String(mainOffer)); e.target.select(); }}
-                            onChange={(e) => {
-                              const v = e.target.value.replace(/\D/g, "").slice(0, 3);
-                              setTyping(v);
-                              const n = parseInt(v, 10);
-                              if (n >= OFFER_MIN) setOffer(Math.min(mainMax, n));
-                            }}
-                            onBlur={() => {
-                              const n = parseInt(typing, 10);
-                              if (n) setOffer(Math.min(mainMax, Math.max(OFFER_MIN, n)));
-                              setTyping(null);
-                            }}
-                            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                            style={{ width: `${Math.max(2, String(typing ?? mainOffer).length)}ch`, border: "none", outline: "none",
-                              background: "transparent", padding: 0, font: `800 20px ${FD}`, color: C.ice, textAlign: "center" }} />
-                        </label>
-                        <button onClick={() => bump(OFFER_STEP)} aria-label="Raise offer"
-                          style={{ ...miniBtn, width: 40, minHeight: 40, padding: 0, borderRadius: 11 }}><Icon e="plus" s={16} /></button>
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "8px 4px 0", font: `400 13px/1.4 ${FB}`, color: C.mist }}>
-                      <span>Plus ${CALLOUT_FEE + DRIFT_FEE} in fees. Drivers choose which offers to take.</span>
-                      {mainOffer !== qRec.suggested && <button onClick={() => { setOffer(null); setTyping(null); }} style={{ background: "none", border: "none", cursor: "pointer", padding: "6px 0", flexShrink: 0,
-                        font: `600 13px ${FB}`, color: C.amber }}>Back to ${qRec.suggested}</button>}
-                    </div>
-                    {q.low && (
+                    {/* the plow and the shoveling each have their own offer */}
+                    <OfferStepper label={extras.length ? "Offer for the plow" : "Offer to your driver"} value={mainOffer} max={mainMax} suggested={qRec.suggested}
+                      onChange={setOffer} onReset={() => setOffer(null)} />
+                    {hasShovel && <OfferStepper label={salt ? "Offer for shoveling + salt" : "Offer for shoveling"} value={shovelNow} suggested={shovelRec.suggested}
+                      max={Math.max(OFFER_MIN, OFFER_MAX - mainOffer - carPart)} onChange={setShovelOffer} onReset={() => setShovelOffer(null)} />}
+                    <div style={{ padding: "8px 4px 0", font: `400 13px/1.4 ${FB}`, color: C.mist }}>
+                      Plus ${CALLOUT_FEE + DRIFT_FEE} in fees{extras.length ? ", charged once" : ""}. Drivers choose which offers to take.</div>
+                    {lowParts.length > 0 && (
                       <div role="note" style={{ display: "flex", gap: 9, alignItems: "flex-start", marginTop: 8, padding: "10px 12px",
                         borderRadius: 12, background: C.amber + "12", border: `1px solid ${C.amber}40` }}>
                         <span style={{ color: C.amber, display: "flex", marginTop: 1 }}><Icon e="warning" s={15} /></span>
                         <span style={{ font: `400 13.5px/1.45 ${FB}`, color: C.mist }}>
-                          Offers under ${qRec.standardOffer} can take longer to get picked up — drivers choose which jobs to accept, especially mid-storm.</span>
+                          {lowParts.map(([what, min], i) => `${i ? what.toLowerCase() : what} under $${min}`).join(" and ")} can take longer to get picked up — drivers choose which jobs to accept, especially mid-storm.</span>
                       </div>
                     )}
 
@@ -3536,6 +3624,7 @@ function RiderTracking({ go }) {
 
   return (
     <section style={{ paddingTop: 10, paddingBottom: 28 }}>
+      {!!o.jobId && !needsCard && !holding && <BackToBooking o={o} />}
       {/* one big answer, one line (Uber / DoorDash) */}
       <div style={{ padding: "14px 2px 0" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 7, font: `500 12px ${FM}`, letterSpacing: ".1em", textTransform: "uppercase",
@@ -3588,7 +3677,7 @@ function RiderTracking({ go }) {
 
       {/* your driver, up top */}
       {!finding && (
-        <DriverCard d={d} status={shownArrived ? "At your place now" : "Accepted your plow"} tone={shownArrived ? C.push : C.plow} style={{ marginTop: 16 }} />
+        <DriverCard d={d} status={shownArrived ? "At your place now" : null} tone={shownArrived ? C.push : C.plow} style={{ marginTop: 16 }} />
       )}
 
       {/* while finding: a calm radar sweep instead of a map of just your own pin */}
@@ -3696,6 +3785,17 @@ function RiderTracking({ go }) {
             font: `500 14px ${FB}`, color: C.danger, padding: 8 }}>Cancel request</button>
       )}
     </section>
+  );
+}
+
+// Tracking -> booking screen, without touching the plow that's going.
+function BackToBooking({ o }) {
+  const { dispatch } = useStore();
+  return (
+    <button onClick={() => { steppedAway.add(awayKey(o)); dispatch({ type: "STEP_AWAY" }); window.scrollTo(0, 0); }}
+      style={{ display: "inline-flex", alignItems: "center", gap: 5, minHeight: 44, padding: "0 10px 0 0", background: "none", border: "none", cursor: "pointer",
+        font: `600 15px ${FB}`, color: C.amber, WebkitTapHighlightColor: "transparent" }}>
+      <span style={{ display: "flex", transform: "rotate(180deg)" }}><Icon e="chevronright" s={17} /></span>Back to booking</button>
   );
 }
 
@@ -3928,7 +4028,12 @@ function AddExtrasSheet({ o, left, picked, go, onClose, onAdded }) {
   const [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const price = (s) => quoteJob({ jobType: "sidewalk", property: prop, salt: s, depth }).suggested;
   const carPrice = quoteJob({ jobType: "digout", property: prop || o.property, depth }).standardOffer;
-  const extras = [...(shovel && walk > 0 ? [{ type: "shovel", offer: price(salt), sqft: walk, salt }] : []), ...(car ? [{ type: "digout", offer: carPrice }] : [])];
+  // Their own offer for the shoveling (null = suggested). One booking tops out at $500 in offers.
+  const [shovelOffer, setShovelOffer] = useState(null);
+  const shovelRec = quoteJob({ jobType: "sidewalk", property: prop, salt, depth });
+  const shovelMax = Math.max(OFFER_MIN, OFFER_MAX - Math.round(Number(o.quote?.offer || 0)) - (car ? carPrice : 0));
+  const shovelNow = Math.min(shovelMax, shovelOffer ?? shovelRec.suggested);
+  const extras = [...(shovel && walk > 0 ? [{ type: "shovel", offer: shovelNow, sqft: walk, salt }] : []), ...(car ? [{ type: "digout", offer: carPrice }] : [])];
   const add = extras.reduce((t, x) => t + x.offer, 0), total = Math.round(Number(o.quote?.riderTotal || 0));
   const map = () => { editPropertyOnOpen = prop.id; editShovel = { forJob: o.jobId, salt, car }; go?.("props"); };
   const send = async () => {
@@ -3945,16 +4050,21 @@ function AddExtrasSheet({ o, left, picked, go, onClose, onAdded }) {
       <p style={{ ...sub, margin: "0 0 14px" }}>Drivers will see one job at your address.</p>
       <div style={{ borderRadius: 14, border: `1px solid ${C.line}`, background: C.night2, overflow: "hidden" }}>
         {left.includes("shovel") && prop && <>
-          <ExtraRow icon="broom" title="Shoveling" on={shovel && walk > 0} price={walk > 0 ? price(salt) : null} mapIt={!(walk > 0)}
+          <ExtraRow icon="broom" title="Shoveling" on={shovel && walk > 0} price={walk > 0 ? shovelNow : null} mapIt={!(walk > 0)}
             sub={walk > 0 ? `Sidewalks, patio, porch · ${walk.toLocaleString()} sq ft` : "Sidewalks, patio, porch. Map it to see the price."} onTap={() => (walk > 0 ? setShovel((v) => !v) : map())} />
           {shovel && walk > 0 && (
             <label style={{ display: "flex", alignItems: "center", gap: 9, minHeight: 44, padding: "0 14px 8px 50px", cursor: "pointer", font: `500 14px ${FB}`, color: C.ice }}>
-              <input type="checkbox" checked={salt} onChange={(e) => setSalt(e.target.checked)} style={{ width: 20, height: 20, accentColor: C.push }} /> Salt it too (+${price(true) - price(false)})</label>
+              <input type="checkbox" checked={salt} onChange={(e) => { setSalt(e.target.checked); setShovelOffer(null); }} style={{ width: 20, height: 20, accentColor: C.push }} /> Salt it too (+${price(true) - price(false)})</label>
           )}
         </>}
         {left.includes("digout") && <><div style={{ height: 1, background: C.line }} />
           <ExtraRow icon="car" title="Dig out a car" on={car} price={carPrice} sub="Parked and buried by the plow" onTap={() => setCar((v) => !v)} /></>}
       </div>
+      {shovel && walk > 0 && <>
+        <OfferStepper label={salt ? "Offer for shoveling + salt" : "Offer for shoveling"} value={shovelNow} max={shovelMax} suggested={shovelRec.suggested}
+          onChange={setShovelOffer} onReset={() => setShovelOffer(null)} />
+        {shovelNow < shovelRec.standardOffer && <p role="note" style={{ font: `400 13px/1.45 ${FB}`, color: C.mist, margin: "8px 4px 0" }}>Shoveling offers under ${shovelRec.standardOffer} can take longer to get picked up.</p>}
+      </>}
       {err && <div role="alert" style={{ marginTop: 12, font: `500 14px/1.45 ${FB}`, color: C.danger }}>{err}</div>}
       <div style={{ marginTop: 14 }}><Btn full kind="good" onClick={send} disabled={busy || !add}>{busy ? "Adding…" : add ? `Add for $${add} · new total $${total + add}` : "Pick something to add"}</Btn></div>
       <p style={{ font: `400 12.5px/1.45 ${FB}`, color: C.mist, textAlign: "center", margin: "9px 4px 0" }}>We'll swap your card hold for the new total. You still pay only when it's done.</p>
@@ -3963,28 +4073,21 @@ function AddExtrasSheet({ o, left, picked, go, onClose, onAdded }) {
 }
 
 // Booking screen: plows already going, one tap to get back to each.
-function ActivePlowsStrip() {
-  const { state, dispatch } = useStore();
-  const [rows, setRows] = useState([]);
-  useEffect(() => {
-    let on = true;
-    const load = () => myActivePlows(state.userId).then((r) => { if (on && !r.error) setRows(r.data); }).catch(() => {});
-    load(); const iv = setInterval(load, 20000);
-    return () => { on = false; clearInterval(iv); };
-  }, [state.userId]);
+function ActivePlowsStrip({ rows, onOpen }) {
   if (!rows.length) return null;
   return (
     <div style={{ display: "grid", gap: 8, marginBottom: 14 }}>
-      {rows.map((j) => (
-        <button key={j.jobId} onClick={() => dispatch({ type: "SET_ORDER", order: j })} style={{ display: "flex", alignItems: "center", gap: 10, textAlign: "left",
+      {[...rows].sort((a, b) => isGoing(b) - isGoing(a)).map((j) => (
+        <button key={j.jobId} onClick={() => onOpen(j)} style={{ display: "flex", alignItems: "center", gap: 10, textAlign: "left",
           padding: "12px 14px", borderRadius: 14, cursor: "pointer", background: C.slate, border: `1px solid ${C.push}66` }}>
           <span style={{ color: C.push, display: "flex" }}><Icon e={JOB_TYPES[j.jobType]?.icon || "plowtruck"} s={18} /></span>
           <span style={{ flex: 1, minWidth: 0 }}>
-            <span style={{ display: "block", font: `600 14px ${FB}`, color: C.ice }}>{JOB_TYPES[j.jobType]?.label || "Plow"} {j.paymentStatus === "pending" ? "needs your card" : "booked"}</span>
+            <span style={{ display: "block", font: `600 14px ${FB}`, color: C.ice }}>{isGoing(j) ? `${j.driver?.name?.split(" ")[0] || "Your driver"} is ${j.state === "plowing" ? "working now" : j.arrivedAt ? "at your place" : "on the way"}`
+              : `${JOB_TYPES[j.jobType]?.label || "Plow"} ${j.paymentStatus === "pending" ? "needs your card" : j.state === "requested" ? "is waiting for a driver" : "booked"}`}</span>
             <span style={{ display: "block", font: `400 12.5px ${FB}`, color: C.mist, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {j.scheduledFor ? `${fmtWindowLocal(j.scheduledFor)} · ` : ""}{j.property?.addr || "Your property"}</span>
           </span>
-          <span style={{ font: `600 13px ${FB}`, color: C.push }}>View</span>
+          <span style={{ font: `600 13px ${FB}`, color: C.push }}>{isGoing(j) ? "Track" : "View"}</span>
         </button>
       ))}
     </div>
@@ -4009,6 +4112,7 @@ function RiderScheduled({ o, d, cancelOffer, needsCard, holding, onAuthorized, g
   ];
   return (
     <section style={{ paddingTop: 14, paddingBottom: 28 }}>
+      {!!o.jobId && !needsCard && !holding && <BackToBooking o={o} />}
       <Eyebrow>Scheduled plow</Eyebrow>
       <div style={{ font: `800 44px/.95 ${FD}`, textTransform: "uppercase", color: C.ice, marginTop: 8 }}>{fmtWindowLocal(o.scheduledFor)}</div>
       <div style={{ font: `400 15px ${FB}`, color: C.mist, marginTop: 8 }}>
@@ -5403,7 +5507,7 @@ function ActivePlows({ onTab }) {
     : j.state === "requested" ? ["Looking for a driver · stays open until you cancel", C.amber]
     : j.state === "scheduled" ? (j.checkedInAt ? [`${name(j)} is confirmed`, C.push] : j.driverId ? [`${name(j)} claimed it`, C.plow] : ["Waiting for a driver to claim it", C.amber])
     : j.state === "plowing" ? [`${name(j)} is plowing now`, C.push] : j.arrivedAt ? [`${name(j)} is at your property`, C.push] : [`${name(j)} is on the way`, C.push];
-  const open = (j) => { dispatch({ type: "SET_ORDER", order: j }); onTab("home"); };
+  const open = (j) => { steppedAway.delete(awayKey(j)); dispatch({ type: "SET_ORDER", order: j }); onTab("home"); };
   const close = () => { setAsk(null); setCharge(null); };
   const cancel = async () => {
     const j = ask; setBusy(true);
@@ -9683,7 +9787,7 @@ function Shell({ startEntered = false }) {
       }
       if (stateRef.current.order?.state === "arrived_done") return;   // opened from the "it's plowed" alert
       if (cancelled || !row || stateRef.current.addingTo) return;   // mid-way through booking a second one
-      if (role === "driver" && row.driver_id === uid) {
+      if (role === "driver" && stateRef.current.role === "driver" && row.driver_id === uid) {
         let live = row;
         const sending = finishPending(row.id);
         if (!sending && waiting?.finishes.includes(row.id)) {   // it went through while we were loading
@@ -9695,7 +9799,10 @@ function Shell({ startEntered = false }) {
         const photosOnJob = [...(order.photos.before || []), ...(order.photos.after || [])].map((p) => p.path).join("|");
         dispatch({ type: "SET_ORDER", order: { ...order, photos: { before: add("before"), after: add("after") }, photosOnJob, ...(sending ? { state: "arrived_done", sending: true } : {}) } });
       }
-      if (role === "rider" && row.customer_id === uid) dispatch({ type: "SET_ORDER", order: rowToOrder(row) });
+      if (role === "rider" && row.customer_id === uid) {
+        const mine = rowToOrder(row);
+        if (!midBooking && !steppedAway.has(awayKey(mine))) dispatch({ type: "SET_ORDER", order: mine });
+      }
     })();
     return () => { cancelled = true; };
   }, [auth.session, auth.profile, auth.profileReady, loadTry]);
@@ -9721,6 +9828,15 @@ function Shell({ startEntered = false }) {
       },
     });
   }, [state.userId, state.role]);
+
+  // Back on the driver side with a job that was waiting there: make sure it's still theirs.
+  useEffect(() => {
+    const o = stateRef.current.order;
+    if (!supabaseEnabled || state.role !== "driver" || !o?.jobId || !isGoing(o) || finishPending(o.jobId)) return;
+    fetchJob(o.jobId).then(({ data, error }) => {
+      if (!error && data && (data.driver_id !== stateRef.current.userId || !["accepted", "enroute", "plowing"].includes(data.status))) dispatch({ type: "CLEAR_ORDER", jobId: o.jobId });
+    }).catch(() => {});
+  }, [state.role]);
 
   // Scheduled plows need a heartbeat (reminders, check-in deadlines, hand-offs). The
   // server cron does it; any open app also nudges it as a backup (throttled server-side).
