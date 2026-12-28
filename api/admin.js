@@ -59,6 +59,7 @@ async function signed(bucket, path) {
   return data?.signedUrl || null;
 }
 
+const LATE_TIP = "late tip";   // set by the tip action in api/pay.js
 const ACTIONS = {
   // ---------- headline numbers ----------
   async summary() {
@@ -404,10 +405,11 @@ const ACTIONS = {
   // Drivers who chose an app instead of bank. Stripe collected their earnings;
   // the owner sends them out by hand each week and marks them paid here.
   async "manual-payouts"() {
+    const asOf = new Date().toISOString();   // "Mark paid" only covers what was on screen
     const [drivers, jobs, logs] = await Promise.all([
       all("profiles", "id, name, email, phone, payout_method, payout_handle",
         (q) => q.eq("is_driver", true).neq("payout_method", "bank")),
-      all("jobs", "driver_id, status, payout_status, driver_pay, tip, completed_at",
+      all("jobs", "id, driver_id, status, payout_status, payout_hold_reason, driver_pay, tip, completed_at",
         (q) => q.not("driver_id", "is", null).eq("status", "completed")),
       all("manual_payouts", "driver_id, amount, method, marked_paid_at",
         (q) => q.order("marked_paid_at", { ascending: false })).catch(() => []),
@@ -415,29 +417,55 @@ const ACTIONS = {
     const rows = drivers.map((d) => {
       const mine = jobs.filter((j) => j.driver_id === d.id);
       const owed = mine.filter((j) => ["owed", "held"].includes(j.payout_status));
+      // Tips that came in after the job itself was already paid out.
+      const late = mine.filter((j) => j.payout_status === "paid" && j.payout_hold_reason === LATE_TIP && num(j.tip) > 0);
       const lastLog = logs.find((l) => l.driver_id === d.id);
       return {
         id: d.id, name: d.name || d.email || "Driver", phone: d.phone || null,
         method: d.payout_method, handle: d.payout_handle || null,
-        owed: round2(owed.reduce((s, j) => s + num(j.driver_pay) + num(j.tip), 0)),
+        owed: round2(owed.reduce((s, j) => s + num(j.driver_pay) + num(j.tip), 0) + late.reduce((s, j) => s + num(j.tip), 0)),
         owedJobs: owed.length,
+        tips: round2([...owed, ...late].reduce((s, j) => s + num(j.tip), 0)), lateTips: late.length,
+        covers: { tipped: [...owed, ...late].filter((j) => num(j.tip) > 0).map((j) => j.id), late: late.map((j) => j.id) },
         paidToDate: round2(logs.filter((l) => l.driver_id === d.id).reduce((s, l) => s + num(l.amount), 0)),
         lastPaidAt: lastLog?.marked_paid_at || null,
       };
     }).sort((a, b) => b.owed - a.owed);
-    return { drivers: rows, totalOwed: round2(rows.reduce((s, r) => s + r.owed, 0)) };
+    return { asOf, drivers: rows, totalOwed: round2(rows.reduce((s, r) => s + r.owed, 0)) };
   },
 
   // Mark one driver's held earnings as paid out by hand, and log it.
-  async "mark-paid"({ id, amount, method, handle, reference }, user) {
+  async "mark-paid"({ id, amount, method, handle, reference, asOf, covers }, user) {
     if (!id) throw new HttpError(400, "Missing driver");
-    const through = new Date().toISOString();
+    const now = new Date().toISOString();
+    // Jobs finished after the owner loaded the total weren't in it, so they stay owed.
+    const seenAt = new Date(asOf || now), through = Number.isNaN(seenAt.getTime()) || seenAt > new Date(now) ? now : seenAt.toISOString();
+    const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : null);
+    const tipped = ids(covers?.tipped), lateSeen = ids(covers?.late);
+    // Tips that landed after the total was loaded: keep them owed too.
+    let missed = [];
+    if (tipped) {
+      const { data, error: te } = await admin.from("jobs").select("id").eq("driver_id", id).eq("status", "completed")
+        .in("payout_status", ["owed", "held"]).lte("completed_at", through).gt("tip", 0);
+      if (te) throw new HttpError(500, te.message);
+      missed = (data || []).map((j) => j.id).filter((x) => !tipped.includes(x));
+    }
     // Flip their completed+owed jobs to paid via the DB function, then log it.
     const { error: fe } = await admin.rpc("mark_manual_paid", { p_driver: id, p_through: through });
     if (fe) throw new HttpError(500, fe.message);
+    if (missed.length) {
+      const { error: me } = await admin.from("jobs").update({ payout_hold_reason: LATE_TIP }).in("id", missed);
+      if (me) throw new HttpError(500, me.message);
+    }
+    if (!lateSeen || lateSeen.length) {
+      let q = admin.from("jobs").update({ payout_hold_reason: null }).eq("driver_id", id).eq("payout_status", "paid").eq("payout_hold_reason", LATE_TIP);
+      if (lateSeen) q = q.in("id", lateSeen);
+      const { error: le } = await q;
+      if (le) throw new HttpError(500, le.message);
+    }
     const { error } = await admin.from("manual_payouts").insert({
       driver_id: id, amount: num(amount), method: method || null, handle: handle || null,
-      reference: reference || null, marked_paid_at: through, paid_by: user?.id || null,
+      reference: reference || null, marked_paid_at: now, paid_by: user?.id || null,
     });
     if (error) throw new HttpError(500, error.message);
     // Tell the driver they got paid — closes the loop on the weekly promise.
@@ -447,7 +475,7 @@ const ACTIONS = {
       await pushTo([id], {
         title: amt > 0 ? `You've been paid — $${amt.toFixed(2)} 💸` : "You've been paid",
         body: amt > 0 ? `DRIFT just sent your weekly payout${where}. Thanks for plowing.` : `DRIFT just sent your weekly payout${where}.`,
-        tag: `paid-${through}`, url: "/?driver=1&tab=earn",
+        tag: `paid-${now}`, url: "/?driver=1&tab=earn",
       });
     } catch { /* payout still succeeded even if the alert didn't */ }
     return { ok: true };

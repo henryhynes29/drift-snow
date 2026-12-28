@@ -1129,7 +1129,7 @@ function Payouts() {
     if (!window.confirm(`Mark ${money(row.owed)} as paid to ${row.name} via ${METHOD_LABEL[row.method] || row.method} (${row.handle || "no handle"})?`)) return;
     const reference = window.prompt("Optional reference / transaction note (leave blank to skip):", "") || "";
     setBusy(row.id);
-    try { await api("mark-paid", { id: row.id, amount: row.owed, method: row.method, handle: row.handle, reference }); await load(); }
+    try { await api("mark-paid", { id: row.id, amount: row.owed, method: row.method, handle: row.handle, reference, asOf: d.asOf, covers: row.covers }); await load(); }
     catch (e) { alert(`Couldn't mark paid: ${e.message}`); }
     finally { setBusy(null); }
   };
