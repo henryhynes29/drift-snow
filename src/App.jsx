@@ -13,7 +13,7 @@ function LiveMap(props) {
 import { useAuth } from "./lib/auth.jsx";
 import { supabaseEnabled } from "./lib/supabase.js";
 import { recordLegalAcceptance, loadProperties, saveProperties, propertiesFromJobs, withPropertyIds, newPropertyId, myActivePlows, myUnfinishedBookings, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
-  updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
+  updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
   crewSignup, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, reportJobProblem, messageDrift, deleteMyAccount } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
@@ -5880,8 +5880,8 @@ function JobsPreview({ onSetup, onBack, crew }) {
 
 // Jobs on the board: open right now | scheduled ahead, side by side, so a driver sees both
 // before going online. Same area-wide counts as the live list and the scheduled board.
-// Shows a dash (never a made-up 0) until the counts load. Tapping the scheduled half opens it.
-function DriverBoardCard({ onRoute, online }) {
+// Shows a dash (never a made-up 0) until the counts load. Tapping a half opens those jobs.
+function DriverBoardCard({ onRoute, onOpenNow }) {
   const m = useMarket();
   const now = m?.openNow || 0, sched = m?.openScheduled || 0, pay = m?.openPay || 0;
   const half = (n, color, dot, label, note) => (<>
@@ -5903,9 +5903,12 @@ function DriverBoardCard({ onRoute, online }) {
           <b style={{ color: C.ice }}>${pay.toLocaleString()}</b> up for grabs</span>}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <div style={box(now, C.push)}>
-          {half(now, C.push, true, "Open now", <span style={noteStyle}>{!m ? "Checking…" : !now ? "None waiting" : online ? "Across all areas" : "Go online to take one"}</span>)}
-        </div>
+        <button onClick={onOpenNow} aria-label={`${m ? now : "No count yet for"} open now. See the open jobs`}
+          style={{ ...box(now, C.push), cursor: "pointer", WebkitTapHighlightColor: "transparent" }}>
+          {half(now, C.push, true, "Open now", now > 0
+            ? <span style={{ ...noteStyle, color: C.push, fontWeight: 600 }}>See and accept<Icon e="chevronright" s={14} color={C.push} /></span>
+            : <span style={noteStyle}>{m ? "None waiting" : "Checking…"}</span>)}
+        </button>
         <button onClick={onRoute} aria-label={`${m ? sched : "No count yet for"} scheduled ahead. Open the scheduled jobs`}
           style={{ ...box(sched, C.plow), cursor: "pointer", WebkitTapHighlightColor: "transparent" }}>
           {half(sched, C.plow, false, "Scheduled", <span style={{ ...noteStyle, color: C.plow, fontWeight: 600 }}>
@@ -5913,6 +5916,40 @@ function DriverBoardCard({ onRoute, online }) {
         </button>
       </div>
     </section>
+  );
+}
+
+// Every job open right now, online or not. Tap one for the details, then accept it.
+function OpenNowSheet({ here, onPick, onClose }) {
+  const { state } = useStore();
+  const LIVE = isLive(state);
+  const [rows, setRows] = useState(LIVE ? null : []);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!LIVE) return;
+    let on = true;
+    const load = () => listOpenJobs().catch((e) => ({ error: e })).then(({ data, error }) => {
+      if (!on) return;
+      setFailed(!!error);
+      if (!error) setRows((data || []).filter((r) => r.customer_id !== state.userId).map((r) => rowToOrder(r)).filter((o) => fitsMe(state.driver, o)));
+    });
+    load(); const unsub = subscribeOpenJobs(load);
+    return () => { on = false; unsub(); };
+  }, [LIVE, state.userId]);
+  const list = [...(rows || [])].sort((a, b) => (driveEstimate(here, jobLL(a))?.mi ?? 99) - (driveEstimate(here, jobLL(b))?.mi ?? 99));
+  return (
+    <Sheet onClose={onClose}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <h2 style={{ ...H(22), color: C.ice, margin: 0 }}>Open now</h2>
+        <button onClick={onClose} aria-label="Close" style={{ ...miniBtn, width: 44, height: 44, padding: 0, borderRadius: 14 }}><Icon e="close" s={18} /></button>
+      </div>
+      <p style={{ font: `400 14px/1.45 ${FB}`, color: C.mist, margin: "2px 0 14px" }}>
+        {list.length ? "Tap a job to see the driveway and your pay. First driver to accept gets it." : "These are customers who need someone right now."}</p>
+      {failed && !list.length ? <div style={{ font: `400 15px/1.45 ${FB}`, color: C.ice, padding: "6px 0 14px" }}>Can't load jobs right now. Check your signal, we'll keep trying.</div>
+        : !rows ? <div style={{ display: "grid", gap: 8 }}><Skeleton h={64} r={14} /><Skeleton h={64} r={14} /></div>
+        : !list.length ? <div style={{ font: `400 15px/1.45 ${FB}`, color: C.ice, padding: "6px 0 14px" }}>Nothing open right now. Go online and your phone will ring when one comes in.</div>
+        : <div style={{ display: "grid", gap: 8 }}>{list.map((j) => <JobRow key={j.jobId} job={j} here={here} onClick={() => onPick(j)} />)}</div>}
+    </Sheet>
   );
 }
 
@@ -6889,6 +6926,7 @@ function DriverDrive({ onGoAccount }) {
   useEffect(() => { passedRef.current = passed; }, [passed]);
   const [claiming, setClaiming] = useState(false);
   const [browseJob, setBrowseJob] = useState(null);
+  const [openList, setOpenList] = useState(false); // the "Open now" list, usable before going online
   const [poolError, setPoolError] = useState(false);
   const [poolRetry, setPoolRetry] = useState(0);
   // Jobs already open when you go online show in the list; only NEW ones ring.
@@ -6926,12 +6964,12 @@ function DriverDrive({ onGoAccount }) {
   // Live: show where the driver actually is (asks for location once they go online or open the route).
   const [here, setHere] = useState(null);
   useEffect(() => {
-    if (!LIVE || !(online || view === "route") || typeof navigator === "undefined" || !navigator.geolocation) return;
+    if (!LIVE || !(online || openList || view === "route") || typeof navigator === "undefined" || !navigator.geolocation) return;
     const id = navigator.geolocation.watchPosition(
       (p) => setHere({ lng: p.coords.longitude, lat: p.coords.latitude }),
       () => {}, { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 });
     return () => navigator.geolocation.clearWatch(id);
-  }, [LIVE, online, view]);
+  }, [LIVE, online, openList, view]);
   const liveOffer = LIVE && online && !o && !browseJob && view === "live"
     ? pool.find(j => !passed.has(j.jobId) && !seen.current.has(j.jobId) && (!j.expiresAt || j.expiresAt > Date.now())) : null;
   // A tapped "new request" notification opens that job.
@@ -6960,6 +6998,7 @@ function DriverDrive({ onGoAccount }) {
   // First tap wins — the database decides, so two drivers can never get the same job.
   const acceptLive = async (job) => {
     if (claiming || !job) return;
+    if (!online && !hasCurrentAcceptance(state.legal?.driver)) { setBrowseJob(null); setOpenList(false); setGate(true); return; }
     setClaiming(true);
     if (isDueScheduled(job)) {
       let r;
@@ -6991,7 +7030,8 @@ function DriverDrive({ onGoAccount }) {
       return;
     }
     const { data: row } = await fetchJob(job.jobId);
-    setClaiming(false);
+    setClaiming(false); setOpenList(false);
+    if (!online) goOnline(true); // took it from the list while offline: now they're working
     stayOnline(); // accepting resets the idle timer
     dispatch({ type: "SET_ORDER", order: { ...(row ? rowToOrder(row, state.driver) : job), state: "accepted", driver: state.driver,
       timeline: [{ k: "accepted", t: "now", label: "You accepted" }] } });
@@ -7029,7 +7069,7 @@ function DriverDrive({ onGoAccount }) {
       {held && !online && <CrewHoldCard onGoAccount={onGoAccount} />}
       {!online && view === "live" && <DriverSetupChecklist onGoAccount={onGoAccount} />}
 
-      {view === "live" && !hand && <DriverBoardCard online={online} onRoute={() => setView("route")} />}
+      {view === "live" && !hand && <DriverBoardCard onOpenNow={() => setOpenList(true)} onRoute={() => setView("route")} />}
 
       {/* live jobs vs scheduled routes */}
       <div role="tablist" style={{ display: "flex", gap: 4, padding: 4, borderRadius: 14, background: C.night2, border: `1px solid ${C.line}`, marginBottom: 14 }}>
@@ -7138,6 +7178,7 @@ function DriverDrive({ onGoAccount }) {
         ? <IncomingJob key={liveOffer.jobId} order={liveOffer} busy={claiming} here={here}
             onAccept={() => acceptLive(liveOffer)} onPass={(auto) => passLive(liveOffer, auto)} />
         : <IncomingJob order={o} here={{ lng: state.driver.lng, lat: state.driver.lat }} />)}
+      {openList && !browseJob && !incoming && <OpenNowSheet here={here} onClose={() => setOpenList(false)} onPick={setBrowseJob} />}
       {browseJob && <IncomingJob key={"b" + browseJob.jobId} order={browseJob} busy={claiming} here={here} browse
         onAccept={() => acceptLive(browseJob)} onPass={() => setBrowseJob(null)} />}
       {nudge && <GoOnlineNudge onClose={() => setNudge(false)} onGo={() => { setNudge(false); goOnline(true); }} />}
