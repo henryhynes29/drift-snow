@@ -221,7 +221,7 @@ function head(page, ld) {
 <meta property="og:title" content="${esc(page.ogTitle || page.title)}" />
 <meta property="og:description" content="${esc(page.description)}" />
 <meta property="og:url" content="${url(page.slug)}" />
-<meta property="og:image" content="${SITE}/og-image.png" />
+<meta property="og:image" content="${SITE}/${page.slug === "plow-jobs-duluth-mn" ? "share-driver" : "share-customer"}.png" />
 <meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 ${["guide", "article"].includes(page.kind) ? `<meta property="article:modified_time" content="${ISO}" />\n` : ""}<meta name="geo.region" content="${page.geoRegion || "US-MN"}" />

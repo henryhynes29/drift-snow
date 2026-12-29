@@ -23,7 +23,7 @@ const LiveMapPage = () => <div className="o-page"><MapPanel height={400} /><Sect
 const PAGES = {
   needs: ["Needs you", () => <NeedsList split />, "warning", "Problems, waiting jobs and driver pay"], jobs: ["Jobs", (p) => <JobsPanel board {...p} />, "receipt", "Every booking, open or done"], people: ["People", People, "user", "Drivers and customers"],
   money: ["Money", Money, "cash", "Pay drivers and see earnings"], map: ["Live map", LiveMapPage, "map", "Jobs and drivers right now"], messages: ["Messages", Messages, "bell", "Alerts to drivers or customers"],
-  analytics: ["Analytics", AnalyticsPanel, "signal", "Any period, compared"], funnel: ["Booking steps", () => <AnalyticsPanel start="visitors" />, "target", "Where people stop before booking"], links: ["Tracking links", LinksPanel, "link", "Which posts bring people in"],
+  analytics: ["Analytics", AnalyticsPanel, "signal", "Any period, compared"], funnel: ["Booking steps", () => <AnalyticsPanel start="visitors" />, "target", "Where people stop before booking"], links: ["Share and track", LinksPanel, "share", "Post pictures, links and where sign-ups come from"],
   taxes: ["Taxes", TaxPanel, "receipt", "Driver pay, Stripe fees and profit"], patterns: ["Watch list", PatternsPanel, "shield", "Possible off-app deals"], errors: ["App errors", ErrorsPanel, "lifebuoy", "Crashes and failed charges"],
   versions: ["New versions", VersionsPanel, "mobile", "Try changes before they go live"],
 };
