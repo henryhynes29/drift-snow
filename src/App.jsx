@@ -32,7 +32,7 @@ import { CITIES, cityById, cityForPoint, inServiceArea } from "./lib/cities.js";
 import { searchAddresses, whereAmI } from "./lib/places.js";
 import { deliverExternal } from "./lib/notify.js";
 import { addPhoto, queueArrival, sendFinish, dropFinish, startOutbox, setOutboxUser, onOutbox, photoPending, finishPending, pendingPhotos, localPhotoUrl } from "./lib/outbox.js";
-import { PRICE_BUMP, plowPrice, plowMins } from "./lib/estimate.js";
+import { PRICE_BUMP, plowPrice, plowMins, shovelPrice, shovelMins } from "./lib/estimate.js";
 import { surgePct as marketSurgePct, surgeLabel as marketSurgeLabel, SURGE, refreshMarket } from "./lib/market.js";
 import Landing from "./Landing.jsx";
 import SnowScene from "./SnowScene.jsx";
@@ -75,9 +75,9 @@ const JOB_TYPES = {
     // Priced by plowPrice in src/lib/estimate.js: full rate to $50, half rate to about $115, then it tapers for big lots.
     basis: "area",
     minsPer1000: 22, minMins: 18, blurb: "Clear your drive & apron" },
-  // Priced by the area they map. 7¢/sq ft is the old 35¢ per foot of a standard 5 ft wide sidewalk.
+  // Priced by the area they map (shovelPrice in src/lib/estimate.js): 7¢/sq ft, then it tapers past 1,000 sq ft.
   sidewalk: { id: "sidewalk", label: "Shoveling", icon: "broom", tool: "Snowblower",
-    basis: "area", base: 15, rate: 0.07, minsPer1000: 100, minMins: 15, blurb: "Sidewalks, patios and porches" },
+    basis: "area", minsPer1000: 100, minMins: 15, blurb: "Sidewalks, patios and porches" },
   digout: { id: "digout", label: "Car dig-out", icon: "car", tool: "Snowblower / shovel",
     basis: "flat", base: 45, mins: 25, blurb: "Free your street-parked car after a plow berm" },
   // Roadside jump-start — a minor add-on, not a core service. Flat-rate, no zones.
@@ -335,9 +335,9 @@ function quoteJob({ jobType = "driveway", sqft = 0, linearFt = 0, property = nul
   if (jobType === "sidewalk" && property) sqft = shovelSqft(property);
   let base, mins;
   if (jt.basis === "area") {
-    const plow = jobType === "driveway";
-    base = plow ? plowPrice(sqft) : jt.base + sqft * jt.rate;
-    mins = Math.max(jt.minMins, Math.round(plow ? plowMins(sqft, jt.minsPer1000) : (sqft / 1000) * jt.minsPer1000));
+    const plow = jobType === "driveway";   // the only other area job is shoveling
+    base = (plow ? plowPrice : shovelPrice)(sqft);
+    mins = Math.max(jt.minMins, Math.round((plow ? plowMins : shovelMins)(sqft, jt.minsPer1000)));
   } else if (jt.basis === "linear") {
     base = jt.base + linearFt * jt.rate;
     mins = Math.max(jt.minMins, Math.round(linearFt * jt.minsPerFt));
