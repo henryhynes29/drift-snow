@@ -2980,7 +2980,7 @@ function RiderHome({ go, plows = [], onTrack }) {
           <Btn full kind="ghost" onClick={() => setConfirmBook(false)} style={{ marginTop: 9 }}>Go back</Btn>
         </Sheet>
       )}
-      {prop && !needsOutline && !needsHazards && !sendVisible && !showSched && (
+      {prop && !needsOutline && !needsHazards && !tooBig && !sendVisible && !showSched && (
         <div style={{ position: "fixed", left: 0, right: 0, bottom: "calc(65px + env(safe-area-inset-bottom))", zIndex: 19,
           background: C.glassStrong, backdropFilter: "saturate(180%) blur(18px)", WebkitBackdropFilter: "saturate(180%) blur(18px)",
           borderTop: `1px solid ${C.line}`, animation: "fadeIn .15s ease" }}>
