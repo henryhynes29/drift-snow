@@ -25,6 +25,13 @@ export const plowPrice = (sqft) => (sqft <= BIG_LOT.from ? driveRate(sqft) : dri
 // Minutes of plowing for a size.
 export const plowMins = (sqft, per1000) => (Math.min(sqft, BIG_LOT.from) * per1000 + Math.max(0, sqft - BIG_LOT.from) * BIG_LOT.minsPer1000) / 1000;
 
+// Shoveling works the same way: 7¢/sq ft up to 1,000 sq ft (200 ft of sidewalk), then it tapers. It's
+// hand work, so it tapers less than plowing: doubling the area adds about 41% (2 ^ 0.5).
+export const SHOVEL = { base: 15, rate: 0.07, from: 1000, power: 0.5, minsPer1000: 20 };
+const shovelRate = (sqft) => SHOVEL.base + sqft * SHOVEL.rate;
+export const shovelPrice = (sqft) => (sqft <= SHOVEL.from ? shovelRate(sqft) : shovelRate(SHOVEL.from) * (sqft / SHOVEL.from) ** SHOVEL.power);
+export const shovelMins = (sqft, per1000) => (Math.min(sqft, SHOVEL.from) * per1000 + Math.max(0, sqft - SHOVEL.from) * SHOVEL.minsPer1000) / 1000;
+
 // Typical driveway sizes (plowed area, sq ft) people can pick without a map.
 export const SIZES = [
   { id: "one", label: "1-car", hint: "Short, one car wide", sqft: 400 },
@@ -39,7 +46,7 @@ export function estimateTotal(sqft, mult = 1) {
 }
 
 // Other job types (same fee math): shoveling $15 + 35¢/ft of 5 ft wide sidewalk (7¢/sq ft), car dig-out $45 flat, jump-start $40 flat.
-export const sidewalkPrice = (ft) => fromJobPrice(15 + ft * 0.35);
+export const sidewalkPrice = (ft) => fromJobPrice(shovelPrice(ft * 5));
 export const digoutPrice = () => fromJobPrice(45);
 export const jumpstartPrice = () => fromJobPrice(40);
 
