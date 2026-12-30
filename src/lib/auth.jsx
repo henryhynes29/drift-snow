@@ -43,7 +43,12 @@ export function AuthProvider({ children }) {
   // --- actions (all no-op safely when not configured) ---
   const signUp = async ({ email, password, name, phone, role = "customer" }) => {
     if (!supabaseEnabled) return { error: notConfigured() };
-    return supabase.auth.signUp({ email, password, options: { data: { name, phone, role } } });
+    const res = await supabase.auth.signUp({ email, password, options: { data: { name, phone, role } } });
+    // Email already has an account: Supabase either says so, or (with email
+    // confirmation on) returns a stand-in user with no identities and sends nothing.
+    const taken = /already registered|already exists/i.test(res.error?.message || "")
+      || (!res.error && !res.data?.session && res.data?.user?.identities?.length === 0);
+    return taken ? { ...res, taken: true, error: { message: "That email already has an account." } } : res;
   };
   const signIn = async ({ email, password }) => {
     if (!supabaseEnabled) return { error: notConfigured() };
@@ -71,6 +76,11 @@ export function AuthProvider({ children }) {
   const verifyEmailCode = async (email, token) => {
     if (!supabaseEnabled) return { error: notConfigured() };
     return supabase.auth.verifyOtp({ email, token, type: "email" });
+  };
+  // New password account that still has to confirm its email: send that code again.
+  const resendSignupCode = async (email) => {
+    if (!supabaseEnabled) return { error: notConfigured() };
+    return supabase.auth.resend({ type: "signup", email });
   };
   const signOut = async () => {
     if (!supabaseEnabled) return;
@@ -102,7 +112,7 @@ export function AuthProvider({ children }) {
     profileReady: !!session && profileFor === session.user.id,
     role: profile?.role || null,
     recovering: recovering && !!session,
-    signUp, signIn, sendPhoneOtp, verifyPhoneOtp, sendEmailCode, verifyEmailCode, signOut, refreshProfile, resetPassword, updatePassword,
+    signUp, signIn, sendPhoneOtp, verifyPhoneOtp, sendEmailCode, verifyEmailCode, resendSignupCode, signOut, refreshProfile, resetPassword, updatePassword,
   };
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
 }
