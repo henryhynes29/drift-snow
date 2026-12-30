@@ -52,7 +52,7 @@ function Drawn({ markers, lines, height, focus, pad = 46, api }) {
     {markers.map((m, i) => { const pos = { left: X(m.lng), top: Y(m.lat), zIndex: m.kind === "truck" ? 4 : m.on ? 3 : m.dim ? 1 : 2 };
       if (m.kind === "truck") return <span key={i} className="c-truck" style={pos}><i style={{ background: m.color }} />{m.name}</span>;
       if (m.kind === "shop") return <span key={i} className="c-shop" style={pos}>Shop</span>;
-      return <button key={i} type="button" className={`c-pin${m.on ? " on" : ""}`} style={{ ...pos, background: m.color }} onClick={m.onClick} aria-label={m.about}>{m.label}</button>; })}
+      return <button key={i} type="button" className={`c-pin${m.on ? " on" : ""}${m.live ? " live" : ""}`} style={{ ...pos, background: m.color }} onClick={m.onClick} aria-label={m.about}>{m.label}</button>; })}
   </div>;
 }
 

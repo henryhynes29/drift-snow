@@ -6,29 +6,31 @@ import Icon from "../Icon.jsx";
 import { Btn, Card, OwnerStyles, Row, Section, UiProvider, plural } from "../owner/core.jsx";
 import { Grid4, PINE, RoomStyles } from "../owner/room.jsx";
 import { CrmProvider, CrmScope, useCrm } from "./store.jsx";
-import { Crew, Home, Invoices, MapPage, Prices, ReportSheet, RoutePage, useNeeds } from "./pages.jsx";
+import { AskSheet, Crew, Home, Invoices, MapPage, Prices, ReportSheet, RoutePage, useNeeds } from "./pages.jsx";
 import { CustomerSheet, Customers, ImportPage } from "./customers.jsx";
+import { Trucks } from "./trucks.jsx";
 import { DriverScreen } from "./driver.jsx";
 import { QuoteScreen } from "./quote.jsx";
 
 const PAGES = {
   home: ["Home", Home, "home"], customers: ["Customers", Customers, "user", "Search, call, text and edit"], route: ["Storm route", RoutePage, "truck", "Who's due and in what order"], map: ["Live map", MapPage, "map", "Every truck and stop"],
+  trucks: ["Trucks and miles", Trucks, "pickup", "Truck checks and the mileage log"],
   import: ["Import a route", ImportPage, "download", "Bring your list over"], invoices: ["Invoices", Invoices, "receipt", "Who's paid and who hasn't"], crew: ["Crew hours", Crew, "timer", "Time cards and payroll export"], prices: ["Prices and plans", Prices, "cash", "What customers see"],
   driver: ["Driver's screen", null, "id", "What your drivers see"], quote: ["Customer's screen", null, "mobile", "The link you send out"],
 };
-const SIDE = [["Run the storm", ["route", "map", "crew"]], ["Customers", ["customers", "import", "invoices", "prices"]], ["See it as", ["driver", "quote"]]];
+const SIDE = [["Run the storm", ["route", "map", "crew", "trucks"]], ["Customers", ["customers", "import", "invoices", "prices"]], ["See it as", ["driver", "quote"]]];
 const DOCK = [["home", "Home"], ["customers", "Customers"], ["route", "Route"], ["invoices", "Invoices"], ["menu", "Menu"]];
 
 function Menu({ go, onExit }) {
-  return <div className="o-page">{[["Run the storm", ["map", "crew"]], ["Set up", ["import", "prices"]], ["See it as", ["driver", "quote"]]].map(([g, ks]) => <Section key={g} title={g}><div className="b-tiles">{ks.map((k) => <button type="button" key={k} className="b-tile" onClick={() => go(k)}><span><Icon name={PAGES[k][2]} s={21} /></span><b>{PAGES[k][0]}</b><small>{PAGES[k][3]}</small></button>)}</div></Section>)}
+  return <div className="o-page">{[["Run the storm", ["map", "crew", "trucks"]], ["Set up", ["import", "prices"]], ["See it as", ["driver", "quote"]]].map(([g, ks]) => <Section key={g} title={g}><div className="b-tiles">{ks.map((k) => <button type="button" key={k} className="b-tile" onClick={() => go(k)}><span><Icon name={PAGES[k][2]} s={21} /></span><b>{PAGES[k][0]}</b><small>{PAGES[k][3]}</small></button>)}</div></Section>)}
     {onExit && <Card className="list"><Row icon="undo" title="Back to DRIFT Owner" onClick={onExit} /></Card>}</div>;
 }
 
 function Shell({ page, arg, go, onExit, backRef }) {
-  const s = useCrm(), [cust, setCust] = useState(null), [rep, setRep] = useState(null), needs = useNeeds().length;
-  const crm = useMemo(() => ({ ...s, go, openCustomer: setCust, openReport: setRep }), [s, go]);
-  if (backRef) backRef.current = () => { if (!cust && !rep) return false; setCust(null); setRep(null); return true; };
-  useEffect(() => { setCust(null); setRep(null); }, [page]);
+  const s = useCrm(), [cust, setCust] = useState(null), [rep, setRep] = useState(null), [ask, setAsk] = useState(null), needs = useNeeds().length;
+  const crm = useMemo(() => ({ ...s, go, openCustomer: setCust, openReport: setRep, openAsk: setAsk }), [s, go]);
+  if (backRef) backRef.current = () => { if (!cust && !rep && !ask) return false; setCust(null); setRep(null); setAsk(null); return true; };
+  useEffect(() => { setCust(null); setRep(null); setAsk(null); }, [page]);
   const p = PAGES[page] || page === "menu" ? page : "home", Page = PAGES[p]?.[1], title = p === "menu" ? "Menu" : PAGES[p][0], tab = DOCK.some(([k]) => k === p) ? p : "menu", solo = p === "driver" || p === "quote";
   const side = (k) => <button type="button" key={k} aria-current={p === k ? "page" : undefined} onClick={() => go(k)}><Icon name={PAGES[k][2]} s={19} />{PAGES[k][0]}{k === "home" && needs > 0 && <em>{needs}</em>}</button>;
   const brand = <div className="b-brand"><span className="b-logo"><Icon name="truck" s={18} /></span><b>{s.settings.company}</b></div>;
@@ -42,6 +44,7 @@ function Shell({ page, arg, go, onExit, backRef }) {
       <main className="b-main">{p === "menu" ? <Menu go={go} onExit={onExit} /> : <Page key={p} />}</main></div>
     <nav className="b-dock" aria-label="Main">{DOCK.map(([k, l]) => <button type="button" key={k} aria-current={tab === k ? "page" : undefined} onClick={() => go(k)}><span>{k === "menu" ? <Grid4 /> : <Icon name={PAGES[k][2]} s={22} />}{k === "home" && needs > 0 && <em aria-label={plural(needs, "thing needs you", "things need you")}>{needs}</em>}</span>{l}</button>)}</nav>
     {cust && <CustomerSheet key={cust} id={cust} onClose={() => setCust(null)} />}
+    {ask && <AskSheet id={ask} onClose={() => setAsk(null)} />}
     {rep && <ReportSheet id={rep} onClose={() => setRep(null)} />}
   </div></CrmScope>;
 }
@@ -95,7 +98,13 @@ const CrmStyles = () => <style>{`
 .c-note{display:flex;gap:8px}.c-note .o-in{flex:1;min-width:0}.c-clock{background:${PINE};color:#fff;border-radius:20px;padding:18px;text-align:center}.c-clock small{color:#C4D8CF;font-size:15px}.c-clock strong{display:block;font:800 60px/1.05 ${FD}}.c-clock .o-btn{background:rgba(255,255,255,.13);border-color:transparent;color:#fff;min-height:52px}
 .c-set{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 0}
 .o-root:has(.c-solo.drv) .o-toast{bottom:auto;top:calc(150px + env(safe-area-inset-top))}
-.c-dmap .mapboxgl-ctrl-bottom-left{bottom:auto;top:66px}.mapboxgl-marker.c-truck{z-index:4}
+.c-dmap .mapboxgl-ctrl-bottom-left{bottom:auto;top:162px}.mapboxgl-marker.c-truck{z-index:4}
+.c-pin.live{box-shadow:0 0 0 3px #1F2A24,0 1px 5px rgba(0,0,0,.28)}.c-pin.live:after{content:"";position:absolute;inset:-9px;border-radius:99px;border:3px solid ${C.amber};animation:clive 1.6s ease-out infinite}@keyframes clive{from{transform:scale(.75);opacity:1}to{transform:scale(1.35);opacity:0}}
+.c-auto{position:absolute;z-index:5;left:10px;top:74px;display:flex;flex-direction:column;align-items:flex-start;gap:7px}.c-auto button{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 13px;border:0;border-radius:99px;background:var(--card);color:var(--ink);font-weight:600;font-size:13.5px;box-shadow:0 2px 8px rgba(0,0,0,.22);cursor:pointer}.c-auto i{width:9px;height:9px;border-radius:99px;background:var(--dim)}.c-auto .on i{background:#38A169}
+.c-checks{display:grid;gap:8px}.c-checks button{display:flex;align-items:center;gap:12px;min-height:54px;padding:8px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);text-align:left;font-weight:600;font-size:15.5px;cursor:pointer}.c-checks span{flex:1;min-width:0}.c-checks small{display:block;font-weight:400;color:var(--mid);font-size:13.5px}.c-checks em{font-style:normal;font-size:14px;color:var(--good)}.c-checks svg{color:var(--good);flex:none}.c-checks [aria-pressed=true]{border-color:var(--bad)}.c-checks [aria-pressed=true] em,.c-checks [aria-pressed=true] svg{color:var(--bad)}.c-checks .add[aria-pressed=false] em,.c-checks .add[aria-pressed=false] svg{color:var(--main)}.c-checks .add[aria-pressed=true]{border-color:var(--good);background:color-mix(in srgb,var(--good) 8%,var(--card))}.c-checks .add[aria-pressed=true] em,.c-checks .add[aria-pressed=true] svg{color:var(--good)}
+.c-odo.c-odo{font:700 26px/1.2 ${FB};font-variant-numeric:tabular-nums;letter-spacing:.04em}.c-odopic{display:flex;gap:10px;align-items:center;margin-top:10px}.c-odopic img{height:44px;border-radius:8px}
+.c-mapbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.c-tl{display:flex;align-items:flex-start;gap:12px;width:100%;border:0;background:none;color:inherit;text-align:left;padding:9px 0;position:relative;cursor:pointer}.c-tl i{flex:none;width:15px;height:15px;margin-top:3px;border-radius:99px;background:#F0B357;z-index:1}.c-tl:not(:last-child):before{content:"";position:absolute;left:6.5px;top:20px;bottom:-12px;width:2px;background:var(--line)}.c-tl span{flex:1;min-width:0}.c-tl b{display:block;font-weight:600;font-size:15px}.c-tl small{color:var(--mid);font-size:13.5px}.c-tl em{font-style:normal;color:var(--mid);font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}.c-tl.done i{background:var(--good)}.c-tl.done b{color:var(--mid)}.c-tl.now i{background:var(--card);box-shadow:inset 0 0 0 4px var(--ink)}.c-tl.now small{color:var(--good);font-weight:600}
+.c-rules{margin:0;padding-left:19px;display:grid;gap:8px}
 .c-pin.on.on{min-width:40px;height:40px;font-size:18px;border:3px solid #1F2A24;z-index:3}.c-me{width:20px;height:20px;border-radius:99px;background:#2F7DE1;border:3px solid #fff;box-shadow:0 0 0 7px rgba(47,125,225,.25)}
 .c-phone{max-width:480px;margin:0 auto;padding:0 16px calc(40px + env(safe-area-inset-bottom));display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 .c-dtop{display:flex;align-items:center;gap:8px;background:${PINE};color:#fff;margin:0 -16px;padding:13px 16px}.c-dtop div{flex:1;min-width:0}.c-dtop b{display:block;font-size:17px}.c-dtop small{color:#C4D8CF;font-size:14px;font-variant-numeric:tabular-nums}.c-dtop button{min-height:44px;padding:0 14px;border:0;border-radius:12px;background:rgba(255,255,255,.14);color:#fff;font-weight:600;font-size:14.5px;cursor:pointer}

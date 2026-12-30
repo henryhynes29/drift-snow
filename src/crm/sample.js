@@ -5,15 +5,21 @@ import { grid } from "./geo.js";
 
 export const SETTINGS = {
   company: "Sample Plow Co.", callout: 20, rate: 0.045, min: 45, seasonVisits: 12,
-  plans: { visit: true, weekly: true, biweekly: true, seasonal: true }, useDepth: true, autoInvoice: true, driftJobs: true, photos: { before: "must", after: "must" }, driverContact: true,
+  plans: { visit: true, weekly: true, biweekly: true, seasonal: true }, useDepth: true, autoInvoice: true, driftJobs: true, photos: { before: "must", after: "must" }, driverContact: true, autoCheck: true, truckCheck: "must",
+  addons: { salt: { on: true, label: "Salt", price: 15 }, shovel: { on: true, label: "Shoveling", price: 25 } },
 };
 export const SHOP = { lat: 46.8060, lng: -92.1290 };
 export const CREW = [
-  { id: "sam", name: "Sam Rivers", role: "Employee", rate: 26, phone: "(218) 555-0181", truck: "2017 F-250, 8 ft V-plow" },
-  { id: "dana", name: "Dana Kowal", role: "Employee", rate: 26, phone: "(218) 555-0182", truck: "2015 Silverado 2500, 7.5 ft straight blade" },
-  { id: "chris", name: "Chris Lund", role: "Contractor", rate: 34, phone: "(218) 555-0183", truck: "Own truck, 2012 Ram 2500" },
+  { id: "sam", name: "Sam Rivers", role: "Employee", rate: 26, phone: "(218) 555-0181", truck: "t1" },
+  { id: "dana", name: "Dana Kowal", role: "Employee", rate: 26, phone: "(218) 555-0182", truck: "t2" },
+  { id: "chris", name: "Chris Lund", role: "Contractor", rate: 34, phone: "(218) 555-0183", truck: "t3" },
 ];
 
+export const TRUCKS = [
+  { id: "t1", name: "2017 F-250", plow: "8 ft V-plow", whose: "company", jan1: 84210 },
+  { id: "t2", name: "2015 Silverado 2500", plow: "7.5 ft straight blade", whose: "company", jan1: 121640 },
+  { id: "t3", name: "2012 Ram 2500", plow: "8 ft straight blade", whose: "Chris Lund", jan1: 158900 },
+];
 const D = 864e5, ago = (n) => Date.now() - n * D;
 // Round block numbers on real streets, so nobody's actual house is on the list.
 // name, address, town, spot, sq ft, plan, plow at (inches), last plowed (days ago), hazards, notes, status
@@ -49,7 +55,7 @@ const ROWS = [
 export const CUSTOMERS = ROWS.map(([name, addr, town, at, sqft, plan, depth, last, hazards, notes, status = "active"], i) => ({
   id: `c${i + 1}`, name, addr, town, ...at, approx: true, sqft, plan, depth, hazards, notes, status, last: last == null ? null : ago(last),
   phone: `(218) 555-01${String(i + 10).padStart(2, "0")}`, email: `${name.toLowerCase().replace(/ family/, "").replace(/[^a-z]+/g, ".")}@example.com`,
-  price: visitPrice(sqft, SETTINGS), custom: false, shape: i % 3, since: ago(20 + i * 3), quotedAt: status === "quoted" ? ago(i === 24 ? 1 : 4) : null,
+  price: visitPrice(sqft, SETTINGS), custom: false, shape: i % 3, since: ago(20 + i * 3), extras: [2, 6, 13].includes(i) ? ["salt"] : i === 8 ? ["salt", "shovel"] : [], quotedAt: status === "quoted" ? ago(i === 24 ? 1 : 4) : null,
 }));
 
 const inv = (n, c, days, amount, status, what) => ({ id: `v${n}`, no: 1000 + n, customer: c, at: ago(days), amount, status, what });
@@ -68,6 +74,15 @@ const shift = (id, who, daysBack, h1, m1, hours, extra) => {
 export const SHIFTS = [
   shift("s1", "sam", 5, 3, 40, 9.25), shift("s2", "sam", 4, 5, 5, 6.5), shift("s3", "sam", 3, 6, 0, 7.75), shift("s4", "sam", 2, 4, 30, 10), shift("s5", "sam", 1, 5, 0, 8.5),
   shift("s6", "dana", 5, 3, 55, 8.5), shift("s7", "dana", 4, 5, 10, 6), shift("s8", "dana", 1, 5, 0, 13, { flag: "Never clocked out. Check the hours." }), shift("s9", "chris", 5, 4, 0, 7),
+];
+// Mileage log so far. Odometer readings run on from each other, the way a real truck's would.
+const trip = (id, who, truck, daysBack, odoStart, odoEnd, stops, est, extra) => { const h = SHIFTS.find((x) => x.who === who && Math.round((Date.now() - x.start) / D) === daysBack) || {}; const at = h.start || Date.now() - daysBack * D;
+  return { id, who, truck, at, end: h.end || null, odoStart, odoEnd, personal: 0, purpose: "Snow plowing for customers", places: stops, est, photos: [], fixes: [], ...extra }; };
+export const TRIPS = [
+  trip("m1", "sam", "t1", 5, 91402, 91437, ["2100 E 4th St", "2900 E 1st St", "4300 Robinson St", "5400 Juniata St", "and 7 more"], 31), trip("m2", "sam", "t1", 4, 91437, 91461, ["3200 E Superior St", "4500 Dodge St", "5700 London Rd", "and 3 more"], 22),
+  trip("m3", "sam", "t1", 3, 91461, 91489, ["2400 E 5th St", "4700 Pitt St", "and 6 more"], 26), trip("m4", "sam", "t1", 2, 91489, 91531, ["2100 E 4th St", "3700 E 3rd St", "5100 Oneida St", "and 9 more"], 34), trip("m5", "sam", "t1", 1, 91531, 91559, ["4000 Gladstone St", "5400 Juniata St", "and 5 more"], 25),
+  trip("m6", "dana", "t2", 5, 129870, 129921, ["1600 Kenwood Ave", "4100 Maple Grove Rd", "2700 Piedmont Ave", "and 7 more"], 44), trip("m7", "dana", "t2", 4, 129921, 129958, ["4600 Maple Grove Rd", "3900 Stebner Rd", "and 4 more"], 33),
+  trip("m8", "dana", "t2", 1, 129958, null, ["2500 Rice Lake Rd", "4000 Haines Rd", "and 5 more"], 38), trip("m9", "chris", "t3", 5, 161220, 161249, ["1200 Haines Rd", "2100 Piedmont Ave", "and 3 more"], 27),
 ];
 // Open jobs on DRIFT close to the route. Pay is what DRIFT pays out: 80% of the offer plus the $10 call-out.
 export const DRIFT_JOBS = [

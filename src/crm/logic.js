@@ -67,6 +67,29 @@ export function splitTrucks(shop, stops, n) {
 }
 export const extraMiles = (from, stop, next) => Math.max(0, miles(from, stop) + (next ? miles(stop, next) - miles(from, next) : 0));
 
+// ---------- automatic check-in ----------
+export const meters = (a, b) => (miles(a, b) / 1.3) * 1609.34;
+const NEXT_M = 90, OTHER_M = 60, GONE_M = 250, WAIT_MS = 45e3, NEXT_WAIT_MS = 20e3;
+// Looks at one GPS reading and says what changed: arrived somewhere, or drove off without finishing.
+// The next stop counts once the truck slows down there. Any other stop has to be sat at for a bit, so
+// driving past a customer's house doesn't check anyone in.
+export function readGps(route, p, near) {
+  const here = route.stops.find((x) => x.status === "here");
+  if (here) return { away: meters(p, here.c) > GONE_M ? here.id : null, near: null };
+  if (p.acc > 100) return { near };
+  const todo = route.stops.filter((x) => x.status === "todo"), slow = p.speed != null && p.speed < 3;
+  const hit = todo.map((x, i) => ({ x, i, d: meters(p, x.c) })).filter((h) => h.d <= (h.i ? OTHER_M : NEXT_M)).sort((a, b) => a.d - b.d)[0];
+  if (!hit) return { near: null };
+  const now = near?.id === hit.x.id ? near : { id: hit.x.id, since: p.at }, still = slow || p.speed == null; // some phones never report speed
+  if (hit.i === 0 ? slow || (still && p.at - now.since >= NEXT_WAIT_MS) : still && p.at - now.since >= WAIT_MS) return { arrived: hit.x.id, near: null };
+  return { near: now };
+}
+
+// ---------- mileage ----------
+export const tripMiles = (t) => (t.odoStart != null && t.odoEnd != null ? Math.max(0, t.odoEnd - t.odoStart - (t.personal || 0)) : null);
+// Odometer and route disagree by a lot: worth a look before it goes in a tax log.
+export const tripOdd = (t) => { const m = tripMiles(t); return m != null && t.est != null && Math.abs(m - t.est) > Math.max(12, t.est * 0.6); };
+
 // ---------- hours ----------
 export const shiftMins = (s, now = Date.now()) => {
   const off = (s.breaks || []).reduce((m, b) => m + ((b.end || now) - b.start), 0);

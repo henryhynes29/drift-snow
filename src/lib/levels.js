@@ -59,9 +59,10 @@ export const RELIABILITY = {
 };
 
 // IRS business standard mileage rate (estimate for the driver's tax summary).
-// 2026: 72.5¢ Jan 1–Jun 30, raised to 76¢ from Jul 1. Later years use the latest known rate.
+// 2026: 72.5¢ Jan 1–Jun 30, raised to 76¢ from Jul 1. 2027: 76.5¢ (IRS Notice 2027-02). Later years use the latest known rate.
 export function mileageRate(date) {
   const d = new Date(date);
   if (d < new Date("2026-07-01T00:00:00")) return 0.725;
-  return 0.76;
+  if (d < new Date("2027-01-01T00:00:00")) return 0.76;
+  return 0.765;
 }
