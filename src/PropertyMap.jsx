@@ -257,7 +257,7 @@ const hazardType = (id) => HAZARD_TYPES.find((t) => t.id === id) || HAZARD_TYPES
 // ============================================================
 // MapPropertyDesigner — starting outline + tap-to-outline
 // ============================================================
-export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLabel = "Save property", autoStart = false, focus = null }) {
+export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLabel = "Save property", autoStart = false, focus = null, note = null }) {
   const el = useRef(null), mapRef = useRef(null), modeRef = useRef("idle"), hazMarkers = useRef([]), centerRef = useRef(existing?.center || null);
   const zonesRef = useRef([]);
   const [ready, setReady] = useState(false);
@@ -672,12 +672,12 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
           <div>
             <div style={{ font: `600 16px ${FB}`, color: C.ice }}>Your price</div>
             <div style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>
-              {sqft.toLocaleString()} sq ft · {shovelFt > 0 ? "shoveling price is on the next screen" : "you can change it when you book"}</div>
+              {sqft.toLocaleString()} sq ft · {shovelFt > 0 ? "shoveling price is on the next screen" : note || "you can change it when you book"}</div>
           </div>
           {price != null && <div style={{ font: `700 36px ${FD}`, color: C.amber, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>${price}</div>}
         </div>
       )}
-      {hasPlow && !shovelOnly && !active && price > 100 && (
+      {hasPlow && !shovelOnly && !active && !note && price > 100 && (
         <p style={{ margin: "8px 0 0", font: `400 13px/1.5 ${FB}`, color: C.mist }}>Bigger or steeper driveways take more time and fuel, so the suggestion runs higher. Offer what feels fair and a driver decides whether to take it.</p>
       )}
       {shovelOnly && <div style={{ marginTop: 12, font: `600 15px ${FB}`, color: C.ice, textAlign: "center" }}>{shovelFt > 0 ? `${shovelFt.toLocaleString()} sq ft to shovel` : "No areas marked yet"}</div>}
@@ -780,7 +780,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       </label>}
 
       {/* optional: areas to shovel or snowblow. Purple, so it never looks like part of the plow job */}
-      {hasPlow && !active && !asking && !shovelOnly && (
+      {hasPlow && !active && !asking && !shovelOnly && !note && (
         <button onClick={() => start("shovel")} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", cursor: "pointer",
           padding: "12px 14px", marginTop: 12, borderRadius: 12, background: SHOVEL_COLOR + "12", border: `1.5px dashed ${SHOVEL_COLOR}`, WebkitTapHighlightColor: "transparent" }}>
           <span style={{ width: 36, height: 36, borderRadius: 10, flexShrink: 0, display: "grid", placeItems: "center", ...shovelFill }}><Icon e="broom" s={18} /></span>
