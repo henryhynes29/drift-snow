@@ -28,7 +28,8 @@ import { ConnectComponentsProvider, ConnectAccountOnboarding, ConnectNotificatio
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { snowDepthNow, nextStorm, refreshConditions, fetchSnowForecast } from "./lib/weather.js";
 import { HAND_TOOLS, HAND_JOBS, isHandCrew, canDo, handCrewReady, handLabel } from "../api/_crew.js";
-import { CITIES, cityById, cityForPoint } from "./lib/cities.js";
+import { CITIES, cityById, cityForPoint, inServiceArea } from "./lib/cities.js";
+import { searchAddresses, whereAmI } from "./lib/places.js";
 import { deliverExternal } from "./lib/notify.js";
 import { addPhoto, queueArrival, sendFinish, dropFinish, startOutbox, setOutboxUser, onOutbox, photoPending, finishPending, pendingPhotos, localPhotoUrl } from "./lib/outbox.js";
 import { PRICE_BUMP } from "./lib/estimate.js";
@@ -416,7 +417,7 @@ const OLD_OWNER = typeof window !== "undefined" && new URLSearchParams(window.lo
 
 // ---- Deep links: notification taps + home-screen shortcuts ----------------
 // ?chat=<job id> (a new message, either side) · ?job=<id> (customer job) · ?offer=<id> (driver: a new request) · ?route=1
-// (driver: scheduled route / check-in) · ?checkin=1 (driver: plowing tomorrow?) · ?go=book|jumpstart|drive · ?rebook=1
+// (driver: scheduled route / check-in) · ?checkin=1 (driver: plowing tomorrow?) · ?go=book|digout|jumpstart|drive · ?rebook=1
 const deepLink = { job: null, chat: null, offer: null, route: false, go: null, rebook: false, stay: false, confirm: null, code: null, property: null, auto: false, checkin: false };
 const linkListeners = new Set();
 function readLink(search) {
@@ -1850,6 +1851,95 @@ function AddressSearch({ value, onChange, picked, onPick, compact }) {
   );
 }
 
+// ---- No plow needed: one small sheet for everything that isn't a driveway ----
+// Opened by one quiet line on the booking screen and one under the setup map. A dig-out or
+// jump-start only needs where the car is and which car, never a driveway outline.
+const HELP = [
+  { id: "digout", icon: "car", title: "Dig out my car", sub: "Buried in snow or behind the plow's berm", ask: "Which car?", eg: "Blue Subaru on the street, facing downhill" },
+  { id: "jumpstart", icon: "battery", title: "Jump-start", sub: "Dead battery", ask: "Which car?", eg: "Silver F-150 in the driveway" },
+];
+const helpQuote = (jobType, property, depth) => { const q = quoteJob({ jobType, property, depth }); return withOffer(q, q.standardOffer); };
+// Snow on the ground from the weather service ("light" until it answers).
+function useSnowDepth() {
+  const [d, setD] = useState("light");
+  useEffect(() => {
+    let on = true;
+    fetchSnowForecast().then((f) => { const est = Math.max(f?.last24 || 0, f?.next12 || 0); if (on && est >= 1) setD(depthForInches(est).id); }).catch(() => {});
+    return () => { on = false; };
+  }, []);
+  return d;
+}
+let setupHelp = null;   // booked during first-time setup; the booking screen picks it up once
+const helpLink = (go) => (HELP.some((h) => h.id === go) ? go : null);
+function HelpSheet({ start = null, home = null, quoteFor, onShovel, onBook, cardName, onClose }) {
+  const [type, setType] = useState(start);
+  const [place, setPlace] = useState(home);
+  const [q, setQ] = useState(""), [sugs, setSugs] = useState([]), [msg, setMsg] = useState(""), [finding, setFinding] = useState(false);
+  const [note, setNote] = useState("");
+  const h = HELP.find((x) => x.id === type);
+  useEffect(() => {
+    if (place || q.trim().length < 4) { setSugs([]); return; }
+    let on = true;
+    const t = setTimeout(() => searchAddresses(q).then((x) => on && setSugs(x)).catch(() => on && setSugs([])), 220);
+    return () => { on = false; clearTimeout(t); };
+  }, [q, place]);
+  const pick = (p) => {
+    if (!inServiceArea(p.lat, p.lng)) { setMsg("That's outside our area for now. We're in the Twin Ports, Hermantown, Proctor, Esko and Cloquet."); return; }
+    setPlace(p); setSugs([]); setQ(""); setMsg("");
+  };
+  const locate = () => { setFinding(true); setMsg(""); whereAmI().then(pick).catch((e) => setMsg(e.message)).finally(() => setFinding(false)); };
+  const total = (t) => quoteFor(t, place).riderTotal;
+  const input = { width: "100%", boxSizing: "border-box", background: C.slate, border: `1px solid ${C.line}`, borderRadius: 12, padding: "13px 14px", font: `400 16px/1.4 ${FB}`, color: C.ice, outline: "none" };
+  const label = { display: "block", font: `600 14.5px ${FB}`, color: C.ice, margin: "18px 0 8px" };
+  const link = { background: "none", border: "none", cursor: "pointer", minHeight: 40, padding: 0, font: `600 14px ${FB}`, color: C.amber };
+  const ready = h && place && note.trim().length > 2;
+  const Row = ({ icon, title, sub: s2, price, onClick }) => (
+    <button onClick={onClick} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", cursor: "pointer", minHeight: 62, padding: "10px 14px",
+      borderRadius: 14, background: C.slate, border: `1.5px solid ${C.line}`, WebkitTapHighlightColor: "transparent" }}>
+      <span style={{ color: C.ice, display: "flex" }}><Icon e={icon} s={20} /></span>
+      <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", font: `600 15px ${FB}`, color: C.ice }}>{title}</span>
+        <span style={{ display: "block", font: `400 13px ${FB}`, color: C.mist, marginTop: 2 }}>{s2}</span></span>
+      {price != null && <b style={{ font: `700 16px ${FB}`, color: C.ice }}>${price}</b>}
+    </button>
+  );
+  return (
+    <Sheet onClose={onClose}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
+        <h3 style={{ ...H(24), margin: h ? 0 : "0 0 14px" }}>{h ? h.title : "No plow needed"}</h3>
+        {h && <b style={{ font: `700 20px ${FB}`, color: C.ice }}>${total(type)}</b>}
+      </div>
+      {!h && <div style={{ display: "grid", gap: 8 }}>
+        {HELP.map((x) => <React.Fragment key={x.id}>{Row({ ...x, price: total(x.id), onClick: () => setType(x.id) })}</React.Fragment>)}
+        {onShovel && Row({ icon: "broom", title: "Shoveling only", sub: "Sidewalks, patio, porch. Priced by size.", onClick: onShovel })}
+      </div>}
+      {h && <button onClick={() => setType(null)} style={{ ...link, color: C.mist }}>Not this? See other options</button>}
+      {h && <>
+        <label htmlFor="help-where" style={{ ...label, marginTop: 8 }}>Where is the car?</label>
+        {place ? (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "4px 14px", borderRadius: 12, background: C.slate, border: `1px solid ${C.line}` }}>
+            <span style={{ font: `500 15px/1.35 ${FB}`, color: C.ice, minWidth: 0, overflowWrap: "anywhere" }}>{place.addr}</span>
+            <button onClick={() => setPlace(null)} style={{ ...link, flexShrink: 0 }}>Change</button>
+          </div>
+        ) : <>
+          <input id="help-where" value={q} onChange={(e) => { setQ(e.target.value); setMsg(""); }} placeholder="Street address" autoComplete="street-address" style={input} />
+          {sugs.length > 0 && <div style={{ marginTop: 6, borderRadius: 12, overflow: "hidden", border: `1px solid ${C.line}`, background: C.slate }}>
+            {sugs.map((p) => <button key={p.addr} onClick={() => pick(p)} style={{ display: "block", width: "100%", textAlign: "left", minHeight: 46, padding: "10px 14px", background: "none", border: "none",
+              borderBottom: `1px solid ${C.lineSoft}`, cursor: "pointer", font: `400 15px/1.35 ${FB}`, color: C.ice }}>{p.addr}</button>)}
+          </div>}
+          <button onClick={locate} disabled={finding} style={{ ...link, display: "inline-flex", alignItems: "center", gap: 7, marginTop: 4 }}><Icon e="target" s={15} /> {finding ? "Finding you…" : "Use my location"}</button>
+        </>}
+        {msg && <div role="alert" style={{ font: `500 14px/1.45 ${FB}`, color: C.danger, marginTop: 4 }}>{msg}</div>}
+        <label htmlFor="help-note" style={label}>{h.ask}</label>
+        <input id="help-note" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder={h.eg} style={input} />
+        <Btn full kind="good" disabled={!ready} onClick={() => onBook({ type, place, note: note.trim(), quote: quoteFor(type, place) })} style={{ minHeight: 56, marginTop: 18 }}>
+          {ready ? `Book ${thing(type)} · $${total(type)}` : place ? "Add which car to book" : "Add an address to book"}</Btn>
+        <p style={{ font: `400 13px/1.45 ${FB}`, color: C.mist, textAlign: "center", margin: "10px 6px 0" }}>
+          Goes to drivers right away. {cardName ? <>Holds ${total(type)} on your <b style={{ color: C.ice }}>{cardName}</b>, charged</> : "Your card is held, then charged"} only after it's done.</p>
+      </>}
+    </Sheet>
+  );
+}
+
 function Onboarding() {
   const { state, dispatch } = useStore();
   const [step, setStep] = useState(state.userId || supabaseEnabled ? 1 : 0); // signed-in users and guests from the homepage skip the welcome hero
@@ -1859,6 +1949,17 @@ function Onboarding() {
   }); // { address, center, features, sqft, mapImg }
   const go = (n) => setStep(n);
   useEffect(() => { track("map_start"); fbTrack("InitiateCheckout"); }, []);
+  // Car dig-out or jump-start: skips the map. Their address is saved so tracking and sign-in work.
+  const link = useDeepLink();
+  const [help, setHelp] = useState(null);   // null, "" (pick one) or the one they came for
+  useEffect(() => { const h = helpLink(link.go); if (h) { setStep(1); setHelp(h); consumeLink("go"); } }, [link.go]);
+  const depth = useSnowDepth();
+  const bookHelp = (b) => {
+    setupHelp = b;
+    dispatch({ type: "ONBOARD_DONE", profile: state.profile, property: { id: newPropertyId(), label: "My place", addr: b.place.addr, lat: b.place.lat, lng: b.place.lng,
+      center: { lat: b.place.lat, lng: b.place.lng }, grade: "flat", hazards: [], shared: false, size: SIZES[1], features: [], zones: [], sqft: 0 } });
+    window.scrollTo(0, 0);
+  };
 
   // Straight from the map to their price. Name, phone, email and the agreements are
   // collected when they book (CheckoutAccount + ConsentGate), not before they see a price.
@@ -1916,8 +2017,12 @@ function Onboarding() {
           <MapPropertyDesigner existing={prefill} saveLabel="Continue" autoStart
             onQuote={(sqft) => quoteJob({ jobType: "driveway", sqft }).riderTotal}
             onDone={finish} />
+          <button onClick={() => setHelp("")} style={{ display: "block", margin: "14px auto 8px", minHeight: 44, padding: "0 12px", background: "none", border: "none", cursor: "pointer",
+            font: `500 14px ${FB}`, color: C.mist, textDecoration: "underline", textUnderlineOffset: 3 }}>Just need a dig-out or jump-start?</button>
         </Fade>
       )}
+      {help != null && <HelpSheet start={help || null} home={prefill?.address ? { addr: prefill.address, ...prefill.center } : null}
+        quoteFor={(type) => helpQuote(type, null, depth)} onBook={bookHelp} onClose={() => setHelp(null)} />}
     </div>
   );
 }
@@ -2166,22 +2271,6 @@ function StormBanner() {
 }
 
 // Small secondary-service tile (dig-out, jump-start) — deliberately quieter than the main card.
-function ServiceTile({ icon, title, sub, onClick, disabled, tone }) {
-  const col = tone || C.ice;
-  return (
-    <button onClick={disabled ? undefined : onClick} disabled={disabled}
-      style={{ textAlign: "left", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? .45 : 1,
-        background: C.slate, border: `1px solid ${C.line}`, borderRadius: 14, padding: "14px 14px 13px",
-        display: "flex", flexDirection: "column", gap: 10, WebkitTapHighlightColor: "transparent" }}>
-      <span style={{ color: col, display: "flex" }}><Icon e={icon} s={20} /></span>
-      <span>
-        <span style={{ display: "block", font: `600 14px ${FB}`, color: C.ice }}>{title}</span>
-        <span style={{ display: "block", font: `400 12.5px ${FB}`, color: C.mist, marginTop: 2 }}>{sub}</span>
-      </span>
-    </button>
-  );
-}
-
 // Small frosted chip that sits on the satellite photo.
 const heroChip = (tint) => ({ display: "inline-flex", alignItems: "center", gap: 4, padding: "4px 9px", borderRadius: 999,
   font: `600 12px ${FB}`, color: tint || "#fff", background: "rgba(8,10,14,.6)", border: "1px solid rgba(255,255,255,.18)",
@@ -2348,9 +2437,8 @@ function RiderHome({ go, plows = [], onTrack }) {
     autoMatch(dispatch, state, order);
   };
   useEffect(() => {
-    if (link.go !== "jumpstart") return;
-    setTimeout(() => document.getElementById("other-services")?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
-    consumeLink("go");
+    const h = helpLink(link.go);
+    if (h) { setHelp(h); consumeLink("go"); }
   }, [link.go]);
   const rbRef = useRef(null);
   useEffect(() => {
@@ -2387,8 +2475,9 @@ function RiderHome({ go, plows = [], onTrack }) {
   const [noteOpen, setNoteOpen] = useState(false);
   const modActive = q.mod !== 1;
 
+  const [help, setHelp] = useState(null);   // "No plow needed" sheet: null = closed, "" = pick one, or the one to open on
   const [otherCard, setOtherCard] = useState(false);   // "Use a different card": go through the card form
-  const stepOpen = !!(confirmBook || payOpen || gate || acct || doc || showSched || adjust || otherCard || instructions.trim() || schedAt || addShovel || addCar || offer != null || shovelOffer != null);
+  const stepOpen = !!(help != null || confirmBook || payOpen || gate || acct || doc || showSched || adjust || otherCard || instructions.trim() || schedAt || addShovel || addCar || offer != null || shovelOffer != null);
   useEffect(() => { midBooking = stepOpen; return () => { midBooking = false; }; }, [stepOpen]);
 
   const buildOrder = (extra = {}) => ({
@@ -2464,8 +2553,7 @@ function RiderHome({ go, plows = [], onTrack }) {
   useEffect(() => {
     if (!acct || needAccount) return;
     const kind = acct; setAcct(null);
-    const run = { start: startRequest, rebook: () => rebook(), sidewalk: () => bookSidewalk(), digout: () => emergencyDigout(),
-      jumpstart: () => requestRoadside("jumpstart") }[kind];
+    const run = { start: startRequest, rebook: () => rebook(), sidewalk: () => bookSidewalk(), help: () => sendHelp(helpPick.current) }[kind];
     if (!run) return;
     const t = setTimeout(() => (signed ? run() : setGate(() => run)), 300); // let the account finish loading
     return () => clearTimeout(t);
@@ -2480,40 +2568,39 @@ function RiderHome({ go, plows = [], onTrack }) {
     autoMatch(dispatch, state, order);
   };
 
-  // roadside / emergency dispatch — flat-rate, no property zones required
-  const requestRoadside = (type) => {
-    const rq = quickQuote(type);
-    const rjt = JOB_TYPES[type];
+  // Car dig-out or jump-start, no plow: sent from HelpSheet.
+  const at = prop?.center?.lat != null ? prop.center : prop;
+  const homePlace = prop?.addr && at?.lat != null ? { addr: prop.addr, lat: at.lat, lng: at.lng, home: true } : null;
+  const helpPick = useRef(null);            // what to send once they've made an account
+  const sendHelp = async (b) => {
+    if (!b || sent.current) return;
+    sent.current = true; setTimeout(() => { sent.current = false; }, 3000);
+    // A plow is already waiting at the same address: add the dig-out to it, one set of fees.
+    if (b.type === "digout" && b.place.home && await joinWaitingPlow({ type: "digout", offer: carAdd }, null)) {
+      dispatch({ type: "TOAST", msg: "Dig-out added to your waiting plow. Message your driver which car once they accept." }); return;
+    }
+    const where = b.place.home ? prop : { label: null, addr: b.place.addr, lat: b.place.lat, lng: b.place.lng, center: { lat: b.place.lat, lng: b.place.lng }, grade: "flat", hazards: [], features: [], zones: [], sqft: 0 };
     const order = {
-      id: "o" + Date.now(), state: "requested", jobType: type, size: prop?.size || SIZES[1], property: prop,
-      quote: rq, tool: rq.tool, emergency: true, createdAt: Date.now(),
-      driverPos: { x: state.driver.x, y: state.driver.y }, eta: 7,
-      timeline: [{ k: "requested", t: "now", label: `${rjt.label} requested` }], photos: { before: [], after: [] },
+      id: "o" + Date.now(), state: "requested", jobType: b.type, size: SIZES[1], property: { ...where, instructions: b.note },
+      quote: b.quote, tool: b.quote.tool, emergency: true, createdAt: Date.now(), driverPos: { x: state.driver.x, y: state.driver.y }, eta: 7,
+      timeline: [{ k: "requested", t: "now", label: `${JOB_TYPES[b.type].label} requested` }], photos: { before: [], after: [] },
+      ...(oneTap ? { autoHold: { pm: oneTap.id, amount: b.quote.riderTotal } } : {}),
     };
+    fbTrack("Purchase", { value: Number(b.quote.riderTotal) || 0, currency: "USD", content_type: b.type });
     dispatch({ type: "REQUEST", order });
-    dispatch({ type: "TOAST", msg: `${rjt.label} requested — finding the nearest driver` });
+    window.scrollTo(0, 0);
+    if (!isLive(state)) dispatch({ type: "TOAST", msg: `${JOB_TYPES[b.type].label} requested` });
     autoMatch(dispatch, state, order);
   };
+  const bookHelp = (b) => { helpPick.current = b; setHelp(null); guard(sendHelp, "help")(b); };
+  // Picked during first-time setup: carry on from here (account, terms, send).
+  useEffect(() => { const b = setupHelp; setupHelp = null; if (b) bookHelp(b); }, []);
 
   // Scheduled plow: picked in the sheet, sent with the normal "Send offer" button.
   // Pick a time, then go straight to the confirm sheet (the sticky bar no longer
   // carries a separate "schedule it" button — the two actions ARE the bar).
   const schedule = (when, label) => { setSchedAt({ when, label }); setShowSched(false); if (!oneTap) guard(startRequest)(); };
 
-  // one-tap emergency dig-out (street-parked car buried by the city plow berm)
-  const emergencyDigout = async () => {
-    if (await joinWaitingPlow({ type: "digout", offer: carAdd }, null)) return;
-    const eq = quickQuote("digout");
-    const order = {
-      id: "o" + Date.now(), state: "requested", jobType: "digout", size: prop?.size || SIZES[1], property: prop,
-      quote: eq, tool: eq.tool, emergency: true, createdAt: Date.now(),
-      driverPos: { x: state.driver.x, y: state.driver.y }, eta: 6,
-      timeline: [{ k: "requested", t: "now", label: "Dig-out request sent" }], photos: { before: [], after: [] },
-    };
-    dispatch({ type: "REQUEST", order });
-    dispatch({ type: "TOAST", msg: "Dig-out requested — finding the nearest crew" });
-    autoMatch(dispatch, state, order);
-  };
   const bookSidewalk = () => {
     const oq = quickQuote("sidewalk");
     const order = {
@@ -2818,6 +2905,13 @@ function RiderHome({ go, plows = [], onTrack }) {
         </div>
       )}
 
+      {/* one quiet line, not a menu: we're a plow app first */}
+      <button onClick={() => setHelp("")} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 56, marginTop: 12, padding: "8px 14px", textAlign: "left", cursor: "pointer",
+        background: "none", border: `1px solid ${C.line}`, borderRadius: 14, WebkitTapHighlightColor: "transparent" }}>
+        <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", font: `600 14.5px ${FB}`, color: C.ice }}>No plow needed?</span>
+          <span style={{ display: "block", font: `400 13px ${FB}`, color: C.mist, marginTop: 2 }}>Car dig-out, jump-start or shoveling</span></span>
+        <span style={{ color: C.mist, display: "flex", transform: "rotate(-90deg)" }}><Icon e="chevrondown" s={15} /></span>
+      </button>
       {/* everything that isn't booking comes after booking */}
       <div style={{ marginTop: 16 }}>
         {rebookCard}
@@ -2827,15 +2921,8 @@ function RiderHome({ go, plows = [], onTrack }) {
         <HowItWorksHelper />
         {!firstPlow && <JobAlertsPrompt jobKey="home-offer" ready={false} />}
       </div>
-      <div style={{ marginTop: 24 }}>
-        <div id="other-services" />
-        <Eyebrow>Need something else?</Eyebrow>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 10 }}>
-          <ServiceTile icon="broom" title="Shoveling only" sub="Sidewalks, patio, porch" onClick={() => { setJobType("sidewalk"); window.scrollTo({ top: 0, behavior: "smooth" }); }} disabled={!prop} />
-          <ServiceTile icon="car" title="Dig out my car" sub={`Buried by the berm · $${quickQuote("digout").riderTotal}`} onClick={guard(emergencyDigout, "digout")} disabled={!prop} />
-          <ServiceTile icon="battery" title="Jump-start" sub={`Dead battery · $${quickQuote("jumpstart").riderTotal}`} onClick={guard(() => requestRoadside("jumpstart"), "jumpstart")} disabled={!prop} />
-        </div>
-      </div>
+      {help != null && <HelpSheet start={help || null} home={homePlace} cardName={cardName} quoteFor={(type, p) => helpQuote(type, p?.home ? prop : null, depth)}
+        onShovel={prop ? () => { setHelp(null); setJobType("sidewalk"); window.scrollTo({ top: 0, behavior: "smooth" }); } : null} onBook={bookHelp} onClose={() => setHelp(null)} />}
 
       {showSched && <ScheduleSheet jobType={jobType} price={q.riderTotal} onClose={() => setShowSched(false)} onPick={schedule} />}
       {confirmBook && (
@@ -3553,14 +3640,14 @@ function RiderTracking({ go }) {
   const stage = finding ? 0 : shownArrived ? 2 : 1;         // 0 sent · 1 on the way · 2 plowing · 3 done
   // Live: real distance + drive time from the driver's phone to your driveway.
   const liveEta = LIVE && !finding && !shownArrived && ahead === 0 && driverLL && trackCenter ? driveEstimate(driverLL, trackCenter) : null;
-  const big = finding ? (["sidewalk", "digout"].includes(o.jobType) ? "Finding a shoveler" : "Finding your plow") : shownArrived ? (["sidewalk", "digout"].includes(o.jobType) ? "Working now" : "Plowing now") : LIVE ? (liveEta ? `${liveEta.mins} min` : ahead > 0 ? "You're next" : "On the way") : `${Math.max(1, Math.ceil(eta))} min`;
+  const big = finding ? (["sidewalk", "digout"].includes(o.jobType) ? "Finding a shoveler" : isPlow(o.jobType) ? "Finding your plow" : "Finding a driver") : shownArrived ? (isPlow(o.jobType) ? "Plowing now" : "Working now") : LIVE ? (liveEta ? `${liveEta.mins} min` : ahead > 0 ? "You're next" : "On the way") : `${Math.max(1, Math.ceil(eta))} min`;
   const line = finding ? (LIVE ? (holding ? `Holding $${o.quote?.riderTotal} on your card and sending your offer…`
         : needsCard ? "Hold your card to send your offer to drivers"
         : !o.jobId ? "Sending your offer…"
         : dibsMs > 0 ? `${dibsToFavs ? `Sent to your favorite driver${favCount === 1 ? "" : "s"} first` : "Sent to top-rated drivers nearby first"} · everyone else sees it in ${Math.floor(dibsMs / 60000)}:${String(Math.floor(dibsMs / 1000) % 60).padStart(2, "0")}`
         : `Your $${o.quote?.offer} offer is live for drivers nearby. It stays open until a driver takes it or you cancel.`)
       : "Sent to drivers near you — usually under 2 minutes")
-    : shownArrived ? `${first} is clearing ${o.jobType === "sidewalk" ? "your walks" : o.jobType === "digout" ? "your car" : o.property?.label?.toLowerCase() === "home" ? "your driveway" : (o.property?.label || "your property")}`
+    : shownArrived ? o.jobType === "jumpstart" ? `${first} is getting your car started` : `${first} is clearing ${o.jobType === "sidewalk" ? "your walks" : o.jobType === "digout" ? "your car" : o.property?.label?.toLowerCase() === "home" ? "your driveway" : (o.property?.label || "your property")}`
     : ahead > 0 ? `${first} is finishing ${ahead} job${ahead > 1 ? "s" : ""} first, then heading to you`
     : liveEta ? `${first} is ${miText(liveEta.mi)} away` : `${first} accepted and is heading to you`;
 
@@ -3698,7 +3785,7 @@ function RiderTracking({ go }) {
           ))}
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, font: `500 12.5px ${FB}`, color: C.mistDim }}>
-          {["Sent", "On the way", ["sidewalk", "digout"].includes(o.jobType) ? "Working" : "Plowing", "Done"].map((l, i) => <span key={l} style={{ color: i === stage ? C.ice : i < stage ? C.mist : C.mistDim, fontWeight: i === stage ? 600 : 500 }}>{l}</span>)}
+          {["Sent", "On the way", isPlow(o.jobType) ? "Plowing" : "Working", "Done"].map((l, i) => <span key={l} style={{ color: i === stage ? C.ice : i < stage ? C.mist : C.mistDim, fontWeight: i === stage ? 600 : 500 }}>{l}</span>)}
         </div>
       </div>
 
@@ -7789,7 +7876,7 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
             background: C.push + "14", border: `1px solid ${C.push}44`, borderRadius: 13 }}>
             <span style={{ color: C.push, flexShrink: 0, marginTop: 1 }}><Icon e="hourglass" s={17} /></span>
             <span style={{ font: `500 13px/1.45 ${FB}`, color: C.ice }}>
-              This customer's been waiting past the usual window and still needs a plow. Grab it and you've got the job.</span>
+              This customer's been waiting past the usual window and still needs help. Grab it and you've got the job.</span>
           </div>
         )}
 
@@ -7866,7 +7953,7 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
         </div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
           <div style={{ font: `400 13px ${FB}`, color: C.mist, flex: 1 }}>
-            {order.jobType === "sidewalk" ? "Clear the purple areas the customer marked." : <>Follow the customer's outline — {plowN || 1} plow area{(plowN || 1) !== 1 ? "s" : ""}{pushN ? `, ${pushN} snow pile spot${pushN !== 1 ? "s" : ""}` : ""}.</>}</div>
+            {order.jobType === "sidewalk" ? "Clear the purple areas the customer marked." : !isPlow(order.jobType) ? "The pin is where the car is. The customer's note says which one." : <>Follow the customer's outline — {plowN || 1} plow area{(plowN || 1) !== 1 ? "s" : ""}{pushN ? `, ${pushN} snow pile spot${pushN !== 1 ? "s" : ""}` : ""}.</>}</div>
           {!preAccept && (
             <button onClick={() => { const ok = openDirections(jobAt ? { ...jobAt, addr: prop?.addr } : { addr: prop?.addr }); if (!ok) dispatch({ type: "TOAST", msg: "No address on this job yet" }); }}
               style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 6, padding: "9px 13px", borderRadius: 12,
@@ -8396,7 +8483,7 @@ function DriverActiveJob() {
     );
   }
 
-  const hand = ["sidewalk", "digout"].includes(o.jobType), before = o.photos?.before || [], after = o.photos?.after || [];
+  const hand = !isPlow(o.jobType), before = o.photos?.before || [], after = o.photos?.after || [];
   const big = { minHeight: 68, fontSize: 19, borderRadius: 18 };
   const hint = (t) => <p style={{ font: `500 13px/1.45 ${FB}`, color: C.mist, margin: "8px 2px 0", textAlign: "center" }}>{t}</p>;
   const cantFinishLink = LIVE && !o.disputedAt && (
@@ -8450,7 +8537,7 @@ function DriverActiveJob() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 12 }}>
         <div>
           <Eyebrow color={arrived ? C.push : C.amber}>{arrived ? "At the property" : "En route"}</Eyebrow>
-          <h2 style={{ ...H(28), margin: "6px 0 0" }}>{arrived ? (["sidewalk", "digout"].includes(o.jobType) ? "Do the job" : "Plow the job") : LIVE ? "Head to the property" : `${Math.ceil(eta)} min to site`}</h2>
+          <h2 style={{ ...H(28), margin: "6px 0 0" }}>{arrived ? (isPlow(o.jobType) ? "Plow the job" : "Do the job") : LIVE ? "Head to the property" : `${Math.ceil(eta)} min to site`}</h2>
         </div>
         <div style={{ font: `800 24px ${FD}`, textTransform: "uppercase", color: C.push }}>${dPay}</div>
       </div>
@@ -9613,7 +9700,7 @@ function Shell({ startEntered = false }) {
   const [persistWarnDismissed, setPersistWarnDismissed] = useState(false);
   const [legalDoc, setLegalDoc] = useState(null); // landing-page footer → document reader
   const [signinIntent, setSigninIntent] = useState(SIGNIN_INTENT); // open on the sign-in screen
-  const [entered, setEntered] = useState(DRIVE_INTENT || SIGNIN_INTENT || startEntered); // false = show the marketing homepage first
+  const [entered, setEntered] = useState(DRIVE_INTENT || SIGNIN_INTENT || startEntered || !!helpLink(deepLink.go)); // false = show the marketing homepage first
   const [homeScreenGuest, setHomeScreenGuest] = useState(false);       // opened from the Home Screen icon, chose "new here"
   const [wantAuth, setWantAuth] = useState(false); // guest tapped "Sign in"
   const guestSeen = useRef(false);                 // keep the guest's screen up while their new account loads

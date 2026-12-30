@@ -29,3 +29,6 @@ export function cityForPoint(lat, lng) {
   }
   return best;
 }
+
+// Close enough to one of our towns to book (same 12 miles as the homepage address box).
+export const inServiceArea = (lat, lng) => CITIES.some((c) => miles(c.lat, c.lng, lat, lng) < 12);

@@ -242,7 +242,7 @@ ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x)}</script
 
 function hero(page, crumbs) {
   const driver = isDriver(page), longform = ["guide", "article"].includes(page.kind);
-  const ctaHref = driver ? DRIVE : APP;
+  const ctaHref = driver ? DRIVE : { "car-dig-out-duluth": "/?go=digout", "jump-start-duluth": "/?go=jumpstart" }[page.slug] || APP;
   const plain = ["faq", "hub", "legal", "notfound"].includes(page.kind), receipt = !!page.prices;
   const under = driver ? "80% of every offer, plus $10 a job and all your tips. Free to join." : "No contract. You're charged only when it's done.";
   return `<header class="hero">${TOPO}<div class="wrap hgrid${receipt ? " two" : ""}">
