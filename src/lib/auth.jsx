@@ -43,11 +43,16 @@ export function AuthProvider({ children }) {
   // --- actions (all no-op safely when not configured) ---
   const signUp = async ({ email, password, name, phone, role = "customer" }) => {
     if (!supabaseEnabled) return { error: notConfigured() };
-    return supabase.auth.signUp({ email, password, options: { data: { name, phone, role } } });
+    const res = await plain(supabase.auth.signUp({ email, password, options: { data: { name, phone, role } } }));
+    // Email already has an account: Supabase either says so, or (with email
+    // confirmation on) returns a stand-in user with no identities and sends nothing.
+    const taken = /already registered|already exists/i.test(res.error?.message || "")
+      || (!res.error && !res.data?.session && res.data?.user?.identities?.length === 0);
+    return taken ? { ...res, taken: true, error: { message: "That email already has an account." } } : res;
   };
   const signIn = async ({ email, password }) => {
     if (!supabaseEnabled) return { error: notConfigured() };
-    return supabase.auth.signInWithPassword({ email, password });
+    return plain(supabase.auth.signInWithPassword({ email, password }));
   };
   // passwordless phone OTP (uses Twilio behind Supabase once you enable phone auth)
   const sendPhoneOtp = async (phone) => {
@@ -58,19 +63,24 @@ export function AuthProvider({ children }) {
     if (!supabaseEnabled) return { error: notConfigured() };
     return supabase.auth.verifyOtp({ phone, token, type: "sms" });
   };
-  // Passwordless email: a 6-digit code (and a sign-in link) by email. Creates the
+  // Passwordless email: a code by email (length is set in Supabase). Creates the
   // account if it's new. Used at checkout so customers don't need a password.
   const sendEmailCode = async ({ email, name, phone }) => {
     if (!supabaseEnabled) return { error: notConfigured() };
     // Code-only flow: NO emailRedirectTo, so Supabase emails a 6-digit {{ .Token }}
     // the user types in, instead of a magic link that lands on the homepage with
     // nothing to enter. (The email template in Supabase must use {{ .Token }}.)
-    return supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true,
-      data: { name: name || "", phone: phone || "", role: "customer" } } });
+    return plain(supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true,
+      data: { name: name || "", phone: phone || "", role: "customer" } } }));
   };
   const verifyEmailCode = async (email, token) => {
     if (!supabaseEnabled) return { error: notConfigured() };
-    return supabase.auth.verifyOtp({ email, token, type: "email" });
+    return plain(supabase.auth.verifyOtp({ email, token, type: "email" }));
+  };
+  // New password account that still has to confirm its email: send that code again.
+  const resendSignupCode = async (email) => {
+    if (!supabaseEnabled) return { error: notConfigured() };
+    return plain(supabase.auth.resend({ type: "signup", email }));
   };
   const signOut = async () => {
     if (!supabaseEnabled) return;
@@ -81,11 +91,11 @@ export function AuthProvider({ children }) {
   // Forgot password: email a reset link that comes back to this site.
   const resetPassword = async (email) => {
     if (!supabaseEnabled) return { error: notConfigured() };
-    return supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/?reset=1` });
+    return plain(supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/?reset=1` }));
   };
   const updatePassword = async (password) => {
     if (!supabaseEnabled) return { error: notConfigured() };
-    const res = await supabase.auth.updateUser({ password });
+    const res = await plain(supabase.auth.updateUser({ password }));
     if (!res.error) {
       setRecovering(false);
       try { window.history.replaceState(null, "", window.location.pathname); } catch { /* ignore */ }
@@ -102,9 +112,16 @@ export function AuthProvider({ children }) {
     profileReady: !!session && profileFor === session.user.id,
     role: profile?.role || null,
     recovering: recovering && !!session,
-    signUp, signIn, sendPhoneOtp, verifyPhoneOtp, sendEmailCode, verifyEmailCode, signOut, refreshProfile, resetPassword, updatePassword,
+    signUp, signIn, sendPhoneOtp, verifyPhoneOtp, sendEmailCode, verifyEmailCode, resendSignupCode, signOut, refreshProfile, resetPassword, updatePassword,
   };
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
+}
+
+// No signal reads as "Failed to fetch" / "Load failed" otherwise.
+async function plain(call) {
+  const res = await call;
+  return /failed to fetch|load failed|networkerror|network request failed/i.test(res?.error?.message || "")
+    ? { ...res, error: { message: "Can't connect. Check your signal and try again." } } : res;
 }
 
 function notConfigured() {

@@ -1167,6 +1167,9 @@ const fmtPhone = (v) => {
   if (d.length <= 6) return `(${d.slice(0,3)}) ${d.slice(3)}`;
   return `(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`;
 };
+// As they type or autofill: drop a leading +1, then format.
+const typePhone = (v) => fmtPhone(v.replace(/^\+?1(?=\D*\d{3})/, ""));
+const okPhone = (v) => (v || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "").length === 10;
 const fmtCard = (v) => v.replace(/\D/g, "").slice(0, 16).replace(/(.{4})/g, "$1 ").trim();
 const fmtExp = (v) => {
   const d = v.replace(/\D/g, "").slice(0, 4);
@@ -2345,8 +2348,10 @@ function RiderHome({ go, plows = [], onTrack }) {
   // Guests (mapped their driveway, no account yet) make an account right here, at checkout.
   const needAccount = supabaseEnabled && !state.userId;
   const [acct, setAcct] = useState(null);   // which booking to send once they're signed in
-  const guard = (fn, kind) => (...args) => (needAccount ? setAcct(kind || "start")
-    : signed ? fn(...args) : setGate(() => () => fn(...args)));
+  // Every booking needs a name and phone on file. Older accounts may not have them: ask once, same gate.
+  const needContact = supabaseEnabled && !!state.userId && !(okPhone(state.profile?.phone) && state.profile?.name?.trim());
+  const proceed = (fn) => (signed && !needContact ? fn() : setGate(() => fn));
+  const guard = (fn, kind) => (...args) => (needAccount ? setAcct(kind || "start") : proceed(() => fn(...args)));
 
   const sqft = prop?.sqft || zonesToSqFt(prop?.zones);
   // sidewalk length: derive a sensible default from the property, editable later
@@ -2555,7 +2560,7 @@ function RiderHome({ go, plows = [], onTrack }) {
     const kind = acct; setAcct(null);
     const run = { start: startRequest, rebook: () => rebook(), sidewalk: () => bookSidewalk(), help: () => sendHelp(helpPick.current) }[kind];
     if (!run) return;
-    const t = setTimeout(() => (signed ? run() : setGate(() => run)), 300); // let the account finish loading
+    const t = setTimeout(() => proceed(run), 300); // let the account finish loading
     return () => clearTimeout(t);
   }, [needAccount]);
   const onAuthorized = (paymentIntentId) => {
@@ -2962,7 +2967,8 @@ function RiderHome({ go, plows = [], onTrack }) {
           </div>
         </div>
       )}
-      {gate && <ConsentGate role="customer" onClose={() => setGate(null)}
+      {gate && needContact && <ContactSheet onClose={() => setGate(null)} onSaved={() => { if (signed) { const run = gate; setGate(null); run(); } }} />}
+      {gate && !needContact && <ConsentGate role="customer" onClose={() => setGate(null)}
         onAgree={(rec) => { acceptLegal(dispatch, rec, state.userId); const run = gate; setGate(null); run(); }} />}
       {acct && needAccount && <CheckoutAccount onClose={() => setAcct(null)} />}
       {doc && <LegalReader docId={doc} onClose={() => setDoc(null)} />}
@@ -2987,43 +2993,143 @@ function ExtraRow({ icon, title, sub, price, on, onTap, mapIt }) {
 }
 
 // ---- Checkout account: guests sign up right where they book ----------------
-// Email + a 6-digit code (no password). Existing customers can use their password.
-function CheckoutAccount({ onClose }) {
+// Name, phone, email and a password, then they stay signed in on this phone.
+// "Email me a one-time code" is the no-password way in. Both need phone + email.
+let checkoutContact = null;   // what they typed; Shell fills any gaps on the account with it
+const PW_KEY = "drift.pw";    // this phone last signed in with a password
+const usedPassword = (v) => { try { if (v === undefined) return localStorage.getItem(PW_KEY) === "1"; v ? localStorage.setItem(PW_KEY, "1") : localStorage.removeItem(PW_KEY); } catch { /* private mode */ } return false; };
+
+// Code sent, not entered yet. Kept 15 minutes so leaving for the email app and coming
+// back to a reloaded page (Facebook's browser does this) still lands on the code box.
+const PENDING_KEY = "drift.code";
+const pendingCode = (v) => { try {
+  if (v === null) localStorage.removeItem(PENDING_KEY); else if (v) localStorage.setItem(PENDING_KEY, JSON.stringify({ ...v, at: Date.now() }));
+  else { const p = JSON.parse(localStorage.getItem(PENDING_KEY) || "null"); return p && Date.now() - p.at < 15 * 60e3 ? p : null; }
+} catch { /* private mode */ } return null; };
+
+function ContactSheet({ onClose, onSaved }) {
+  const { state, dispatch } = useStore();
+  const askName = useRef(!state.profile?.name?.trim()).current, askPhone = useRef(!okPhone(state.profile?.phone)).current;
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const save = async () => {
+    if (askName && name.trim().length < 2) { setErr("Enter your name."); return; }
+    if (askPhone && !okPhone(phone)) { setErr("Enter your 10-digit phone number."); return; }
+    const patch = { ...(askName ? { name: name.trim() } : {}), ...(askPhone ? { phone } : {}) };
+    setErr(""); setBusy(true);
+    const r = await Promise.resolve(updateMyProfile(state.userId, patch)).catch((e) => ({ error: e }));
+    setBusy(false);
+    if (r?.error) { setErr("Couldn't save it. Check your signal and try again."); return; }
+    dispatch({ type: "SET_PROFILE", patch });
+    onSaved();
+  };
+  const input = { width: "100%", boxSizing: "border-box", background: C.night2, color: C.ice, font: `500 16px ${FB}`, outline: "none", padding: 14, borderRadius: 12, border: `1px solid ${C.line}` };
+  return (
+    <Sheet onClose={onClose}>
+      <h3 style={{ ...H(26), margin: "0 0 6px" }}>{askName && askPhone ? "How do we reach you?" : askName ? "What's your name?" : "What's your phone number?"}</h3>
+      <p style={{ ...sub, margin: "0 0 16px" }}>So we can reach you if something comes up with your booking. You only do this once.</p>
+      <div style={{ display: "grid", gap: 10 }}>
+        {askName && <input style={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" aria-label="Your name" />}
+        {askPhone && <input style={input} value={phone} onChange={(e) => setPhone(typePhone(e.target.value))} placeholder="Phone" inputMode="tel" autoComplete="tel-national" aria-label="Phone"
+          onKeyDown={(e) => { if (e.key === "Enter") save(); }} />}
+      </div>
+      {err && <p role="alert" style={{ font: `500 14px ${FB}`, color: C.danger, margin: "10px 2px 0" }}>{err}</p>}
+      <div style={{ marginTop: 14 }}><Btn full onClick={save} disabled={busy}>{busy ? "Saving…" : "Continue"}</Btn></div>
+    </Sheet>
+  );
+}
+
+function CheckoutAccount({ onClose, booking = true }) {
   const { state, dispatch } = useStore();
   const auth = useAuth();
   // Returning customer: we still have their name + email from a prior booking,
   // but their session dropped (closed app, in-app browser, expired token). Treat
   // it as "welcome back, confirm it's you" instead of "create an account".
+  const [pend] = useState(() => pendingCode());   // left for the email app and came back
   const [returning, setReturning] = useState(!!(state.profile?.email && state.profile?.name));
-  const [mode, setMode] = useState("email");      // email | code | password
-  const [name, setName] = useState(state.profile?.name || "");
-  const [email, setEmail] = useState(state.profile?.email || "");
-  const [phone, setPhone] = useState(state.profile?.phone || "");
+  const [mode, setMode] = useState(pend ? "code" : returning && usedPassword() ? "password" : "email");   // email (new account) | code | password (sign in)
+  const [fromSignup, setFromSignup] = useState(!!pend?.fromSignup);   // the code confirms a new password account
+  const [codeBack, setCodeBack] = useState("email");     // where "Change email" returns to
+  const [showPw, setShowPw] = useState(false);
+  const [name, setName] = useState(pend?.name || state.profile?.name || "");
+  const [email, setEmail] = useState(pend?.email || state.profile?.email || "");
+  const [phone, setPhone] = useState(pend?.phone || state.profile?.phone || "");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const okEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
+  const checkContact = () => {
+    const bad = name.trim().length < 2 ? "Enter your name." : !returning && !okPhone(phone) ? "Enter your 10-digit phone number."
+      : !okEmail ? "Enter a valid email." : "";
+    setErr(bad);
+    if (!bad) checkoutContact = { email: email.trim().toLowerCase(), name: name.trim(), phone: phone.trim() };
+    return !bad;
+  };
+  const toCode = (signup, back) => {
+    pendingCode({ email: email.trim(), name: name.trim(), phone: phone.trim(), fromSignup: signup });
+    setFromSignup(signup); if (back) setCodeBack(back); setCode(""); setMode("code");
+  };
+  const waitMsg = (m) => (/rate|seconds/i.test(m || "") ? "Wait a minute, then send a new code." : m || "Couldn't send the code.");
   const send = async () => {
-    setErr("");
-    if (name.trim().length < 2) { setErr("Enter your name."); return; }
-    if (!returning && phone.replace(/\D/g, "").length < 10) { setErr("Enter your phone number."); return; }
-    if (!okEmail) { setErr("Enter a valid email."); return; }
+    if (!checkContact()) return;
     setBusy(true);
-    dispatch({ type: "SET_PROFILE", patch: { phone: phone.trim() } }); // saved to the account once they're signed in
     const r = await auth.sendEmailCode({ email: email.trim(), name: name.trim(), phone: phone.trim() });
     setBusy(false);
-    if (r?.error) { setErr(/rate|seconds/i.test(r.error.message || "") ? "Wait a minute, then send a new code." : r.error.message || "Couldn't send the code."); return; }
-    setMode("code");
+    if (r?.error) { setErr(waitMsg(r.error.message)); return; }
+    toCode(false, "email");
+  };
+  const resend = async () => {
+    if (!fromSignup) return sendToEmail();
+    setErr(""); setBusy(true);
+    const r = await auth.resendSignupCode(email.trim());
+    setBusy(false);
+    if (r?.error) setErr(waitMsg(r.error.message));
+  };
+  // Code from the sign-in side: only an email is needed. A missing phone is asked for before booking.
+  const sendToEmail = async () => {
+    setErr("");
+    if (!okEmail) { setErr("Enter your email first."); return; }
+    setBusy(true);
+    const r = await auth.sendEmailCode({ email: email.trim(), name: name.trim(), phone: phone.trim() });
+    setBusy(false);
+    if (r?.error) { setErr(waitMsg(r.error.message)); return; }
+    toCode(false, mode === "password" ? "password" : null);
+  };
+  const create = async () => {
+    if (!checkContact()) return;
+    if (password.length < 6) { setErr("Make a password with at least 6 characters."); return; }
+    setBusy(true);
+    const r = await auth.signUp({ email: email.trim(), password, name: name.trim(), phone: phone.trim(), role: "customer" });
+    if (r?.taken) {   // they've been here before: same password? straight in
+      const again = await auth.signIn({ email: email.trim(), password });
+      setBusy(false);
+      if (!again?.error) { usedPassword(true); return; }
+      setPassword(""); setMode("password");
+      setErr("You already have an account. Enter your password, or get a one-time code.");
+      return;
+    }
+    setBusy(false);
+    if (r?.error) { setErr(r.error.message || "Couldn't make your account. Try again."); return; }
+    usedPassword(true);
+    if (!r?.data?.session) toCode(true, "email");   // email confirmation is on in Supabase
   };
   const verify = async () => {
     setErr("");
     const t = code.replace(/\D/g, "");
     if (t.length < 6) { setErr("Enter the code from your email."); return; }
     setBusy(true);
+    checkoutContact = { email: email.trim().toLowerCase(), name: name.trim(), phone: phone.trim() };
     const r = await auth.verifyEmailCode(email.trim(), t);
     setBusy(false);
     if (r?.error) { setErr(/expired|invalid/i.test(r.error.message || "") ? "That code didn't work. Check it, or send a new one." : r.error.message); return; }
+    pendingCode(null);
+    // Confirmed a new password account: make sure the password they just typed is the one saved
+    // (Supabase keeps the first one if that email was started before and never confirmed).
+    if (fromSignup && password.length >= 6) auth.updatePassword(password).catch(() => {});
+    if (!fromSignup) usedPassword(false);
     // Signed in: the app loads the account and sends the booking.
   };
   const signIn = async () => {
@@ -3032,7 +3138,8 @@ function CheckoutAccount({ onClose }) {
     setBusy(true);
     const r = await auth.signIn({ email: email.trim(), password });
     setBusy(false);
-    if (r?.error) setErr(r.error.message || "Couldn't sign in.");
+    if (r?.error) setErr(/invalid/i.test(r.error.message || "") ? "That email and password don't match. Never made a password? Get a one-time code." : r.error.message || "Couldn't sign in.");
+    else usedPassword(true);
   };
   const input = { width: "100%", boxSizing: "border-box", background: C.night2, color: C.ice, font: `500 16px ${FB}`,
     outline: "none", padding: "14px 14px", borderRadius: 12, border: `1px solid ${C.line}` };
@@ -3049,17 +3156,24 @@ function CheckoutAccount({ onClose }) {
           <button onClick={() => { setErr(""); setName(""); setEmail(""); setPhone(""); setReturning(false); }} style={{ ...linkBtn, color: C.mist }}>Not you?</button>
         </div>
       </> : <>
-        <h3 style={{ ...H(26), margin: "0 0 6px" }}>Last step: your account</h3>
-        <p style={{ ...sub, margin: "0 0 16px" }}>So we can reach you about your booking. No password — we'll email you a code.</p>
+        <h3 style={{ ...H(26), margin: "0 0 6px" }}>{booking ? "Last step: your account" : "Create your account"}</h3>
+        <p style={{ ...sub, margin: "0 0 16px" }}>{booking ? "So we can reach you about your booking." : "So we can reach you when you book."} You'll stay signed in on this phone.</p>
         <div style={{ display: "grid", gap: 10 }}>
           <input style={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" aria-label="Your name" />
-          <input style={input} value={phone} onChange={(e) => setPhone(fmtPhone(e.target.value))} placeholder="Phone" inputMode="tel" autoComplete="tel" aria-label="Phone" />
-          <input style={input} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" inputMode="email" autoComplete="email" aria-label="Email"
-            onKeyDown={(e) => { if (e.key === "Enter") send(); }} />
+          <input style={input} value={phone} onChange={(e) => setPhone(typePhone(e.target.value))} placeholder="Phone" inputMode="tel" autoComplete="tel-national" aria-label="Phone" />
+          <input style={input} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" inputMode="email" autoComplete="email" aria-label="Email" />
+          <div style={{ position: "relative" }}>
+            <input style={{ ...input, paddingRight: 68 }} type={showPw ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Make a password" autoComplete="new-password" autoCapitalize="none" aria-label="Make a password"
+              onKeyDown={(e) => { if (e.key === "Enter") create(); }} />
+            <button type="button" onClick={() => setShowPw(!showPw)} aria-label={showPw ? "Hide password" : "Show password"} style={{ ...linkBtn, position: "absolute", right: 6, top: 0, bottom: 0, padding: "0 10px", color: C.mist }}>{showPw ? "Hide" : "Show"}</button>
+          </div>
         </div>
         {err && <p style={{ font: `500 14px ${FB}`, color: C.danger, margin: "10px 2px 0" }}>{err}</p>}
-        <div style={{ marginTop: 14 }}><Btn full onClick={send} disabled={busy}>{busy ? "Sending…" : "Email me a code"}</Btn></div>
-        <div style={{ textAlign: "center" }}><button onClick={() => { setErr(""); setMode("password"); }} style={linkBtn}>I have a password</button></div>
+        <div style={{ marginTop: 14 }}><Btn full onClick={create} disabled={busy}>{busy ? "One moment…" : "Continue"}</Btn></div>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginTop: 4 }}>
+          <button onClick={send} disabled={busy} style={linkBtn}>Skip the password, email me a code</button>
+          <button onClick={() => { setErr(""); setPassword(""); setMode("password"); }} style={{ ...linkBtn, color: C.mist }}>Already have an account? Sign in</button>
+        </div>
       </>)}
       {mode === "code" && <>
         <h3 style={{ ...H(26), margin: "0 0 6px" }}>Check your email</h3>
@@ -3068,10 +3182,10 @@ function CheckoutAccount({ onClose }) {
           onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 10))} inputMode="numeric" autoComplete="one-time-code"
           placeholder="••••••" aria-label="code from your email" autoFocus onKeyDown={(e) => { if (e.key === "Enter") verify(); }} />
         {err && <p style={{ font: `500 14px ${FB}`, color: C.danger, margin: "10px 2px 0" }}>{err}</p>}
-        <div style={{ marginTop: 14 }}><Btn full onClick={verify} disabled={busy || code.length < 6}>{busy ? "Checking…" : "Continue to booking"}</Btn></div>
+        <div style={{ marginTop: 14 }}><Btn full onClick={verify} disabled={busy || code.length < 6}>{busy ? "Checking…" : booking ? "Continue to booking" : "Continue"}</Btn></div>
         <div style={{ display: "flex", justifyContent: "space-between" }}>
-          <button onClick={() => { setCode(""); setMode("email"); }} style={linkBtn}>Change email</button>
-          <button onClick={send} disabled={busy} style={linkBtn}>Send a new code</button>
+          <button onClick={() => { pendingCode(null); setErr(""); setCode(""); if (codeBack === "email") setReturning(false); setMode(codeBack); }} style={linkBtn}>Change email</button>
+          <button onClick={resend} disabled={busy} style={linkBtn}>Send a new code</button>
         </div>
       </>}
       {mode === "password" && <>
@@ -3083,8 +3197,9 @@ function CheckoutAccount({ onClose }) {
             onKeyDown={(e) => { if (e.key === "Enter") signIn(); }} />
         </div>
         {err && <p style={{ font: `500 14px ${FB}`, color: C.danger, margin: "10px 2px 0" }}>{err}</p>}
-        <div style={{ marginTop: 14 }}><Btn full onClick={signIn} disabled={busy}>{busy ? "Signing in…" : "Sign in and book"}</Btn></div>
-        <div style={{ textAlign: "center" }}><button onClick={() => { setErr(""); setMode("email"); }} style={linkBtn}>Email me a code instead</button></div>
+        <div style={{ marginTop: 14 }}><Btn full onClick={signIn} disabled={busy}>{busy ? "Signing in…" : booking ? "Sign in and book" : "Sign in"}</Btn></div>
+        <div style={{ textAlign: "center" }}><button onClick={sendToEmail} disabled={busy} style={linkBtn}>Email me a one-time code instead</button></div>
+        <div style={{ textAlign: "center" }}><button onClick={() => { setErr(""); setPassword(""); setReturning(false); setMode("email"); }} style={{ ...linkBtn, color: C.mist }}>New here? Make an account</button></div>
       </>}
     </Sheet>
   );
@@ -5374,6 +5489,8 @@ function ProfileSheet({ onClose, driver, intro }) {
     if (rigInput.current) rigInput.current.value = "";
   };
   const save = async () => {
+    // A number on file can be changed, not erased. (The intro hides the box once we have one.)
+    if (!(intro && state.profile.phone) && !okPhone(phone)) { dispatch({ type: "TOAST", msg: "Enter your 10-digit phone number" }); return; }
     setBusy(true);
     const patch = { name: name.trim(), phone: phone.trim(), ...(driver ? { truck: hand ? handLabel(tools) : truck.trim(), tools } : {}) };
     if (isLive(state)) {
@@ -5412,7 +5529,7 @@ function ProfileSheet({ onClose, driver, intro }) {
       {/* The first-time "what customers see" prompt skips private details once we have a phone number. */}
       {!(intro && state.profile.phone) && <>
         <label style={label}>Phone{driver ? " · private" : ""}</label>
-        <input value={phone} onChange={(e) => setPhone(fmtPhone(e.target.value))} style={input} inputMode="tel" autoComplete="tel" placeholder="(218) 555-0123" />
+        <input value={phone} onChange={(e) => setPhone(typePhone(e.target.value))} style={input} inputMode="tel" autoComplete="tel-national" aria-label="Phone" placeholder="(218) 555-0123" />
         {driver && <p style={{ font: `400 12.5px/1.4 ${FB}`, color: C.mistDim, margin: "6px 0 0" }}>{PHONE_PRIVATE}</p>}
         <label style={label}>Email{driver ? " · private" : ""}</label>
         <div style={{ ...input, color: C.mist }}>{state.profile.email || "—"}</div>
@@ -5624,11 +5741,11 @@ function RiderAccount({ onReferral, onTab }) {
       {guestAcct && (
         <div style={{ background: C.slate, border: `1px solid ${C.amber}55`, borderRadius: 18, padding: 18, marginBottom: 18 }}>
           <div style={{ ...H(20), color: C.ice }}>Save your driveway</div>
-          <p style={{ font: `400 14.5px/1.45 ${FB}`, color: C.mist, margin: "6px 0 14px" }}>Make a free account to book, get updates and keep your map. No password needed.</p>
+          <p style={{ font: `400 14.5px/1.45 ${FB}`, color: C.mist, margin: "6px 0 14px" }}>Make a free account to book, get updates and keep your map.</p>
           <Btn full onClick={() => setAcctOpen(true)}>Create account or sign in</Btn>
         </div>
       )}
-      {acctOpen && guestAcct && <CheckoutAccount onClose={() => setAcctOpen(false)} />}
+      {acctOpen && guestAcct && <CheckoutAccount booking={false} onClose={() => setAcctOpen(false)} />}
       {!guestAcct && <button onClick={() => setEditOpen(true)} style={{ display: "flex", gap: 14, alignItems: "center", marginBottom: 22, width: "100%",
         background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "left" }}>
         <Avatar name={p.name || "You"} size={58} />
@@ -9502,6 +9619,7 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
   const [role, setRole] = useState(initialRole || "customer"); // customer | driver
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -9509,7 +9627,7 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
 
   const submit = async () => {
     setErr(""); setInfo("");
-    if (mode === "code") {   // sign in with a 6-digit code (accounts made at checkout have no password)
+    if (mode === "code") {   // sign in with an emailed code (accounts made at checkout have no password)
       if (!/.+@.+\..+/.test(email.trim())) { setErr("Enter your email."); return; }
       setBusy(true);
       if (!codeSent) {
@@ -9533,17 +9651,21 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
       setInfo("Check your email for a link to reset your password. It can take a minute — check spam too.");
       return;
     }
+    if (mode === "signup" && name.trim().length < 2) { setErr("Enter your name."); return; }
+    if (mode === "signup" && !okPhone(phone)) { setErr("Enter your 10-digit phone number."); return; }
     if (!email || !password) { setErr("Enter your email and a password."); return; }
     if (mode === "signup" && password.length < 6) { setErr("Password must be at least 6 characters."); return; }
     setBusy(true);
     const res = mode === "signup"
-      ? await auth.signUp({ email, password, name, role })
-      : await auth.signIn({ email, password });
+      ? await auth.signUp({ email: email.trim(), password, name: name.trim(), phone, role })
+      : await auth.signIn({ email: email.trim(), password });
     setBusy(false);
+    if (!res?.error) usedPassword(true);
+    if (res?.taken) { setMode("signin"); setErr("That email already has an account. Sign in, or get a code by email."); return; }
     if (res?.error) { setErr(res.error.message || "Something went wrong."); return; }
-    if (mode === "signup" && !res?.data?.session) {
-      setInfo("Account created — check your email to confirm, then sign in.");
-      setMode("signin");
+    if (mode === "signup" && !res?.data?.session) {   // email confirmation is on in Supabase
+      setInfo(`We sent a code to ${email.trim()}. Check spam too.`);
+      setCodeSent(true); setCode(""); setMode("code");
     }
     // on success with a session, the auth listener flips the app in automatically
   };
@@ -9590,7 +9712,8 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
         )}
 
         <div style={{ display: "grid", gap: 11 }}>
-          {mode === "signup" && field({ value: name, onChange: (e) => setName(e.target.value), placeholder: "Full name" })}
+          {mode === "signup" && field({ value: name, onChange: (e) => setName(e.target.value), placeholder: "Full name", autoComplete: "name", "aria-label": "Full name" })}
+          {mode === "signup" && field({ value: phone, onChange: (e) => setPhone(typePhone(e.target.value)), placeholder: "Phone", inputMode: "tel", autoComplete: "tel-national", "aria-label": "Phone" })}
           {field({ value: email, onChange: (e) => setEmail(e.target.value), placeholder: "Email", type: "email", inputMode: "email", autoComplete: "email",
             onKeyDown: (e) => { if (e.key === "Enter" && mode === "code") submit(); } })}
           {mode === "code" && codeSent && field({ value: code, onChange: (e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 10)), placeholder: "Code from your email",
@@ -9761,7 +9884,7 @@ function Shell({ startEntered = false }) {
       const meta = auth.user.user_metadata || {};
       // Normally the profile row exists; if it somehow doesn't, still treat this as a
       // real account (never fall back to the demo) using the sign-up details.
-      const prof = auth.profile || { id: uid, email: auth.user.email, name: meta.name || "", phone: meta.phone || "", role: meta.role || "customer", is_driver: false };
+      let prof = auth.profile || { id: uid, email: auth.user.email, name: meta.name || "", phone: meta.phone || "", role: meta.role || "customer", is_driver: false };
       const role = (driveIntentPending || prof.role === "driver" || prof.is_driver) ? "driver" : "rider";
       driveIntentPending = false;
       // Never treat "couldn't load" as "has no driveway": retry, then offer a Retry screen.
@@ -9810,6 +9933,12 @@ function Shell({ startEntered = false }) {
         if (rec && hasCurrentAcceptance(rec)) recordLegalAcceptance(uid, rec);
         const gp = stateRef.current.profile || {};
         if ((gp.phone && !prof.phone) || (gp.name && !prof.name)) updateMyProfile(uid, { ...(gp.phone && !prof.phone ? { phone: gp.phone } : {}), ...(gp.name && !prof.name ? { name: gp.name } : {}) });
+      }
+      // Older account with no name or phone on file: keep what they just typed at checkout.
+      const typed = checkoutContact; checkoutContact = null;
+      if (typed && typed.email === (auth.user.email || "").toLowerCase()) {
+        const gap = { ...(okPhone(typed.phone) && !okPhone(prof.phone) ? { phone: typed.phone } : {}), ...(typed.name && !prof.name ? { name: typed.name } : {}) };
+        if (Object.keys(gap).length) { updateMyProfile(uid, gap); prof = { ...prof, ...gap }; }
       }
       const me = profileToDriver(prof);
       // Photos and finished jobs still waiting on this phone (never hold up opening the app for them).
@@ -9985,6 +10114,20 @@ function Shell({ startEntered = false }) {
     } catch { /* ignore */ }
   }, [state.userId, state.profile?.email]);
 
+  // Guest came back, or the page reloaded (Facebook's browser does that when they check
+  // email): reopen the driveway they already outlined, unless they just picked a new address.
+  const draftRestored = useRef(false);
+  useEffect(() => {
+    if (draftRestored.current || !supabaseEnabled || auth.loading) return;
+    draftRestored.current = true;
+    if (auth.session || state.onboarded) return;
+    try {
+      const g = JSON.parse(localStorage.getItem("drift.guest") || "null");
+      const mapped = g && Date.now() - (g.at || 0) < 7 * 864e5 ? (g.properties || []).find((x) => x?.id && x.sqft > 0) : null;
+      if (mapped && !localStorage.getItem("drift.prefill")) dispatch({ type: "ONBOARD_DONE", property: mapped });
+    } catch { /* ignore */ }
+  }, [auth.loading, auth.session]);
+
   // Guests: keep their mapped driveway on this phone until they make an account at
   // checkout (also covers tapping the sign-in link from the email in a new tab).
   useEffect(() => {
@@ -10051,7 +10194,7 @@ function Shell({ startEntered = false }) {
     driveIntentPending = drv;   // signing in here as a driver opens the driver side, whatever the account last used
     return <AuthScreen auth={auth} initialMode="code" initialRole={drv ? "driver" : "customer"}
       title={drv ? <>Driver <span style={{ color: C.amber }}>sign in</span></> : <>Welcome to <span style={{ color: C.amber }}>DRIFT</span></>}
-      subtitle={drv ? "Enter your email and we'll send you a 6-digit code. No password needed." : "Customers and drivers: enter your email and we'll send you a code to open your account."}
+      subtitle={drv ? "Enter your email and we'll send you a code. No password needed." : "Customers and drivers: enter your email and we'll send you a code to open your account."}
       onGuest={drv ? undefined : () => { setHomeScreenGuest(true); setEntered(true); }}
       onDriveSignup={drv ? undefined : () => { window.location.href = "/?drive=1"; }} />;
   }
