@@ -15,7 +15,7 @@ import "@mapbox/mapbox-gl-geocoder/dist/mapbox-gl-geocoder.css";
 import { C, FD, FB } from "./theme.js";
 import Icon from "./Icon.jsx";
 
-import { MAPBOX_TOKEN as TOKEN, MAP_ENABLED, plowMapUrl, SHOVEL_COLOR, hazardsChecked } from "./mapConfig.js";
+import { MAPBOX_TOKEN as TOKEN, MAP_ENABLED, plowMapUrl, shovelMapUrl, SHOVEL_COLOR, hazardsChecked, walkChecked } from "./mapConfig.js";
 import DrawDemo from "./DrawDemo.jsx";
 if (TOKEN) mapboxgl.accessToken = TOKEN;
 // Some browsers can't draw maps at all (graphics turned off, very old phones). Starting a map
@@ -273,14 +273,17 @@ const hazardType = (id) => HAZARD_TYPES.find((t) => t.id === id) || HAZARD_TYPES
 // ============================================================
 // MapPropertyDesigner — starting outline + tap-to-outline
 // ============================================================
-export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLabel = "Save property", autoStart = false, focus = null, note = null }) {
+// crew: a plow company is outlining a customer's driveway (src/crm), not a homeowner their own. The customer is asked about hazards later.
+// focus "shovel": they only want shoveling, so nothing here asks for a driveway.
+export default function MapPropertyDesigner({ existing, onDone, onQuote, onShovelQuote, onPlace, onMapped, saveLabel = "Save property", autoStart = false, focus = null, crew = false }) {
   const el = useRef(null), mapRef = useRef(null), modeRef = useRef("idle"), hazMarkers = useRef([]), centerRef = useRef(existing?.center || null);
   const zonesRef = useRef([]);
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState(focus === "shovel" && existing?.center ? "shovel" : "idle"); // idle | plow | push | shovel | hazpick | hazard
   const [hazKind, setHazKind] = useState(null); // which hazard type is being placed
   const hazKindRef = useRef(null);
-  const [checked, setChecked] = useState(() => hazardsChecked(existing));
+  const [checked, setChecked] = useState(() => walkChecked(existing));
+  const walkOnlyCheck = useRef(walkChecked(existing) && !hazardsChecked(existing)); // checked for shoveling, not for a plow yet
   const [draft, setDraft] = useState([]);    // [[lng,lat],...] current shape
   const [demo, setDemo] = useState(false);       // the finger demo is playing
   const [demoSeen, setDemoSeen] = useState(false); // it only starts by itself once
@@ -296,6 +299,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const rootRef = useRef(null), controlsRef = useRef(null);
   const [barH, setBarH] = useState(66);          // height of the app's top bar, so the question pins right under it
   const demoTimers = useRef([]);
+  const onPlaceRef = useRef(onPlace); onPlaceRef.current = onPlace;
   const applyLocRef = useRef(null);   // shared "center the map here + start drawing" fn
 
   // Use my location: get GPS, reverse-geocode to an address, then drop the user
@@ -410,10 +414,12 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       centerRef.current = { lng, lat };
       setAddress((old) => placeName || (moved ? "" : old));
       setLocated(true); setSearching(false);
+      onPlaceRef.current?.({ address: placeName || "", center: { lng, lat } });
       try { if (placeName) geocoder._inputEl.value = placeName.replace(/, United States$/, ""); } catch { /* geocoder internals changed */ }
       map.flyTo({ center: [lng, lat], zoom: 19.4, speed: 1.5 });
       const hasPlowZone = zonesRef.current.some((z) => z.mode === "plow");
-      if (!hasPlowZone) {
+      if (focus === "shovel") { if (!zonesRef.current.some((z) => z.mode === "shovel")) { setDraft([]); setMode("shovel"); } }
+      else if (!hasPlowZone) {
         setDraft([]);
         setMode("plow");
         playDrawDemo(lng, lat);
@@ -421,7 +427,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
     };
     applyLocRef.current = applyLocation;
 
-    const geocoder = new MapboxGeocoder({ accessToken: TOKEN, mapboxgl, marker: false, countries: "us", types: "address", placeholder: "Type your home address…" });
+    const geocoder = new MapboxGeocoder({ accessToken: TOKEN, mapboxgl, marker: false, countries: "us", types: "address", placeholder: crew ? "Type their address…" : "Type your home address…" });
     map.addControl(geocoder, "top-left");
     geocoder.on("result", (e) => {
       const g = e.result.center;
@@ -433,9 +439,11 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
 
     // Arrived from the homepage price check with an address: show the demo + draw mode.
     if (autoStart && existing?.center && !(existing.features || []).length) {
-      setMode("plow");
-      // wait until the map (and demo sources) are ready before playing
-      map.once("idle", () => playDrawDemo(existing.center.lng, existing.center.lat));
+      if (focus !== "shovel") {
+        setMode("plow");
+        // wait until the map (and demo sources) are ready before playing
+        map.once("idle", () => playDrawDemo(existing.center.lng, existing.center.lat));
+      }
       // show their address in the search box (without running a new search)
       try { if (existing.address) geocoder._inputEl.value = existing.address.replace(/, United States$/, ""); } catch { /* geocoder internals changed */ }
     }
@@ -526,12 +534,19 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const hasPlow = sqft > 0;
   const shovelZones = zones.filter((z) => z.mode === "shovel");
   const shovelFt = Math.round(shovelZones.reduce((s, z) => s + (z.coords.length >= 3 ? area(polyFeature(z.coords)) : 0), 0) * SQM_TO_SQFT);
+  const shovelOnly = focus === "shovel";          // opened just to map shoveling
+  const mapped = hasPlow || shovelFt > 0;         // something is drawn, so it can be saved
+  const walksOnly = !hasPlow && (shovelOnly || shovelFt > 0);
+  const tool = walksOnly ? "snowblower" : "plow"; // what could hit a hazard here
+
+  useEffect(() => { onMapped?.(mapped); }, [mapped]);
 
   // actions
   const start = (m) => { if (!located) return; setDraft([]); setMode(m); };
   const closeShape = () => {
     if (draft.length < 3) return;
     const shape = { mode, coords: draft };
+    if (mode === "plow" && walkOnlyCheck.current) { walkOnlyCheck.current = false; setChecked(false); }
     setZones((z) => [...z, shape]); setDraft([]); setMode("idle"); showShape(shape.coords);
   };
   const redraw = () => { setZones((z) => z.filter((x) => x.mode !== "plow")); setDraft([]); setMode("plow"); };
@@ -555,7 +570,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const done = () => {
     const zs = zones;
     const features = [
-      ...zs.map((z) => polyFeature(z.coords, z.mode === "plow" ? { mode: "plow", hazardsChecked: true } : { mode: z.mode })),
+      ...zs.map((z) => polyFeature(z.coords, z.mode === "plow" ? { mode: "plow", hazardsChecked: true } : z.mode === "shovel" && !hasPlow ? { mode: "shovel", walkChecked: true } : { mode: z.mode })),
       ...hazards.map((h) => {
         const props = { mode: "hazard", kind: h.kind, label: h.label || "Hazard" };
         if (h.shape === "area") return polyFeature(h.coords, props);
@@ -566,11 +581,12 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
     // Pass the structured zones + hazards too — the driver card reads job.site.zones
     // to show WHERE to plow and pile snow. (Previously only `features` was passed, so
     // the drawn plow areas were baked into the map image but lost as data → zones:[].)
-    onDone({ address, center: centerRef.current, features, zones: zs, hazards, sqft, mapImg: plowMapUrl(features, centerRef.current) });
+    onDone({ address, center: centerRef.current, features, zones: zs, hazards, sqft,
+      mapImg: hasPlow ? plowMapUrl(features, centerRef.current) : shovelMapUrl(features, centerRef.current) });
   };
 
   // Which step is on screen. It decides how tall the map is and where the page sits.
-  const stage = !located ? "find" : mode === "hazpick" ? "pick" : mode === "shovel" ? "shovel" : mode !== "idle" || !hasPlow ? "draw"
+  const stage = !located ? "find" : mode === "hazpick" ? "pick" : mode === "shovel" ? "shovel" : mode !== "idle" || !mapped ? "draw"
     : !checked && !hazards.length ? "ask" : "done";
   const firstStage = useRef(true);
   useEffect(() => {
@@ -607,25 +623,23 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
   const small = { minHeight: 44, font: `600 14px ${FB}` };
 
   const active = mode !== "idle";
-  // Opened just to map shoveling: the driveway and hazards are already done, so hide those tools.
-  const shovelOnly = focus === "shovel" && hasPlow;
-  const asking = located && hasPlow && !active && !checked && !hazards.length;   // the hazard question
+  const asking = located && mapped && !active && !checked && !hazards.length && !crew;   // the hazard question
 
   // One headline that always says the next thing to do.
   const kind = hazardType(hazKind);
   const title =
-    !located ? "Where should we plow?"
-    : mode === "plow" ? "Tap the corners of your driveway"
+    !located ? (shovelOnly ? "Where should we shovel?" : "Where should we plow?")
+    : mode === "plow" ? `Tap the corners of ${crew ? "the" : "your"} driveway`
     : mode === "push" ? "Tap around where the snow should go"
     : mode === "shovel" ? "Tap the corners of the area to shovel or snowblow"
-    : mode === "hazpick" ? "What could a plow hit?"
+    : mode === "hazpick" ? `What could a ${tool} hit?`
     : mode === "hazard" ? (kind.shape === "point" ? `Tap right on the ${kind.label.toLowerCase()}`
       : `Tap ${kind.shape === "line" ? "along" : "around"} the ${kind.label.toLowerCase()}`)
-    : shovelOnly ? (shovelZones.length ? "Add another, or save" : "What needs shoveling or snowblowing?")
-    : !hasPlow ? "Outline your driveway"
-    : asking ? "Could a plow hit anything here?"
-    : "You're all set";
-  const stepNow = !located ? 0 : !hasPlow || mode === "plow" ? 1 : checked ? 3 : 2;
+    : asking ? `Could a ${tool} hit anything here?`
+    : shovelOnly ? (shovelZones.length ? (autoStart ? "You're all set" : "Add another, or save") : "What needs shoveling or snowblowing?")
+    : !mapped ? `Outline ${crew ? "the" : "your"} driveway`
+    : crew ? "Mark anything you know about" : "You're all set";
+  const stepNow = !located ? 0 : !mapped || mode === "plow" ? 1 : checked ? 3 : 2;
   const showSearch = !located || searching;
   const text = (extra) => ({ background: "none", border: "none", cursor: "pointer", padding: "10px 6px", minHeight: 44, font: `600 14px ${FB}`, color: C.amber, WebkitTapHighlightColor: "transparent", ...extra });
 
@@ -639,7 +653,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
 
       {/* the question stays pinned under the top bar, so it's always readable while they tap */}
       <div style={{ position: "sticky", top: barH, zIndex: 6, background: C.night, margin: "0 -20px 4px", padding: "8px 20px 4px" }}>
-      {!shovelOnly && (
+      {(!shovelOnly || autoStart) && (
         <div role="progressbar" aria-label="Setup" aria-valuemin={0} aria-valuemax={3} aria-valuenow={stepNow} style={{ display: "flex", gap: 6, marginBottom: 10 }}>
           {[0, 1, 2].map((i) => <span key={i} style={{ flex: 1, height: 4, borderRadius: 3, background: i < stepNow ? C.push : i === stepNow ? C.amber : C.line }} />)}
         </div>
@@ -650,7 +664,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
         <div style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 44, marginBottom: 4, font: `400 14px ${FB}`, color: C.mist }}>
           <Icon e="pin" s={15} />
           <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{(address || "Your spot on the map").replace(/, United States$/, "")}</span>
-          {!shovelOnly && !active && <button onClick={() => setSearching(true)} style={text({ padding: "6px 0" })}>Change</button>}
+          {(!shovelOnly || autoStart) && !active && <button onClick={() => setSearching(true)} style={text({ padding: "6px 0" })}>Change</button>}
           {mode === "plow" && !draft.length && <button onClick={() => setDemo(true)} style={text({ padding: "6px 0" })}>Show me how</button>}
         </div>
       )}
@@ -673,7 +687,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       {/* color key, once there's something to shovel */}
       {(shovelZones.length > 0 || mode === "shovel") && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", marginTop: 10, font: `600 13px ${FB}`, color: C.ice }}>
-          {[[C.plow, "Plow"], [SHOVEL_COLOR, "Shovel or snowblow"]].map(([c, t]) => (
+          {[!walksOnly && [C.plow, "Plow"], [SHOVEL_COLOR, "Shovel or snowblow"]].filter(Boolean).map(([c, t]) => (
             <span key={t} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
               <span style={{ width: 14, height: 14, borderRadius: 4, background: c + "66", border: `2px solid ${c}`, boxSizing: "border-box" }} />{t}</span>
           ))}
@@ -686,17 +700,26 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       {hasPlow && !shovelOnly && !active && (
         <div style={{ marginTop: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
           <div>
-            <div style={{ font: `600 16px ${FB}`, color: C.ice }}>Your price</div>
+            <div style={{ font: `600 16px ${FB}`, color: C.ice }}>{crew ? "Price a visit" : "Your price"}</div>
             <div style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>
-              {sqft.toLocaleString()} sq ft · {shovelFt > 0 ? "shoveling price is on the next screen" : note || "you can change it when you book"}</div>
+              {sqft.toLocaleString()} sq ft · {shovelFt > 0 ? "shoveling price is on the next screen" : crew ? "you can change it next" : "you can change it when you book"}</div>
           </div>
           {price != null && <div style={{ font: `700 36px ${FD}`, color: C.amber, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>${price}</div>}
         </div>
       )}
-      {hasPlow && !shovelOnly && !active && !note && price > 100 && (
+      {hasPlow && !shovelOnly && !active && !crew && price > 100 && (
         <p style={{ margin: "8px 0 0", font: `400 13px/1.5 ${FB}`, color: C.mist }}>Bigger or steeper driveways take more time and fuel, so the suggestion runs higher. Offer what feels fair and a driver decides whether to take it.</p>
       )}
-      {shovelOnly && <div style={{ marginTop: 12, font: `600 15px ${FB}`, color: C.ice, textAlign: "center" }}>{shovelFt > 0 ? `${shovelFt.toLocaleString()} sq ft to shovel` : "No areas marked yet"}</div>}
+      {walksOnly && shovelFt > 0 && !active && onShovelQuote && (
+        <div style={{ marginTop: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          <div>
+            <div style={{ font: `600 16px ${FB}`, color: C.ice }}>Your price</div>
+            <div style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>{shovelFt.toLocaleString()} sq ft to shovel · you can change it when you book</div>
+          </div>
+          <div style={{ font: `700 36px ${FD}`, color: SHOVEL_COLOR, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>${onShovelQuote(shovelFt)}</div>
+        </div>
+      )}
+      {shovelOnly && !(walksOnly && onShovelQuote) && <div style={{ marginTop: 12, font: `600 15px ${FB}`, color: C.ice, textAlign: "center" }}>{shovelFt > 0 ? `${shovelFt.toLocaleString()} sq ft to shovel` : "No areas marked yet"}</div>}
 
       {/* ---- controls: state machine ---- */}
       {labelIdx !== null ? (
@@ -756,10 +779,10 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       ) : (
         // idle: the one next step, then smaller extras
         <div style={{ marginTop: 12, display: "grid", gap: 8 }}>
-          {located && !hasPlow && <button onClick={() => start("plow")} style={primary()}><Icon e="plowtruck" s={18} /> Outline my driveway</button>}
-          {shovelOnly && <button onClick={() => start("shovel")} style={shovelZones.length ? secondary() : primary(shovelFill)}>
+          {located && !hasPlow && !shovelOnly && <button onClick={() => start("plow")} style={mapped ? secondary() : primary()}><Icon e="plowtruck" s={18} /> {crew ? "Outline the driveway" : "Outline my driveway"}</button>}
+          {shovelOnly && located && !asking && <button onClick={() => start("shovel")} style={shovelZones.length ? secondary() : primary(shovelFill)}>
             <Icon e="broom" s={16} color={shovelZones.length ? SHOVEL_COLOR : undefined} /> {shovelZones.length ? "Add another area" : "Map an area to shovel or snowblow"}</button>}
-          {asking && !shovelOnly && <>
+          {asking && <>
             <div style={{ display: "flex", gap: 8 }}>
               <button onClick={() => setMode("hazpick")} style={secondary()}><Icon e="cone" s={16} color={C.danger} /> Yes, mark it</button>
               <button onClick={() => setChecked(true)} style={secondary()}><Icon e="check" s={16} /> No, all clear</button>
@@ -785,18 +808,18 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
       )}
 
       {/* one-time hazard confirmation, required to save */}
-      {hasPlow && !active && !asking && !(shovelOnly && checked) && <label style={{ marginTop: 12, display: "flex", gap: 11, alignItems: "flex-start", cursor: "pointer", padding: "12px 14px",
+      {mapped && !active && !asking && !crew && !(shovelOnly && hasPlow && checked) && <label style={{ marginTop: 12, display: "flex", gap: 11, alignItems: "flex-start", cursor: "pointer", padding: "12px 14px",
         borderRadius: 12, background: checked ? C.push + "12" : C.slate, border: `1.5px solid ${checked ? C.push + "80" : C.line}` }}>
         <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)}
           style={{ width: 20, height: 20, marginTop: 1, accentColor: C.push, flexShrink: 0 }} />
         <span style={{ font: `400 13px/1.5 ${FB}`, color: C.mist }}>
-          <span style={{ color: C.ice, fontWeight: 600 }}>{hazards.length ? "I've marked everything a plow could hit." : "There's nothing here a plow could hit."}</span>{" "}
+          <span style={{ color: C.ice, fontWeight: 600 }}>{hazards.length ? `I've marked everything a ${tool} could hit.` : `There's nothing here a ${tool} could hit.`}</span>{" "}
           Drivers can't see what's under the snow, so anything not marked is my responsibility.
         </span>
       </label>}
 
       {/* optional: areas to shovel or snowblow. Purple, so it never looks like part of the plow job */}
-      {hasPlow && !active && !asking && !shovelOnly && !note && (
+      {mapped && !active && !asking && !shovelOnly && !crew && (
         <button onClick={() => start("shovel")} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", cursor: "pointer",
           padding: "12px 14px", marginTop: 12, borderRadius: 12, background: SHOVEL_COLOR + "12", border: `1.5px dashed ${SHOVEL_COLOR}`, WebkitTapHighlightColor: "transparent" }}>
           <span style={{ width: 36, height: 36, borderRadius: 10, flexShrink: 0, display: "grid", placeItems: "center", ...shovelFill }}><Icon e="broom" s={18} /></span>
@@ -808,12 +831,15 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
         </button>
       )}
 
-      {hasPlow && !active && !asking && (
-        <button onClick={done} disabled={!checked} style={(checked ? primary : disabledBtn)({ width: "100%", marginTop: 12, minHeight: 54, font: `600 16px ${FB}` })}>
-          {checked ? saveLabel : "Check the box above"}</button>
+      {mapped && !active && !asking && (
+        <button onClick={done} disabled={!checked && !crew} style={(checked || crew ? primary : disabledBtn)({ width: "100%", marginTop: 12, minHeight: 54, font: `600 16px ${FB}` })}>
+          {checked || crew ? saveLabel : "Check the box above"}</button>
       )}
 
       {/* less common tools, out of the way */}
+      {walksOnly && mapped && !active && !asking && (
+        <div style={{ textAlign: "center", marginTop: 4 }}><button onClick={() => setMode("hazpick")} style={text()}>Mark a hazard</button></div>
+      )}
       {hasPlow && !active && !shovelOnly && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0 14px", justifyContent: "center", marginTop: 4 }}>
           <button onClick={redraw} style={text()}>Redraw</button>

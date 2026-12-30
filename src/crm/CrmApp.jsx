@@ -10,19 +10,20 @@ import { AskSheet, Crew, Home, Invoices, MapPage, Prices, ReportSheet, RoutePage
 import { CustomerSheet, Customers, ImportPage } from "./customers.jsx";
 import { Trucks } from "./trucks.jsx";
 import { DriverScreen } from "./driver.jsx";
-import { QuoteScreen } from "./quote.jsx";
+import { QuoteBuilder, QuoteScreen } from "./quote.jsx";
 
 const PAGES = {
   home: ["Home", Home, "home"], customers: ["Customers", Customers, "user", "Search, call, text and edit"], route: ["Storm route", RoutePage, "truck", "Who's due and in what order"], map: ["Live map", MapPage, "map", "Every truck and stop"],
   trucks: ["Trucks and miles", Trucks, "pickup", "Truck checks and the mileage log"],
   import: ["Import a route", ImportPage, "download", "Bring your list over"], invoices: ["Invoices", Invoices, "receipt", "Who's paid and who hasn't"], crew: ["Crew hours", Crew, "timer", "Time cards and payroll export"], prices: ["Prices and plans", Prices, "cash", "What customers see"],
-  driver: ["Driver's screen", null, "id", "What your drivers see"], quote: ["Customer's screen", null, "mobile", "The link you send out"],
+  driver: ["Driver's screen", null, "id", "What your drivers see"], quote: ["Customer's screen", null, "mobile", "The quote they accept or decline"],
+  newquote: ["New quote", QuoteBuilder, "doc", "Outline, price and send"],
 };
-const SIDE = [["Run the storm", ["route", "map", "crew", "trucks"]], ["Customers", ["customers", "import", "invoices", "prices"]], ["See it as", ["driver", "quote"]]];
+const SIDE = [["Run the storm", ["route", "map", "crew", "trucks"]], ["Customers", ["customers", "newquote", "import", "invoices", "prices"]], ["See it as", ["driver", "quote"]]];
 const DOCK = [["home", "Home"], ["customers", "Customers"], ["route", "Route"], ["invoices", "Invoices"], ["menu", "Menu"]];
 
 function Menu({ go, onExit }) {
-  return <div className="o-page">{[["Run the storm", ["map", "crew", "trucks"]], ["Set up", ["import", "prices"]], ["See it as", ["driver", "quote"]]].map(([g, ks]) => <Section key={g} title={g}><div className="b-tiles">{ks.map((k) => <button type="button" key={k} className="b-tile" onClick={() => go(k)}><span><Icon name={PAGES[k][2]} s={21} /></span><b>{PAGES[k][0]}</b><small>{PAGES[k][3]}</small></button>)}</div></Section>)}
+  return <div className="o-page">{[["Run the storm", ["map", "crew", "trucks"]], ["Customers and setup", ["newquote", "import", "prices"]], ["See it as", ["driver", "quote"]]].map(([g, ks]) => <Section key={g} title={g}><div className="b-tiles">{ks.map((k) => <button type="button" key={k} className="b-tile" onClick={() => go(k)}><span><Icon name={PAGES[k][2]} s={21} /></span><b>{PAGES[k][0]}</b><small>{PAGES[k][3]}</small></button>)}</div></Section>)}
     {onExit && <Card className="list"><Row icon="undo" title="Back to DRIFT Owner" onClick={onExit} /></Card>}</div>;
 }
 
@@ -36,12 +37,13 @@ function Shell({ page, arg, go, onExit, backRef }) {
   const brand = <div className="b-brand"><span className="b-logo"><Icon name="truck" s={18} /></span><b>{s.settings.company}</b></div>;
   const note = <div className="c-sample" role="note">Sample company. Nothing here is saved, sent or charged.</div>;
   if (solo) return <CrmScope value={crm}><div className={`c-solo${p === "driver" ? " drv" : ""}`}>{note}<div className="c-back"><button type="button" onClick={() => go("home")}><Icon name="chevronright" s={17} style={{ transform: "rotate(180deg)" }} />Owner's side</button>
-    {p === "driver" && <span role="group" aria-label="Driver">{s.crew.map((c) => <button type="button" key={c.id} aria-pressed={(arg || "sam") === c.id} onClick={() => go("driver", c.id)}>{c.name.split(" ")[0]}</button>)}</span>}</div>
-    {p === "driver" ? <DriverScreen key={arg || "sam"} who={arg || "sam"} /> : <QuoteScreen />}</div></CrmScope>;
+    {p === "driver" && <span role="group" aria-label="Driver">{s.crew.map((c) => <button type="button" key={c.id} aria-pressed={(arg || "sam") === c.id} onClick={() => go("driver", c.id)}>{c.name.split(" ")[0]}</button>)}</span>}
+    {p === "quote" && <span role="group" aria-label="Quote">{s.customers.filter((c) => c.status === "quoted" || c.id === arg).slice(0, 3).map((c) => <button type="button" key={c.id} aria-pressed={arg ? arg === c.id : c.id === s.customers.find((y) => y.status === "quoted")?.id} onClick={() => go("quote", c.id)}>{c.name.split(" ")[0]}</button>)}</span>}</div>
+    {p === "driver" ? <DriverScreen key={arg || "sam"} who={arg || "sam"} /> : <QuoteScreen key={arg || "q"} id={arg} />}</div></CrmScope>;
   return <CrmScope value={crm}><div className="b-shell">
     <nav className="b-side" aria-label="All pages">{brand}{side("home")}{SIDE.map(([g, ks]) => <React.Fragment key={g}><small>{g}</small>{ks.map(side)}</React.Fragment>)}{onExit && <div className="b-me"><Btn small onClick={onExit}>Back to DRIFT Owner</Btn></div>}</nav>
     <div className="b-col">{note}<header className={`b-bar${p === "home" ? " home" : ""}`}>{p === "home" ? brand : <>{!DOCK.some(([k]) => k === p) && <button type="button" className="o-x b-back" aria-label="Back to Menu" onClick={() => go("menu")}><Icon name="chevronright" s={20} style={{ transform: "rotate(180deg)" }} /></button>}<h1>{title}</h1></>}</header>
-      <main className="b-main">{p === "menu" ? <Menu go={go} onExit={onExit} /> : <Page key={p} />}</main></div>
+      <main className="b-main">{p === "menu" ? <Menu go={go} onExit={onExit} /> : <Page key={p + (arg || "")} arg={arg} />}</main></div>
     <nav className="b-dock" aria-label="Main">{DOCK.map(([k, l]) => <button type="button" key={k} aria-current={tab === k ? "page" : undefined} onClick={() => go(k)}><span>{k === "menu" ? <Grid4 /> : <Icon name={PAGES[k][2]} s={22} />}{k === "home" && needs > 0 && <em aria-label={plural(needs, "thing needs you", "things need you")}>{needs}</em>}</span>{l}</button>)}</nav>
     {cust && <CustomerSheet key={cust} id={cust} onClose={() => setCust(null)} />}
     {ask && <AskSheet id={ask} onClose={() => setAsk(null)} />}
@@ -115,7 +117,7 @@ const CrmStyles = () => <style>{`
 .c-watch h2{display:flex;align-items:center;gap:8px;color:var(--bad)}.c-watch p{margin-top:10px;font-size:16px}.c-watch>p:first-child{margin-top:0}
 .c-offer{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 14px;padding:16px;border-radius:18px;background:${PINE};color:#fff}.c-offer small{color:#C4D8CF;font-size:13.5px;font-weight:500}.c-offer b{display:block;font-size:18px;margin-top:2px}.c-offer p{color:#D3E3DB;font-size:14.5px;margin-top:3px}.c-offer strong{font:800 38px/1 ${FD};text-align:right}.c-offer strong small{display:block;font:500 12.5px/1.3 ${FB};margin-top:4px;max-width:92px}.c-offer .o-actions{grid-column:1/-1;margin-top:14px}.c-offer .o-btn{background:rgba(255,255,255,.12);border-color:transparent;color:#fff;min-height:50px}.c-offer .o-btn.main{background:#fff;color:${PINE}}
 .c-brand{display:flex;align-items:center;gap:10px;padding:10px 0 0;font-size:18px}.c-brand span{width:36px;height:36px;border-radius:10px;background:${PINE};color:#fff;display:grid;place-items:center}
-.c-designer{padding:0 4px}.c-price{display:flex;justify-content:space-between;align-items:center}.c-price b{display:block;font-size:16px}.c-price small{color:var(--mid);font-size:14px}.c-price strong{font:800 44px/1 ${FD};color:var(--main)}
+.c-designer{padding:0 4px}.c-build{max-width:560px}.c-build .c-go{margin-top:14px}.c-addr{display:grid;grid-template-columns:minmax(0,1fr) 132px;gap:8px;margin-bottom:12px}.c-price label{color:var(--mid);font-size:14px;font-weight:500}.c-answer{position:sticky;bottom:0;z-index:5;margin:0 -16px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:10px}.c-answer .c-go.c-go{margin:0}.c-price{display:flex;justify-content:space-between;align-items:center}.c-price b{display:block;font-size:16px}.c-price small{color:var(--mid);font-size:14px}.c-price strong{font:800 44px/1 ${FD};color:var(--main)}
 .c-plans{display:grid;gap:9px}.c-plans button{display:flex;align-items:center;gap:13px;min-height:68px;padding:12px 16px;border:1.5px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);text-align:left;cursor:pointer}.c-plans i{width:21px;height:21px;border-radius:99px;border:2px solid var(--dim);flex:none}.c-plans span{flex:1;min-width:0}.c-plans b{display:block;font-size:16px}.c-plans small{color:var(--mid);font-size:14px}.c-plans strong{font:800 25px/1 ${FD};text-align:right}.c-plans strong small{display:block;font:400 12.5px/1.2 ${FB};margin-top:3px}.c-plans [aria-checked=true]{border-color:var(--main)}.c-plans [aria-checked=true] i{border:7px solid var(--main)}
 .c-big .c-tick{width:68px;height:68px;border-radius:99px;background:var(--main);color:var(--onmain);display:grid;place-items:center}
 @media(max-width:380px){.c-tap{flex-direction:column}}

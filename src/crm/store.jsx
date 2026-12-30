@@ -6,7 +6,7 @@ import { MAPBOX_TOKEN, MAP_ENABLED } from "../mapConfig.js";
 import { CREW, CUSTOMERS, DRIFT_JOBS, INVOICES, SETTINGS, SHIFTS, SHOP, TRIPS, TRUCKS } from "./sample.js";
 import { legs } from "./geo.js";
 import { follow } from "./roads.js";
-import { dueFor, meters, miles, readGps, routeMiles, splitTrucks, extraMiles, visitPrice } from "./logic.js";
+import { dueFor, meters, miles, planPrice, readGps, routeMiles, splitTrucks, extraMiles, visitPrice } from "./logic.js";
 
 let made = 0;
 const blank = () => ({ settings: SETTINGS, shop: SHOP, customers: CUSTOMERS, crew: CREW, invoices: INVOICES, shifts: SHIFTS, drift: DRIFT_JOBS,
@@ -41,9 +41,17 @@ function reducer(s, a) {
   switch (a.type) {
     case "settings": {
       const settings = { ...s.settings, ...a.patch };
-      return { ...s, settings, customers: s.customers.map((c) => (c.custom ? c : { ...c, price: visitPrice(c.sqft, settings) })) };
+      return { ...s, settings, customers: s.customers.map((c) => (c.custom || c.agreed || c.status === "quoted" || c.status === "draft" ? c : { ...c, price: visitPrice(c.sqft, settings) })) };
     }
     case "customer": return { ...s, customers: s.customers.map((c) => (c.id === a.id ? { ...c, ...a.patch } : c)) };
+    // The customer's tap on Accept or Decline. An accepted price stays put even if the company's rates change later.
+    case "answer": {
+      const c = s.customers.find((x) => x.id === a.id), at = Date.now(); if (!c || c.status !== "quoted") return s;
+      if (!a.yes) return { ...s, customers: s.customers.map((x) => (x.id === a.id ? { ...x, status: "declined", answer: { yes: false, at, why: a.why } } : x)) };
+      const now = { ...c, status: "active", agreed: at, plan: a.plan, extras: a.extras, hazards: a.hazards, email: a.email || c.email, notes: [c.notes, a.more && `From the customer: ${a.more}`].filter(Boolean).join(" "), answer: { yes: true, at } };
+      const season = a.plan === "seasonal" && s.settings.autoInvoice;
+      return { ...s, customers: s.customers.map((x) => (x.id === a.id ? now : x)), n: s.n + (season ? 1 : 0), invoices: season ? [{ id: uid("v"), no: s.n + 1, customer: c.id, at, amount: planPrice("seasonal", c.price, s.settings), status: "sent", what: "Season price", auto: true }, ...s.invoices] : s.invoices };
+    }
     case "add": return { ...s, customers: [...a.list, ...s.customers] };
     case "storm": return { ...s, storm: { ...s.storm, ...a.patch } };
     case "start": return { ...s, storm: { ...s.storm, on: true }, routes: a.plan.map((r) => ({ who: r.who, stops: r.stops.map((c) => stop(c.id)) })) };

@@ -365,7 +365,7 @@ export const PAGES = [
 <h3>Proctor, MN</h3>
 <p>Proctor's city code is tighter. Snow and ice left on a public sidewalk for more than <b>12 hours</b> is a public nuisance and a petty misdemeanor. <a href="/guides/proctor-sidewalk-snow-rules/">Proctor's rule in full</a>.</p>
 <h3>Can't do it yourself?</h3>
-<p>Book a sidewalk clearing on DRIFT. A local driver with a snowblower handles it, and you can add your driveway to the same trip. <a href="/sidewalk-snow-removal-duluth/">See sidewalk prices</a>.</p>`,
+<p>Book a sidewalk clearing on DRIFT. A local driver with a snowblower handles it, and you can add your driveway to the same trip. <a href="/sidewalk-snow-removal-duluth/">See sidewalk prices</a> or <a href="/snow-plowing-duluth-mn/">book snow plowing in Duluth</a>.</p>`,
     facts: [["24 hrs", "After snow stops"], ["Full width", "All sides + corner curb cuts"], ["No", "Snow in the street or alley"]],
     drivewayFrom: DRIVEWAY_FROM,
     faq: [

@@ -140,6 +140,7 @@ const ARTICLES = [
 <p>DRIFT connects those two groups. You map your driveway once, name a price, and your request goes out to nearby plow operators. One accepts, you watch them come to you on the map, and you're charged only after the job's done — with before-and-after photos on the receipt. No seasonal contract, no monthly fee, no commitment.</p>
 <h2 id="founder">Built by a local</h2>
 <p>DRIFT was founded in Duluth by a Minnesota Army National Guardsman who also runs a local exterior-cleaning business. It's built by someone who lives here, plows here, and got tired of watching neighbors get stuck every storm. This is a local operation, not a national app parachuting into the Northland.</p>
+<p>You may also see us called DRIFT Plowing. The company behind the app is Drift Plowing LLC.</p>
 <h2 id="how">How it works</h2>
 <p>For homeowners: open the app, outline your driveway on a satellite map, mark any hazards, and book. For drivers: it's a flexible way to earn with a truck you already own — you keep 80% of every offer, the full call-out fee, and 100% of tips, and you work your own schedule.</p>
 <h2 id="where">Where we serve</h2>
@@ -452,7 +453,7 @@ ${[[4, 2], [6, 2], [6, 3], [8, 2.5]].map(([h, r]) => `<tr><td>${h}</td><td>${r}<
 <p>Most driveway plowing in the Northland is one person with one truck. When a big storm hits, they're slammed, and if they're sick, broken down or out of town, everyone on their list waits. A seasonal contract doesn't help if the person holding it can't get to you.</p>
 <h2 id="now">How to get plowed now</h2>
 <p>DRIFT is built for exactly this. You don't need a contract or a relationship with a driver. Map your driveway, name a price, and your request goes out to every local plow operator nearby. Whoever's free and close accepts it, and you watch the truck come to you on the map.</p>
-<p>You can book in ${L("snow-plowing-duluth-mn", "Duluth")}, ${L("snow-removal-superior-wi", "Superior")}, ${L("snow-plowing-hermantown-mn", "Hermantown")}, ${L("snow-plowing-proctor-mn", "Proctor")}, ${L("snow-plowing-cloquet-mn", "Cloquet")} and ${L("snow-plowing-esko-mn", "Esko")}.</p>
+<p>You can book ${L("snow-plowing-duluth-mn", "snow plowing in Duluth")}, ${L("snow-removal-superior-wi", "Superior")}, ${L("snow-plowing-hermantown-mn", "Hermantown")}, ${L("snow-plowing-proctor-mn", "Proctor")}, ${L("snow-plowing-cloquet-mn", "Cloquet")} and ${L("snow-plowing-esko-mn", "Esko")}.</p>
 <h2 id="faster">Getting picked up faster in a storm</h2>
 <p>On a busy storm night, offering a little more gets you accepted first. You can also schedule a 2-hour window ahead of the next storm so you're not scrambling. Either way, you're charged only after the job is done, with before-and-after photos.</p>
 <h2 id="backup">Keep it as your backup</h2>
@@ -469,7 +470,7 @@ ${[[4, 2], [6, 2], [6, 3], [8, 2.5]].map(([h, r]) => `<tr><td>${h}</td><td>${r}<
     lead: "A dusting you can sweep. A foot you shouldn't be shoveling by hand. Here's where the line is, and why the kind of snow matters as much as the depth.",
     body: `
 <h2 id="rule">The rough rule</h2>
-<p>For most people, 2 inches or less is easy to shovel or sweep, 2 to 6 inches is the judgment zone, and once you're past about 6 inches — especially wet, heavy snow — a ${L("snow-plowing-duluth-mn", "plow")} or ${L("learn/snowblower-vs-plow-service", "snowblower")} saves your back and your morning. In a storm forecast to drop a foot or more, booking a plow is usually the easy call.</p>
+<p>For most people, 2 inches or less is easy to shovel or sweep, 2 to 6 inches is the judgment zone, and once you're past about 6 inches — especially wet, heavy snow — a ${L("snow-plowing-duluth-mn", "Duluth snow plow")} or ${L("learn/snowblower-vs-plow-service", "snowblower")} saves your back and your morning. In a storm forecast to drop a foot or more, booking a plow is usually the easy call.</p>
 <h2 id="wet">Wet snow vs. dry snow</h2>
 <p>Depth isn't the whole story. Four inches of wet, slushy lake-effect snow weighs far more than four inches of light, dry snow and is much harder to move by hand. When the temperature's near freezing and the snow is heavy, plow sooner than the inches alone would suggest.</p>
 <h2 id="pack">Don't let it pack down</h2>

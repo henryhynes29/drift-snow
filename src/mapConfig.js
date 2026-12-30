@@ -46,6 +46,10 @@ export const shovelMapUrl = (features, center) => {
 // A property's hazards have been marked (or confirmed none) — stored on its plow outlines.
 export const hazardsChecked = (p) => !!p && (!!p.hazardsChecked || (p.features || []).some((f) => f.properties?.hazardsChecked));
 
+// Shoveling-only setup asks about hazards too, but "nothing to hit" there only covers the walks.
+// If they add a driveway later, the plow question still gets asked.
+export const walkChecked = (p) => hazardsChecked(p) || (p?.features || []).some((f) => f.properties?.walkChecked);
+
 // Plain list of what the customer marked, for drivers: ["Curb / edge", "Well cap", ...]
 export const hazardLabels = (p) => (p?.features || [])
   .filter((f) => f.properties?.mode === "hazard" || (f.geometry?.type === "Point" && f.properties?.mode !== "push"))

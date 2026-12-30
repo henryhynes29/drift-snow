@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, createContext, useContext, useReducer } from "react";
-import { MAP_ENABLED, hazardsChecked, hazardLabels, shovelMapUrl, SHOVEL_COLOR } from "./mapConfig.js";
+import { MAP_ENABLED, hazardsChecked, walkChecked, hazardLabels, shovelMapUrl, SHOVEL_COLOR } from "./mapConfig.js";
 import { readExtras, splitMoney, extraLabel, isShovel, shovelSqft, saltAdd, partsOpenAt, EXTRA_JOB, SPLIT_AFTER_MIN } from "../api/_extras.js";
 // The map library is big (~1.6 MB) — load it only when a map is actually on screen.
 const MapDesignerLazy = React.lazy(() => import("./PropertyMap.jsx"));
@@ -417,7 +417,7 @@ const OLD_OWNER = typeof window !== "undefined" && new URLSearchParams(window.lo
 
 // ---- Deep links: notification taps + home-screen shortcuts ----------------
 // ?chat=<job id> (a new message, either side) · ?job=<id> (customer job) · ?offer=<id> (driver: a new request) · ?route=1
-// (driver: scheduled route / check-in) · ?checkin=1 (driver: plowing tomorrow?) · ?go=book|digout|jumpstart|drive · ?rebook=1
+// (driver: scheduled route / check-in) · ?checkin=1 (driver: plowing tomorrow?) · ?go=book|shovel|digout|jumpstart|drive · ?rebook=1
 const deepLink = { job: null, chat: null, offer: null, route: false, go: null, rebook: false, stay: false, confirm: null, code: null, property: null, auto: false, checkin: false };
 const linkListeners = new Set();
 function readLink(search) {
@@ -1912,8 +1912,8 @@ function HelpSheet({ start = null, home = null, quoteFor, onShovel, onBook, card
         {h && <b style={{ font: `700 20px ${FB}`, color: C.ice }}>${total(type)}</b>}
       </div>
       {!h && <div style={{ display: "grid", gap: 8 }}>
-        {HELP.map((x) => <React.Fragment key={x.id}>{Row({ ...x, price: total(x.id), onClick: () => setType(x.id) })}</React.Fragment>)}
         {onShovel && Row({ icon: "broom", title: "Shoveling only", sub: "Sidewalks, patio, porch. Priced by size.", onClick: onShovel })}
+        {HELP.map((x) => <React.Fragment key={x.id}>{Row({ ...x, price: total(x.id), onClick: () => setType(x.id) })}</React.Fragment>)}
       </div>}
       {h && <button onClick={() => setType(null)} style={{ ...link, color: C.mist }}>Not this? See other options</button>}
       {h && <>
@@ -1955,9 +1955,20 @@ function Onboarding() {
   // Car dig-out or jump-start: skips the map. Their address is saved so tracking and sign-in work.
   const link = useDeepLink();
   const [help, setHelp] = useState(null);   // null, "" (pick one) or the one they came for
-  useEffect(() => { const h = helpLink(link.go); if (h) { setStep(1); setHelp(h); consumeLink("go"); } }, [link.go]);
+  // Shoveling only: same map, but it asks for the walks and never for a driveway.
+  const [want, setWant] = useState(link.go === "shovel" ? "shovel" : "plow");
+  const [place, setPlace] = useState(null);   // the address they already gave, kept if they switch
+  const [drawn, setDrawn] = useState(false);
+  const pickWant = (w) => { consumeLink("go"); setHelp(null); setWant(w); window.scrollTo(0, 0); };
+  useEffect(() => {
+    const h = helpLink(link.go);
+    // Not used up yet: if their account or saved map turns up a moment later, the booking screen still opens on it.
+    if (h) { setStep(1); setHelp(h); }
+    else if (link.go === "shovel") { setStep(1); setWant("shovel"); }
+  }, [link.go]);
   const depth = useSnowDepth();
   const bookHelp = (b) => {
+    consumeLink("go");
     setupHelp = b;
     dispatch({ type: "ONBOARD_DONE", profile: state.profile, property: { id: newPropertyId(), label: "My place", addr: b.place.addr, lat: b.place.lat, lng: b.place.lng,
       center: { lat: b.place.lat, lng: b.place.lng }, grade: "flat", hazards: [], shared: false, size: SIZES[1], features: [], zones: [], sqft: 0 } });
@@ -1967,6 +1978,7 @@ function Onboarding() {
   // Straight from the map to their price. Name, phone, email and the agreements are
   // collected when they book (CheckoutAccount + ConsentGate), not before they see a price.
   const finish = (prop) => {
+    consumeLink("go");
     const fp = state.profile;
     const property = {
       id: newPropertyId(), label: "Home",
@@ -1979,7 +1991,7 @@ function Onboarding() {
     };
     try { localStorage.removeItem("drift.prefill"); } catch { /* ignore */ }
     // Mapped something to shovel: it starts checked on the booking screen (they can uncheck it).
-    if ((prop?.features || []).some(isShovel)) shovelReturn = { jobType: "driveway" };
+    if ((prop?.features || []).some(isShovel)) shovelReturn = { jobType: property.sqft > 0 ? "driveway" : "sidewalk" };
     dispatch({ type: "ONBOARD_DONE", profile: fp, property });
     track("map_done");
     window.scrollTo(0, 0);
@@ -2017,15 +2029,17 @@ function Onboarding() {
 
       {step === 1 && (
         <Fade k="map" style={{ paddingTop: 6 }}>
-          <MapPropertyDesigner existing={prefill} saveLabel="Continue" autoStart
+          <MapPropertyDesigner key={want} existing={place || prefill} focus={want === "shovel" ? "shovel" : null} saveLabel="Continue" autoStart
             onQuote={(sqft) => quoteJob({ jobType: "driveway", sqft }).riderTotal}
-            onDone={finish} />
-          <button onClick={() => setHelp("")} style={{ display: "block", margin: "14px auto 8px", minHeight: 44, padding: "0 12px", background: "none", border: "none", cursor: "pointer",
-            font: `500 14px ${FB}`, color: C.mist, textDecoration: "underline", textUnderlineOffset: 3 }}>Just need a dig-out or jump-start?</button>
+            onShovelQuote={(sqft) => quoteJob({ jobType: "sidewalk", sqft }).riderTotal}
+            onPlace={setPlace} onMapped={setDrawn} onDone={finish} />
+          {/* gone once they've drawn something, so a stray tap can't throw it away */}
+          {!drawn && <button onClick={() => (want === "shovel" ? pickWant("plow") : setHelp(""))} style={{ display: "block", margin: "14px auto 8px", minHeight: 44, padding: "0 12px", background: "none", border: "none", cursor: "pointer",
+            font: `500 14px ${FB}`, color: C.mist, textDecoration: "underline", textUnderlineOffset: 3 }}>{want === "shovel" ? "Need the driveway plowed? Get a plow" : "No plow needed? Shoveling, dig-out or jump-start"}</button>}
         </Fade>
       )}
-      {help != null && <HelpSheet start={help || null} home={prefill?.address ? { addr: prefill.address, ...prefill.center } : null}
-        quoteFor={(type) => helpQuote(type, null, depth)} onBook={bookHelp} onClose={() => setHelp(null)} />}
+      {help != null && <HelpSheet start={help || null} home={(place || prefill)?.address ? { addr: (place || prefill).address, ...(place || prefill).center } : null}
+        quoteFor={(type) => helpQuote(type, null, depth)} onShovel={() => pickWant("shovel")} onBook={bookHelp} onClose={() => { consumeLink("go"); setHelp(null); }} />}
     </div>
   );
 }
@@ -2328,7 +2342,7 @@ function RiderHome({ go, plows = [], onTrack }) {
   // Adding a second service to a plow that's already booked: start on the other one, same time.
   const [adding] = useState(state.addingTo);
   const [back] = useState(() => { const b = shovelReturn; shovelReturn = null; return b; });   // just mapped shoveling areas
-  const [jobType, setJobType] = useState(back?.jobType || (adding?.jobType === "driveway" ? "sidewalk" : "driveway"));
+  const [jobType, setJobType] = useState(back?.jobType || (adding?.jobType === "driveway" || (!adding && !prop?.sqft && !(prop?.zones || []).length && shovelSqft(prop) > 0) ? "sidewalk" : "driveway")); // only ever mapped shoveling: start there
   // Extras on a plow: shoveling (with optional salt) and a car dig-out, all in one booking.
   const [addShovel, setAddShovel] = useState(!!back);
   const [addCar, setAddCar] = useState(!!back?.car);
@@ -2410,10 +2424,13 @@ function RiderHome({ go, plows = [], onTrack }) {
   const jt = JOB_TYPES[jobType];
   const needsOutline = (jt.basis === "area") && (jobType === "sidewalk" ? walkSqft : sqft) === 0;
   // One-time hazard check before the first plow (existing customers included).
-  const needsHazards = !!prop && jt.basis !== "flat" && !hazardsChecked(prop);
+  const needsHazards = !!prop && jt.basis !== "flat" && !(jobType === "sidewalk" ? walkChecked : hazardsChecked)(prop);
   const markHazards = () => { editPropertyOnOpen = prop.id; go("props"); };
   const mapShovel = () => { editPropertyOnOpen = prop.id; editShovel = { jobType, salt, car: addCar }; go("props"); };
-  const hazardNotice = !!prop && !hazardsChecked(prop);
+  const hazardNotice = !!prop && !walkChecked(prop);
+  // Shoveling with no plow: straight to the price, or to the map if nothing is outlined yet.
+  const shovelOnly = () => { if (walkSqft > 0) { setJobType("sidewalk"); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    editPropertyOnOpen = prop.id; editShovel = { jobType: "sidewalk", salt: false, car: false }; go("props"); };
   const [setupShown, setSetupShown] = useState(false);
   // Special instructions the driver sees ("gate code 1234", "don't block the mailbox").
   const [instructions, setInstructions] = useState("");
@@ -2444,6 +2461,7 @@ function RiderHome({ go, plows = [], onTrack }) {
   useEffect(() => {
     const h = helpLink(link.go);
     if (h) { setHelp(h); consumeLink("go"); }
+    else if (link.go === "shovel" && prop) { consumeLink("go"); shovelOnly(); }
   }, [link.go]);
   const rbRef = useRef(null);
   useEffect(() => {
@@ -2671,9 +2689,9 @@ function RiderHome({ go, plows = [], onTrack }) {
               <div style={{ font: `600 17px/1.2 ${FB}`, textShadow: "0 1px 8px rgba(0,0,0,.5)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 {prop.addr || prop.label}</div>
               <div style={{ display: "flex", gap: 6, marginTop: 7, flexWrap: "wrap" }}>
-                {sqft > 0 && <span style={heroChip()}>{sqft.toLocaleString()} sq ft</span>}
+                {(sqft > 0 || walkSqft > 0) && <span style={heroChip()}>{sqft > 0 ? `${sqft.toLocaleString()} sq ft` : `${walkSqft.toLocaleString()} sq ft to shovel`}</span>}
                 {prop.grade && prop.grade !== "flat" && <span style={heroChip()}>{MODIFIERS.grade[prop.grade].label}</span>}
-                {hazardsChecked(prop)
+                {(sqft > 0 ? hazardsChecked : walkChecked)(prop)
                   ? <span style={heroChip("#3DDC84")}><Icon e="check" s={11} strokeWidth={2.6} /> {hazardLabels(prop).length ? `${hazardLabels(prop).length} hazard${hazardLabels(prop).length > 1 ? "s" : ""} marked` : "Hazards checked"}</span>
                   : <span style={heroChip("#FF8A80")}>Hazards not marked</span>}
               </div>
@@ -2684,7 +2702,7 @@ function RiderHome({ go, plows = [], onTrack }) {
             {jobType === "sidewalk" && !adding && (
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                 <span style={{ font: `600 15px ${FB}`, color: C.ice }}>Shoveling only, no plow</span>
-                <button onClick={() => setJobType("driveway")} style={{ background: "none", border: "none", cursor: "pointer", minHeight: 40, padding: 0, font: `600 14px ${FB}`, color: C.amber }}>Back to plowing</button>
+                <button onClick={() => setJobType("driveway")} style={{ background: "none", border: "none", cursor: "pointer", minHeight: 40, padding: 0, font: `600 14px ${FB}`, color: C.amber }}>{sqft > 0 ? "Back to plowing" : "Get a plow instead"}</button>
               </div>
             )}
             {needsOutline ? (
@@ -2693,7 +2711,7 @@ function RiderHome({ go, plows = [], onTrack }) {
                 <div style={{ font: `400 14px/1.45 ${FB}`, color: C.mist, marginTop: 4, marginBottom: 14 }}>
                   {jobType === "sidewalk" ? "Tap around your sidewalks, patio, porch or steps, the same way you mapped your driveway. The size sets the price."
                     : "We'll show you how, then you tap the corners of your driveway. The square footage sets a suggested price — you choose the final number."}</div>
-                <Btn full onClick={jobType === "sidewalk" ? mapShovel : () => go("props")}>Map it</Btn>
+                <Btn full onClick={jobType === "sidewalk" ? mapShovel : markHazards}>Map it</Btn>
               </div>
             ) : (
               <>
@@ -2914,7 +2932,7 @@ function RiderHome({ go, plows = [], onTrack }) {
       <button onClick={() => setHelp("")} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", minHeight: 56, marginTop: 12, padding: "8px 14px", textAlign: "left", cursor: "pointer",
         background: "none", border: `1px solid ${C.line}`, borderRadius: 14, WebkitTapHighlightColor: "transparent" }}>
         <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", font: `600 14.5px ${FB}`, color: C.ice }}>No plow needed?</span>
-          <span style={{ display: "block", font: `400 13px ${FB}`, color: C.mist, marginTop: 2 }}>Car dig-out, jump-start or shoveling</span></span>
+          <span style={{ display: "block", font: `400 13px ${FB}`, color: C.mist, marginTop: 2 }}>Shoveling, car dig-out or jump-start</span></span>
         <span style={{ color: C.mist, display: "flex", transform: "rotate(-90deg)" }}><Icon e="chevrondown" s={15} /></span>
       </button>
       {/* everything that isn't booking comes after booking */}
@@ -2927,7 +2945,7 @@ function RiderHome({ go, plows = [], onTrack }) {
         {!firstPlow && <JobAlertsPrompt jobKey="home-offer" ready={false} />}
       </div>
       {help != null && <HelpSheet start={help || null} home={homePlace} cardName={cardName} quoteFor={(type, p) => helpQuote(type, p?.home ? prop : null, depth)}
-        onShovel={prop ? () => { setHelp(null); setJobType("sidewalk"); window.scrollTo({ top: 0, behavior: "smooth" }); } : null} onBook={bookHelp} onClose={() => setHelp(null)} />}
+        onShovel={prop ? () => { setHelp(null); shovelOnly(); } : null} onBook={bookHelp} onClose={() => setHelp(null)} />}
 
       {showSched && <ScheduleSheet jobType={jobType} price={q.riderTotal} onClose={() => setShowSched(false)} onPick={schedule} />}
       {confirmBook && (
@@ -4768,6 +4786,7 @@ function RiderProperties({ onBackToBook }) {
           <div style={{ height: 10 }} />
           <MapPropertyDesigner existing={existing} focus={shovelFor ? "shovel" : null} saveLabel={shovelFor ? "Save and see my price" : undefined}
             onQuote={(sqft) => quoteJob({ jobType: "driveway", sqft, property: { grade, hazards, shared } }).riderTotal}
+            onShovelQuote={(sqft) => quoteJob({ jobType: "sidewalk", sqft }).riderTotal}
             onDone={(data) => {
               const details = { grade, hazards, shared };
               const base = { addr: data.address || addr || "Property", center: data.center,
@@ -4781,7 +4800,7 @@ function RiderProperties({ onBackToBook }) {
               }
               dispatch({ type: "TOAST", msg: "Property saved" });
               setEditing(null);
-              if ((shovelFor || editing === "new") && (data.features || []).some(isShovel)) shovelReturn = shovelFor || { jobType: "driveway" };
+              if ((shovelFor || editing === "new") && (data.features || []).some(isShovel)) shovelReturn = shovelFor || { jobType: data.sqft > 0 ? "driveway" : "sidewalk" };
               if (fromBooking && onBackToBook) onBackToBook();
             }} />
         </div>
@@ -9823,7 +9842,7 @@ function Shell({ startEntered = false }) {
   const [persistWarnDismissed, setPersistWarnDismissed] = useState(false);
   const [legalDoc, setLegalDoc] = useState(null); // landing-page footer → document reader
   const [signinIntent, setSigninIntent] = useState(SIGNIN_INTENT); // open on the sign-in screen
-  const [entered, setEntered] = useState(DRIVE_INTENT || SIGNIN_INTENT || startEntered || deepLink.go === "book" || !!helpLink(deepLink.go)); // false = show the marketing homepage first
+  const [entered, setEntered] = useState(DRIVE_INTENT || SIGNIN_INTENT || startEntered || ["book", "shovel"].includes(deepLink.go) || !!helpLink(deepLink.go)); // false = show the marketing homepage first
   const [homeScreenGuest, setHomeScreenGuest] = useState(false);       // opened from the Home Screen icon, chose "new here"
   const [wantAuth, setWantAuth] = useState(false); // guest tapped "Sign in"
   const guestSeen = useRef(false);                 // keep the guest's screen up while their new account loads
@@ -10123,7 +10142,7 @@ function Shell({ startEntered = false }) {
     if (auth.session || state.onboarded) return;
     try {
       const g = JSON.parse(localStorage.getItem("drift.guest") || "null");
-      const mapped = g && Date.now() - (g.at || 0) < 7 * 864e5 ? (g.properties || []).find((x) => x?.id && x.sqft > 0) : null;
+      const mapped = g && Date.now() - (g.at || 0) < 7 * 864e5 ? (g.properties || []).find((x) => x?.id && (x.sqft > 0 || shovelSqft(x) > 0)) : null;
       if (mapped && !localStorage.getItem("drift.prefill")) dispatch({ type: "ONBOARD_DONE", property: mapped });
     } catch { /* ignore */ }
   }, [auth.loading, auth.session]);

@@ -21,6 +21,13 @@ const PUB = join(ROOT, "public");
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const url = (slug) => `${SITE}/${slug ? slug + "/" : ""}`;
 const APP = "/?go=book"; // opens the app straight to booking
+// Pages about something other than a driveway open that step instead: [link, closing line, closing button].
+const shovelStep = { href: "/?go=shovel", line: "Outline what needs shoveling in a minute or two. It's free until you book.", cta: "See my shoveling price" };
+const NO_PLOW = {
+  "sidewalk-snow-removal-duluth": shovelStep, "snow-shoveling-duluth-mn": shovelStep, "guides/duluth-sidewalk-snow-rules": shovelStep, "guides/proctor-sidewalk-snow-rules": shovelStep,
+  "car-dig-out-duluth": { href: "/?go=digout", line: "Tell us where the car is and which one it is. You're charged only when it's done.", cta: "Dig my car out" },
+  "jump-start-duluth": { href: "/?go=jumpstart", line: "Tell us where the car is and which one it is. You're charged only when it's done.", cta: "Get a jump-start" },
+};
 
 // Real "last updated" dates. A page's date only moves when the words on that page change,
 // so Google and Bing can trust it. Saved in scripts/seo-dates.json (commit that file).
@@ -246,7 +253,7 @@ ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x)}</script
 
 function hero(page, crumbs) {
   const driver = isDriver(page), longform = ["guide", "article"].includes(page.kind);
-  const ctaHref = driver ? driveFor(page) : { "car-dig-out-duluth": "/?go=digout", "jump-start-duluth": "/?go=jumpstart" }[page.slug] || APP;
+  const ctaHref = driver ? driveFor(page) : NO_PLOW[page.slug]?.href || APP;
   const guideCta = longform && !driver ? "See my plowing price" : null; // on a parking or rules page, "my price" alone doesn't say for what
   const plain = ["faq", "hub", "legal", "notfound"].includes(page.kind), receipt = !!page.prices;
   const under = page.under ? page.under : driver ? "80% of every offer, plus $10 a job and all your tips. Free to join." : "No contract. You're charged only when it's done.";
@@ -392,6 +399,7 @@ function finalSection(page) {
     ? ["Your shovel.", "Your call.", "See open jobs and what they pay first. Sign-up takes about 2 minutes.", "Sign up to shovel", driveFor(page)]
     : isDriver(page)
     ? ["Your plow.", "Your call.", "See open jobs and what they pay before any paperwork. Set up when you're ready.", "Start driving", driveFor(page)]
+    : NO_PLOW[page.slug] ? [page.slug === "jump-start-duluth" ? "Dead battery?" : "Snow's here.", page.slug === "jump-start-duluth" ? "Get going." : "Get it cleared.", NO_PLOW[page.slug].line, NO_PLOW[page.slug].cta, NO_PLOW[page.slug].href]
     : ["Snow's coming.", "Beat the rush.", "Map your driveway in two minutes. It's free until you book your first plow.", "See my price", APP];
   return `<section class="final"><div class="wrap"><div class="room"><div><h2>${a} <em>${b}</em></h2><p class="sub">${p}</p></div><a class="btn" href="${href}">${cta}</a></div></div></section>`;
 }
@@ -500,7 +508,9 @@ Key facts:
 - Pricing: the customer's price comes from mapping their driveway. They pay their offer plus a $10 call-out fee (goes to the driver) and a $5 booking fee. The card is held, then charged only when the job is done.
 - Drivers are independent local plow operators, not DRIFT employees. They keep 80% of the offer, the full $10 call-out and 100% of tips, and are paid weekly.
 - Customers can book now or schedule a day and 2-hour window up to 6 days ahead.
-- Website: ${SITE}/ · Support: driftplowing@gmail.com
+- No app store download needed: customers book in their phone's browser and can add DRIFT to their Home Screen.
+- Also known as DRIFT Plowing. Operated by Drift Plowing LLC, Duluth, Minnesota.
+- Website: ${SITE}/ · Phone: (218) 800-9932 · Support: driftplowing@gmail.com
 
 ## Service areas
 ${grp(["city", "hood"]).map(line).join("\n")}
