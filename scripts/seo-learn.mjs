@@ -1,7 +1,7 @@
 // Learning center, FAQ hub, neighborhood pages and the plow-jobs page.
 // Same rules as seo-content.mjs: plain facts, and anything about laws, fees or
 // rates links to its source.
-import { SIZES, estimateRange, estimateTotal } from "../src/lib/estimate.js";
+import { SIZES, estimateRange, estimateTotal, sidewalkPrice, digoutPrice } from "../src/lib/estimate.js";
 
 const driveways = SIZES.map((s) => ({ label: `${s.label} driveway`, hint: s.hint, text: estimateRange(s.sqft).text }));
 const R = (i) => estimateRange(SIZES[i].sqft).text;
@@ -101,7 +101,7 @@ const FAQ = {
       ["How do I start driving for DRIFT?", `Go to the ${L("plow-jobs-duluth-mn", "plow jobs page")} or tap "Earn with DRIFT." You can see open jobs and what they pay before you fill anything out.`],
       ["How much do drivers make?", `80% of every offer, plus the full $10 call-out fee and 100% of tips. On a typical two-car driveway that's around $${DRV} per job before tips. ${L("learn/how-much-do-snow-plow-drivers-make-duluth", "See the math")}.`],
       ["How do I get paid?", "DRIFT pays every week by Venmo, Cash App, Apple Cash or PayPal. Pick one and add your handle in the app."],
-      ["Do I need my own insurance?", `Yes. DRIFT doesn't insure drivers, and many personal auto policies exclude plowing for pay. ${L("learn/snow-plow-insurance-minnesota", "Read about plow insurance")}.`],
+      ["Do I need my own insurance?", `To plow, yes. For shovel and snowblower jobs you don't need commercial insurance, but you're responsible for any damage or injury you cause. DRIFT doesn't insure drivers, and many personal auto policies exclude plowing for pay. ${L("learn/snow-plow-insurance-minnesota", "Read about plow insurance")}.`],
       ["Can I choose which jobs I take?", "Always. You see the pay, the distance, the size and the property map before you accept, and you can set a home zone so you only get alerts for jobs near you."],
       ["Can I drop a job I scheduled?", "Free until 3 hours before the window. After that it counts as a late cancel on your record. During a live job you can report a problem and give it back before you start plowing."],
       ["I run a plow company with several trucks. Can we join?", "Yes. Each driver gets their own login and picks their own jobs, and you can get paid as your business."],
@@ -643,6 +643,45 @@ const HOODS = [
 ];
 
 // ============================================================ plow jobs (driver recruiting)
+const take = (offer) => Math.round(offer * 0.8) + 10; // driver's 80% + the $10 call-out, when a job is booked on its own
+const DIG = digoutPrice(), WALK = sidewalkPrice(60);
+const HAND_JOBS = {
+  kind: "jobs", audience: "driver", crew: "hand", slug: "snow-shoveling-jobs-duluth-mn", short: "Snow shoveling jobs in Duluth", place: "Duluth",
+  title: "Snow Shoveling Jobs in Duluth, MN | Pick Your Jobs | DRIFT",
+  description: "Have a shovel or snowblower? Get paid to clear sidewalks and dig out cars in Duluth and Superior. See the pay before you accept. No plow truck needed. 18+.",
+  h1: "Snow shoveling jobs in <em>Duluth, MN</em>", h1Plain: "Snow shoveling jobs in Duluth, MN",
+  lead: "Got a snowblower or a shovel? Pick up paid sidewalk and car dig-out jobs around Duluth and Superior when it snows. You see the job and your pay before you take it.",
+  cta: "Sign up to shovel", under: "80% of every offer and all your tips. Free to join.",
+  jobPosting: {
+    title: "Snow Shoveler / Snowblower Operator (Independent Contractor)",
+    datePosted: "2026-12-30", validThrough: "2027-04-30T23:59",
+    towns: [["Duluth", "MN"], ["Hermantown", "MN"], ["Superior", "WI"]],
+    description: "<p>Have a shovel or snowblower? Pick up paid sidewalk shoveling and car dig-out jobs around Duluth, Hermantown, Superior, Cloquet, Proctor and Esko through the DRIFT app. This is independent contractor work: you choose when you work and which jobs you take. Work depends on snow, so hours aren't guaranteed.</p><p><b>Pay:</b> 80% of the customer's offer and 100% of tips, plus a $10 call-out on jobs booked on their own. Pay varies by job and is sent weekly.</p><p><b>What you need:</b> a shovel or walk-behind snowblower, a driver's license, a smartphone and a way to get to the job. You must be 18 or older. No plow truck or commercial insurance needed. DRIFT doesn't insure your work.</p>",
+  },
+  facts: [["80%", "Of every offer"], ["100%", "Of tips go to you"], ["18+", "With a driver's license"]],
+  body: `
+<h2 id="what">What the work is</h2>
+<p>Clearing sidewalks, steps, walkways and patios, and digging out cars the city plow buried. You see a map of what to clear and your pay before you accept. Do the job, take before and after photos, and move on.</p>
+<h2 id="pay">What it pays</h2>
+<p>You keep 80% of the customer's offer and every tip. Jobs booked on their own also pay you a $10 call-out. At DRIFT's suggested prices, before tips:</p>
+<ul><li><b>Car dig-out:</b> about $${take(DIG.standardOffer)}–$${take(DIG.offer)}</li><li><b>60 feet of city sidewalk:</b> about $${take(WALK.standardOffer)}–$${take(WALK.offer)}</li></ul>
+<p>Customers set the final offer, so real jobs can pay more or less. If shoveling was booked with a driveway plow and you take just the shoveling, the $10 call-out stays with the plow driver.</p>
+<h2 id="need">What you need</h2>
+<ul><li>A shovel, a walk-behind snowblower, or both</li><li>A driver's license, and a way to get to the job</li><li>A smartphone</li><li>To be 18 or older</li></ul>
+<p>You don't need a plow truck or commercial insurance. DRIFT doesn't insure you, though, so if you cause damage or hurt someone, you're responsible.</p>
+<h2 id="start">How to start</h2>
+<ol><li>Create an account and pick <b>Snowblower / shovel</b>.</li><li>Add a photo of your license, how you want to be paid, and sign the agreement. It takes about 2 minutes.</li><li>DRIFT checks your license, then you can start taking jobs.</li></ol>
+<h2 id="when">When you'd work</h2>
+<p>When it snows and you feel like it. There are no shifts and no minimums. Sidewalk deadlines help: Duluth and Superior give owners 24 hours after a snowfall, and ${L("guides/proctor-sidewalk-snow-rules", "Proctor gives them 12")}.</p>`,
+  faq: [
+    ["Do I need a plow truck?", `No. These jobs are for shovels and snowblowers. Have a plow? See ${L("plow-jobs-duluth-mn", "plow jobs in Duluth")}.`],
+    ["Do I need insurance to shovel snow for DRIFT?", "You don't need commercial insurance for shovel and snowblower jobs. DRIFT doesn't insure you, so you're responsible for any damage or injury you cause."],
+    ["How old do I have to be?", "18 or older, with a driver's license."],
+    ["How do I get paid?", "Every week by Venmo, Cash App, Apple Cash or PayPal."],
+    ["Is this a good job for college students?", "It can fit around classes, since you pick your own jobs and there are no shifts. It depends on snow, so don't count on set hours."],
+  ],
+  related: ["plow-jobs-duluth-mn", "guides/duluth-sidewalk-snow-rules", "snow-shoveling-duluth-mn"],
+};
 const JOBS = {
   kind: "jobs", audience: "driver", slug: "plow-jobs-duluth-mn", short: "Plow jobs in Duluth", place: "Duluth",
   title: "Snow Plow Jobs in Duluth, MN | Plow on Your Schedule | DRIFT",
@@ -654,7 +693,7 @@ const JOBS = {
     title: "Snow Plow Driver (Independent Contractor)",
     datePosted: "2026-10-21", validThrough: "2027-04-30T23:59",
     towns: [["Duluth", "MN"], ["Hermantown", "MN"], ["Superior", "WI"]],
-    description: "<p>Have a truck with a plow? Pick up paid residential driveway and sidewalk snow removal jobs around Duluth, Hermantown, Superior, Cloquet, Proctor and Esko through the DRIFT app. This is independent contractor work: you choose when you go online and which jobs you take.</p><p><b>How it works:</b> homeowners map their driveway, mark hazards, and post a job. You see the pay, the distance, the size and the property map before you accept. Plow it, take before and after photos, and get paid weekly.</p><p><b>Pay:</b> 80% of the customer's offer, plus the full $10 call-out fee and 100% of tips. Pay varies by job.</p><p><b>What you need:</b> a truck with a plow (or a snowblower for sidewalk jobs), a driver's license and vehicle registration, your own insurance that covers plowing for pay, and a smartphone.</p><p>Free to sign up. You can see open jobs before you fill anything out.</p>",
+    description: "<p>Have a truck with a plow? Pick up paid residential driveway and sidewalk snow removal jobs around Duluth, Hermantown, Superior, Cloquet, Proctor and Esko through the DRIFT app. This is independent contractor work: you choose when you go online and which jobs you take.</p><p><b>How it works:</b> homeowners map their driveway, mark hazards, and post a job. You see the pay, the distance, the size and the property map before you accept. Plow it, take before and after photos, and get paid weekly.</p><p><b>Pay:</b> 80% of the customer's offer, plus the full $10 call-out fee and 100% of tips. Pay varies by job.</p><p><b>What you need:</b> a truck with a plow, a driver's license and vehicle registration, your own insurance that covers plowing for pay, and a smartphone.</p><p>Free to sign up. You can see open jobs before you fill anything out.</p>",
   },
   facts: [["80%", "Of every offer, plus a $10 call-out"], ["100%", "Of tips go to you"], ["$0", "To sign up"]],
   body: `
@@ -663,17 +702,18 @@ const JOBS = {
 <h2 id="pay">What it pays</h2>
 <p>You get 80% of the customer's offer, the full $10 call-out fee and every tip. On a typical two-car driveway that's around $${DRV} before tips. ${L("learn/how-much-do-snow-plow-drivers-make-duluth", "See the per-storm math")}.</p>
 <h2 id="need">What you need</h2>
-<ul><li>A truck with a plow (or a snowblower for sidewalk jobs)</li><li>A driver's license and vehicle registration</li><li>Your own insurance that covers plowing for pay. ${L("learn/snow-plow-insurance-minnesota", "Read about plow insurance")}</li><li>A smartphone</li></ul>
+<ul><li>A truck with a plow</li><li>A driver's license and vehicle registration</li><li>Your own insurance that covers plowing for pay. ${L("learn/snow-plow-insurance-minnesota", "Read about plow insurance")}</li><li>A smartphone</li></ul>
+<p>No plow? You can still earn. ${L("snow-shoveling-jobs-duluth-mn", "See snowblower and shoveling jobs")}, which don't need commercial insurance.</p>
 <h2 id="how">How it works for drivers</h2>
 <ul><li><b>Look first:</b> see open jobs and pay before any paperwork.</li><li><b>Home zone:</b> only get alerts for jobs near you.</li><li><b>Storm mode:</b> build a route the night before a storm.</li><li><b>Regulars:</b> customers who favorite you get you first.</li><li><b>Problems:</b> car in the driveway? Report it and give the job back with no penalty before you start.</li><li><b>Taxes:</b> miles on every job are logged for you.</li></ul>
 <h2 id="companies">Running a plow company?</h2>
 <p>Fill the gaps between contract stops. Each driver gets their own login, and you can get paid as your business.</p>`,
   faq: [
     ["Is DRIFT hiring snow plow drivers in Duluth?", "DRIFT works with independent plow operators, not employees. Sign up, see open jobs, and take the ones you want."],
-    ["Do I need my own plow?", "Yes, for driveway jobs. Sidewalk jobs can be done with a snowblower."],
+    ["Do I need my own plow?", `Yes, for driveway jobs. With a snowblower or shovel, you can take ${L("snow-shoveling-jobs-duluth-mn", "shoveling and car dig-out jobs")} instead.`],
     ["Can I plow for DRIFT as a side job?", "Yes. Go online when it snows and you're free, and offline whenever you want."],
   ],
-  related: ["learn/how-to-start-a-snow-plow-business-duluth-mn", "learn/how-much-do-snow-plow-drivers-make-duluth", "learn/snow-plow-insurance-minnesota"],
+  related: ["snow-shoveling-jobs-duluth-mn", "learn/how-to-start-a-snow-plow-business-duluth-mn", "learn/how-much-do-snow-plow-drivers-make-duluth", "learn/snow-plow-insurance-minnesota"],
 };
 
-export const LEARN_PAGES = [FAQ, HUB, ...ARTICLES, ...HOODS, JOBS];
+export const LEARN_PAGES = [FAQ, HUB, ...ARTICLES, ...HOODS, JOBS, HAND_JOBS];

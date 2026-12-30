@@ -34,6 +34,17 @@ const SRC = {
   superiorWinter: ["City of Superior: winter road maintenance", "https://www.superiorwi.gov/1129/Winter-Road-Maintenance"],
   superiorShovel: ["City of Superior: shoveling your sidewalk", "https://superiorwi.gov/DocumentCenter/View/10712/2018-SHOVELING-YOUR-SIDEWALK?bidId="],
   superiorPrivate: ["Superior BID: city policy on private-property snow", "https://www.superiorbid.com/snow-removal-reminder-2/"],
+  superiorCalendar: ["City of Superior: alternate side parking schedule", "https://www.superiorwi.gov/324/Calendar-Parking"],
+  superiorParkingCode: ["City of Superior: parking code (112-51)", "https://library.municode.com/wi/superior/codes/code_of_ordinances?nodeId=PTIICOOR_CH112TRCO_ARTIIIPA_DIV2PEPA"],
+  villageSuperior: ["Village of Superior: winter parking", "https://ecode360.com/7957834"],
+  duluthAlerts: ["City of Duluth: snow emergency alerts", "https://duluthmn.gov/snow/stay-up-to-date/"],
+  duluthNewRules: ["WDIO: Duluth's new snow emergency plan", "https://www.wdio.com/front-page/top-stories/what-to-know-about-duluths-new-snow-emergency-plan/"],
+  hermantownPlow: ["City of Hermantown: snowplowing policy", "https://www.hermantownmn.com/wp-content/uploads/2020/02/SNOWPLOWING-POLICY.pdf"],
+  countyPlow: ["St. Louis County: snowplowing FAQs", "https://www.stlouiscountymn.gov/departments-a-z/public-works/about-public-works/faqs/snowplowing-faqs"],
+  cloquetNow: ["Pine Knot News: Cloquet winter parking, December 2026", "https://www.pineknotnews.com/story/2026/12/25/news/no-parking-overnight-during-winter/16005.html"],
+  cloquetPolice: ["Cloquet Police: winter parking notice", "https://nixle.us/GT9Q9"],
+  eskoParking: ["Town of Thomson parking reminder (Esko school newsletter)", "https://cdnsm5-ss2.sharpschool.com/UserFiles/Servers/Server_3040386/File/February_March%20Corner.pdf"],
+  carltonParking: ["Pine Knot News: Esko and Carlton hours, 2023", "https://www.pineknotnews.com/story/2023/11/10/news/no-parking-overnight-during-winter-months/10250.html"],
   thomson: ["Pine Knot News: Thomson Township snow reminder", "https://www.pineknotnews.com/story/2025/01/03/news/terms-end-in-thomson-township-road-and-bridge-policy-updated/12338.html"],
 };
 
@@ -49,6 +60,19 @@ const ASP_WEEKS = Array.from({ length: 26 }, (_, i) => {
   const f = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   return { s: s.toISOString().slice(0, 10), e: e.toISOString().slice(0, 10), label: `${f(s)} – ${f(e)}`, side: i % 2 ? "ODD" : "EVEN" };
 });
+
+// Superior, WI: same weekly switch. Checked against the city's printed card (Nov 2025 to Dec 2026): the week of
+// Dec 28, 2026 is EVEN. Later weeks follow city code 112-51(g), every other week. Re-check when the 2027 card is out.
+const SUPERIOR_WEEKS = Array.from({ length: 26 }, (_, i) => {
+  const s = new Date(Date.UTC(2026, 11, 28 + i * 7)), e = new Date(Date.UTC(2027, 0, 3 + i * 7));
+  const f = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return { s: s.toISOString().slice(0, 10), e: e.toISOString().slice(0, 10), label: `${f(s)} – ${f(e)}`, side: i % 2 ? "ODD" : "EVEN" };
+});
+const sideTable = (weeks) => `<table><thead><tr><th>Week (Mon–Sun)</th><th>Park on the</th></tr></thead><tbody>
+${weeks.map((w) => `<tr data-s="${w.s}" data-e="${w.e}"><td>${w.label}</td><td><b>${w.side}</b> side</td></tr>`).join("\n")}
+</tbody></table>`;
+// Marks the current week. Uses Duluth time, and moves to the next week at 8 p.m. Sunday, when the switch ends.
+const SIDE_SCRIPT = `<script>(function(){var n=new Date(new Date().toLocaleString("en-US",{timeZone:"America/Chicago"})),sw=n.getDay()===0&&n.getHours()>=16&&n.getHours()<20;n.setHours(n.getHours()+(sw?8:4));var t=n.getFullYear()+"-"+String(n.getMonth()+1).padStart(2,"0")+"-"+String(n.getDate()).padStart(2,"0");document.querySelectorAll("tr[data-s]").forEach(function(r){if(t>=r.dataset.s&&t<=r.dataset.e){r.style.background="rgba(255,176,32,.2)";var c=r.children,side=c[1].textContent.replace(/ side$/,"");c[0].style.fontWeight="700";c[0].style.paddingLeft="10px";document.getElementById("asp-now").innerHTML=sw?"<b>Switching now: both sides are allowed until 8 p.m.</b> Then park on the <b>"+side+"</b> side ("+c[0].textContent+").":"<b>This week ("+c[0].textContent+"): park on the "+side+" side.</b> Switch sides Sunday between 4 and 8 p.m."}})})();</script>`;
 
 const city = (o) => ({ kind: "city", prices: driveways, drivewayFrom: DRIVEWAY_FROM, ...o });
 
@@ -69,7 +93,7 @@ export const PAGES = [
 <p><b>Snow stays on your property.</b> It's against city rules to push snow into the street or alley, so the pile goes in your yard. Want it in a certain spot? Add a note for your driver when you book.</p>
 <p><b>The ridge the city plow leaves is yours to clear.</b> Duluth says the snow at the bottom of the driveway is the owner's job, and the city's goal for residential streets is one lane open within 48 hours after the snow stops. If the plow hasn't come by yet, you may want to time your booking after it does. <a href="/guides/when-will-duluth-plow-my-street/">See when Duluth plows your street</a>.</p>
 <p><b>Don't forget the sidewalk.</b> Duluth requires sidewalks to be cleared within 24 hours after it stops snowing. Add sidewalk clearing to the same booking. <a href="/guides/duluth-sidewalk-snow-rules/">Read Duluth's sidewalk rules</a>.</p>
-<p><b>Parked on the street?</b> During a snow emergency your car has to move. <a href="/guides/duluth-winter-parking/">Here's how winter parking works</a>, and a clear driveway gives you somewhere to put it.</p>`,
+<p><b>Parked on the street?</b> <a href="/guides/duluth-winter-parking/">See which side to park on this week</a>. In a <a href="/guides/duluth-snow-emergency/">snow emergency</a> your car has to move, and a clear driveway gives you somewhere to put it.</p>`,
     facts: [["90\"", "Normal Duluth snowfall per winter, 1991–2020"], ["24 hrs", "To clear your sidewalk after snow stops"], ["$0", "Contract or monthly fee"]],
     areas: ["Lakeside", "Lester Park", "Congdon", "Woodland", "Hunters Park", "Kenwood", "Chester Park", "Endion", "Hillside", "Park Point", "Duluth Heights", "Piedmont", "Lincoln Park", "West Duluth", "Denfeld", "Spirit Valley", "Morgan Park", "Fond du Lac", "Gary–New Duluth"],
     faq: [
@@ -83,7 +107,7 @@ export const PAGES = [
     ],
     sources: [SRC.normals, SRC.records, SRC.seasons, SRC.duluthSnow, SRC.duluthFaq, SRC.duluthParking],
     costPage: "snow-plowing-cost-duluth",
-    related: ["snow-plowing-cost-duluth", "snow-shoveling-duluth-mn", "guides/when-will-duluth-plow-my-street", "guides/duluth-winter-parking"],
+    related: ["snow-plowing-cost-duluth", "snow-shoveling-duluth-mn", "guides/when-will-duluth-plow-my-street", "guides/duluth-snow-emergency"],
   }),
   city({
     slug: "snow-removal-superior-wi", short: "Superior, WI", place: "Superior", geoRegion: "US-WI", areaServed: [["Superior", "WI"]],
@@ -97,7 +121,7 @@ export const PAGES = [
 <p><b>Need a driveway cleared in Superior?</b> DRIFT sends your request to independent local operators with plows, snowblowers and shovels. You see who accepts, watch them on the map, and pay when the job is done.</p>
 <p><b>Garage off the alley?</b> Outline the apron in front of your garage along with any parking pad. The snow has to stay on your property: Superior doesn't allow snow from private property to go into the street, the alley or anywhere else in the city right-of-way, and the city can cite you or bill you for removing it. Add a note if there's a spot in the yard you want it piled.</p>
 <p><b>Sidewalks have a deadline.</b> Superior's ordinance gives property owners <b>24 hours</b> after a snowfall to clear the public sidewalk next to their property, across the full width and including the ramps at crosswalks. If it isn't done, the city can clear it and charge the owner the cost plus an administrative fee. The city only clears a short priority route itself. <a href="/sidewalk-snow-removal-duluth/">More on sidewalk clearing</a>.</p>
-<p><b>Parking on the street?</b> Superior uses calendar parking: cars switch sides of the street every week, and the changeover is <b>Sunday from 4 to 8 p.m.</b> Moving on time is what lets the city plow your block. When a snow emergency is called, there's no parking on the snow emergency route at all. <a href="/guides/twin-ports-winter-parking-rules/">Compare winter parking rules by town</a>.</p>
+<p><b>Parking on the street?</b> Superior uses calendar parking: cars switch sides of the street every week, and the changeover is <b>Sunday from 4 to 8 p.m.</b> Moving on time is what lets the city plow your block. When a snow emergency is called, there's no parking on the snow emergency route at all. <a href="/guides/superior-wi-calendar-parking/">See which side to park on this week</a>.</p>
 <p><b>Pay per storm.</b> Light winter? You pay less. Big one? Book as many times as you need. There's never a contract.</p>`,
     facts: [["24 hrs", "To clear your sidewalk after a snowfall (Superior ordinance 106-10)"], ["Sun 4–8 pm", "Weekly changeover for calendar parking"], ["$0", "Contract or monthly fee"]],
     areas: ["Billings Park", "North End", "East End", "South End", "Allouez", "Itasca", "Central Superior"],
@@ -106,12 +130,12 @@ export const PAGES = [
       ["How much does snow removal cost in Superior?", `Most single-car driveways are around ${driveways[0].text} and two-car driveways around ${driveways[1].text} per storm, including fees. Sidewalks are priced by the area you outline. You choose what to offer. <a href="/snow-plowing-cost-superior-wi/">See the Superior price guide</a>.`],
       ["When do I have to shovel my sidewalk in Superior?", "Superior's ordinance requires property owners to clear the sidewalk within 24 hours of a snowfall. Check with the city for the latest rules."],
       ["Can I push snow into the alley or street in Superior?", "No. City policy says snow from private property can't be placed in the street, alley or sidewalk at any time. Pile it on your own property."],
-      ["When do I switch sides for calendar parking in Superior?", "Sunday between 4 and 8 p.m., every week. The city sets which side is odd and even each year, so check the city's calendar for the current week."],
+      ["When do I switch sides for calendar parking in Superior?", "Sunday between 4 and 8 p.m., every week. <a href=\"/guides/superior-wi-calendar-parking/\">See this week's side</a>."],
       COMMON_FAQ.contract, COMMON_FAQ.who,
     ],
     sources: [SRC.superior, SRC.superiorShovel, SRC.superiorPrivate, SRC.superiorWinter],
     costPage: "snow-plowing-cost-superior-wi",
-    related: ["snow-plowing-cost-superior-wi", "snow-shoveling-duluth-mn", "guides/twin-ports-winter-parking-rules", "learn/per-storm-vs-seasonal-snow-plowing-contract"],
+    related: ["snow-plowing-cost-superior-wi", "snow-shoveling-duluth-mn", "guides/superior-wi-calendar-parking", "learn/per-storm-vs-seasonal-snow-plowing-contract"],
   }),
   city({
     slug: "snow-plowing-hermantown-mn", short: "Hermantown, MN", place: "Hermantown", geoRegion: "US-MN", areaServed: [["Hermantown", "MN"]],
@@ -127,6 +151,7 @@ export const PAGES = [
 <p><b>You need somewhere to put the cars.</b> From <b>November 1 through April 15</b>, Hermantown doesn't allow parking on any city street from <b>2 to 10 a.m.</b>, whether it snowed or not. Cars left out can be towed when the city is plowing. A cleared driveway is the fix, and you can schedule a 2-hour window ahead of a storm. <a href="/guides/twin-ports-winter-parking-rules/">Compare winter parking rules by town</a>.</p>
 <p><b>Keep snow off the road and out of the ditch.</b> Minnesota law prohibits putting snow on public roads, ditches and rights-of-way, and that includes pushing it across the road. Your driver piles it on your property. Add a note if you want it in a certain spot.</p>
 <p><b>Gravel, culverts, mailboxes.</b> Mark them once when you set up. Drivers see every pin before they accept, so nobody finds your culvert end with a blade.</p>
+<p><b>Waiting on the road plow?</b> The city, the county and the state each plow different Hermantown roads. <a href="/guides/who-plows-my-road-hermantown/">Find out who plows yours</a>.</p>
 <p><b>All of Hermantown.</b> Off Miller Trunk Highway, Maple Grove Road, Arrowhead Road, Lavaque Road or anywhere in between, enter your address and your map opens right on the house.</p>`,
     facts: [["90\"", "Normal snowfall at the airport, next door"], ["2–10 am", "No street parking, Nov 1 – Apr 15"], ["½ rate", "Per sq ft once a big driveway's price passes $50"]],
     faq: [
@@ -139,7 +164,7 @@ export const PAGES = [
     ],
     sources: [SRC.normals, SRC.seasons, SRC.hermantownCode, SRC.mndot],
     costPage: "snow-plowing-cost-hermantown-mn",
-    related: ["snow-plowing-cost-hermantown-mn", "snow-shoveling-duluth-mn", "guides/twin-ports-winter-parking-rules", "learn/get-your-driveway-ready-for-winter"],
+    related: ["snow-plowing-cost-hermantown-mn", "guides/who-plows-my-road-hermantown", "guides/twin-ports-winter-parking-rules", "learn/get-your-driveway-ready-for-winter"],
   }),
   city({
     slug: "snow-plowing-cloquet-mn", short: "Cloquet, MN", place: "Cloquet", geoRegion: "US-MN", areaServed: [["Cloquet", "MN"], ["Scanlon", "MN"]],
@@ -151,7 +176,7 @@ export const PAGES = [
     localTitle: "Plowing in <em>Cloquet</em>",
     local: `
 <p>Cloquet gets about <b>71 inches of snow</b> in a normal winter. That's less than Duluth's hilltop, but plenty to need plowing, and a seasonal contract still charges the same in a quiet year. With DRIFT you pay for the storms that actually land.</p>
-<p><b>Overnight parking is off-limits all winter.</b> From November 1 through March 31, Cloquet doesn't allow parking on city streets or in alleys between midnight and 6 a.m. Cars left out are tagged and towed. That makes a cleared driveway a must. Book a plow before the evening and you've got room for every car. <a href="/guides/twin-ports-winter-parking-rules/">Compare winter parking rules by town</a>.</p>
+<p><b>Overnight parking is off-limits all winter.</b> From November 1 through March 31, Cloquet doesn't allow parking on city streets or in alleys between midnight and 6 a.m. Cars left out are tagged and towed. That makes a cleared driveway a must. Book a plow before the evening and you've got room for every car. <a href="/guides/cloquet-esko-overnight-parking/">See the overnight parking rules</a>.</p>
 <p><b>Work around the city plow.</b> Cloquet usually plows after 3 or more inches, and major plowing starts between 3 and 4 a.m. If you'd rather not clear the end of the driveway twice, schedule your 2-hour window for after the plow has been through.</p>
 <p><b>Sidewalks.</b> The city clears certain priority routes and encourages homeowners to clear the walks that aren't on that list. You can add yours to a driveway booking or <a href="/snow-shoveling-duluth-mn/">book shoveling on its own</a>.</p>
 <p><b>Mailbox check.</b> If a plow hits your mailbox, the city repairs or replaces it. If the weight of the snow knocks it over, that's on you, so check the post before the next storm.</p>
@@ -167,7 +192,7 @@ export const PAGES = [
     ],
     sources: [SRC.cloquetFaq, SRC.cloquet, SRC.cloquetSnow],
     costPage: "snow-plowing-cost-cloquet-mn",
-    related: ["snow-plowing-cost-cloquet-mn", "snow-shoveling-duluth-mn", "guides/twin-ports-winter-parking-rules", "learn/when-to-plow-during-a-snowstorm"],
+    related: ["snow-plowing-cost-cloquet-mn", "snow-shoveling-duluth-mn", "guides/cloquet-esko-overnight-parking", "learn/when-to-plow-during-a-snowstorm"],
   }),
   city({
     slug: "snow-plowing-proctor-mn", short: "Proctor, MN", place: "Proctor", geoRegion: "US-MN", areaServed: [["Proctor", "MN"]],
@@ -179,7 +204,7 @@ export const PAGES = [
     localTitle: "Plowing in <em>Proctor</em>",
     local: `
 <p><b>Looking for a plow in Proctor?</b> Proctor sits up the hill right next to West Duluth, so your request goes to operators working Proctor, Hermantown and Duluth's west end. You see when one accepts and how far out they are.</p>
-<p><b>Your sidewalk clock is shorter here.</b> Duluth and Superior give you 24 hours. Proctor's code calls snow and ice left on a public sidewalk a nuisance after <b>12 hours</b>, and letting it sit is a petty misdemeanor. If you've got a public walk out front, add it to your plow booking or <a href="/snow-shoveling-duluth-mn/">book shoveling on its own</a>.</p>
+<p><b>Your sidewalk clock is shorter here.</b> Duluth and Superior give you 24 hours. Proctor's code calls snow and ice left on a public sidewalk a nuisance after <b>12 hours</b>, and letting it sit is a petty misdemeanor. If you've got a public walk out front, add it to your plow booking or <a href="/snow-shoveling-duluth-mn/">book shoveling on its own</a>. <a href="/guides/proctor-sidewalk-snow-rules/">Read the 12-hour rule</a>.</p>
 <p><b>No overnight street parking.</b> The city lists winter parking as <b>November 15 to April 1</b>: no parking on any street or alley from <b>2 to 7 a.m.</b> The police chief can suspend it when the weather allows. A car that's in the way of plowing can be towed at your cost. <a href="/guides/twin-ports-winter-parking-rules/">Compare winter parking rules by town</a>.</p>
 <p><b>Snow can't go in the street or alley.</b> Proctor bans moving snow from your lot onto public sidewalks, streets and alleys, and the rule covers whoever you have do the work. DRIFT drivers pile it on your property. Add a note if you want it in a certain spot.</p>
 <p><b>Hills and hazards.</b> When you set up, mark how steep your driveway is, plus curbs, walls and anything hiding under the snow. Steeper drives get a slightly higher suggested price so drivers want the job.</p>`,
@@ -193,7 +218,7 @@ export const PAGES = [
       COMMON_FAQ.contract, COMMON_FAQ.who, COMMON_FAQ.price,
     ],
     sources: [SRC.proctorCode, SRC.proctorParking, SRC.mndot],
-    related: ["snow-shoveling-duluth-mn", "guides/twin-ports-winter-parking-rules", "snow-plowing-cost-duluth", "snow-plowing-duluth-mn/west-duluth"],
+    related: ["snow-shoveling-duluth-mn", "guides/proctor-sidewalk-snow-rules", "guides/twin-ports-winter-parking-rules", "snow-plowing-cost-duluth"],
   }),
   city({
     slug: "snow-plowing-esko-mn", short: "Esko, MN", place: "Esko", geoRegion: "US-MN", areaServed: [["Esko", "MN"], ["Thomson Township", "MN"]],
@@ -207,6 +232,7 @@ export const PAGES = [
 <p><b>Built for longer driveways.</b> Esko and Thomson Township have a lot of homes set back from the road. You outline the whole drive on a satellite map, turnaround included, and the suggested price comes from the real square footage. The rate per square foot drops on big driveways, so a long country drive doesn't get priced out.</p>
 <p><b>Gravel driveway?</b> Tap gravel when you set up. Drivers see it before they accept, so they know to keep the blade up a little, and the suggested price accounts for it.</p>
 <p><b>Don't push it across the road.</b> Thomson Township has reminded residents that plowing a driveway out onto or across a public road is against state law, and that includes the ditch and the empty lot on the other side. Push it to the side and keep it on your own land. That's how DRIFT drivers handle it too, and you can leave a note about where you want the pile.</p>
+<p><b>No early-morning street parking.</b> From November 1 through March 31, Thomson Township doesn't allow parking on its roads from <b>4 to 7 a.m.</b>, and a car left out can be towed. <a href="/guides/cloquet-esko-overnight-parking/">See the overnight parking rules</a>.</p>
 <p><b>How much snow?</b> The nearest long-term station, next door in Cloquet, averages about <b>71 inches a winter</b>. Paying per storm means a light year costs you less.</p>
 <p><b>Mark it once.</b> Culvert ends, well caps, septic covers, mailbox posts and the edges of the drive. Pin them on your map and every driver sees them, storm after storm.</p>`,
     facts: [["71\"", "Normal snowfall next door in Cloquet"], ["½ rate", "Per sq ft once a big driveway's price passes $50"], ["$0", "Contract or monthly fee"]],
@@ -217,8 +243,8 @@ export const PAGES = [
       ["Can I plow snow across the road in Esko?", "No. Minnesota law prohibits putting snow on or across public roads, and that includes the ditch and right-of-way. Thomson Township has reminded residents to keep it on their own property."],
       COMMON_FAQ.contract, COMMON_FAQ.who,
     ],
-    sources: [SRC.thomson, SRC.cloquetSnow, SRC.mndot],
-    related: ["snow-plowing-cost-duluth", "snow-plowing-cloquet-mn", "learn/get-your-driveway-ready-for-winter", "learn/how-much-snow-before-you-plow"],
+    sources: [SRC.thomson, SRC.eskoParking, SRC.cloquetSnow, SRC.mndot],
+    related: ["snow-plowing-cost-duluth", "guides/cloquet-esko-overnight-parking", "learn/get-your-driveway-ready-for-winter", "learn/how-much-snow-before-you-plow"],
   }),
 
   // ---------------- services ----------------
@@ -310,7 +336,7 @@ export const PAGES = [
       ["Will they use a shovel or a snowblower?", "It depends on the operator and the area. Steps and porches get shoveled. Longer walks are often faster with a snowblower. If it matters to you, add a note when you book."],
       ["Do you put down salt or ice melt?", "Yes, as an option on shoveling. It adds 10% to the shoveling price, with a $10 minimum."],
       ["Do I have to be home?", "No. Your map shows exactly what to clear, and you get before and after photos when it's done."],
-      ["I have a snowblower. Can I earn money with it?", `Yes. DRIFT has shoveling, snowblowing and dig-out jobs for people without a plow truck. <a href="/drive.html">Earn with DRIFT</a>.`],
+      ["I have a snowblower. Can I earn money with it?", `Yes. DRIFT has shoveling, snowblowing and dig-out jobs for people without a plow truck. <a href="/snow-shoveling-jobs-duluth-mn/">See shoveling jobs</a>.`],
     ],
     sources: [SRC.duluthSnow, SRC.superior, SRC.proctorCode],
     related: ["sidewalk-snow-removal-duluth", "snow-plowing-duluth-mn", "learn/snowblower-vs-plow-service", "learn/how-much-snow-before-you-plow"],
@@ -337,7 +363,7 @@ export const PAGES = [
 <h3>Superior, WI</h3>
 <p>Superior's ordinance (106-10) also gives owners <b>24 hours</b> after a snowfall to clear the sidewalk in front of their property.</p>
 <h3>Proctor, MN</h3>
-<p>Proctor's city code is tighter. Snow and ice left on a public sidewalk for more than <b>12 hours</b> is a public nuisance and a petty misdemeanor.</p>
+<p>Proctor's city code is tighter. Snow and ice left on a public sidewalk for more than <b>12 hours</b> is a public nuisance and a petty misdemeanor. <a href="/guides/proctor-sidewalk-snow-rules/">Proctor's rule in full</a>.</p>
 <h3>Can't do it yourself?</h3>
 <p>Book a sidewalk clearing on DRIFT. A local driver with a snowblower handles it, and you can add your driveway to the same trip. <a href="/sidewalk-snow-removal-duluth/">See sidewalk prices</a>.</p>`,
     facts: [["24 hrs", "After snow stops"], ["Full width", "All sides + corner curb cuts"], ["No", "Snow in the street or alley"]],
@@ -354,18 +380,16 @@ export const PAGES = [
     crumbs: [["Home", "/"], ["Guides", null], ["Alternate side parking", null]],
     place: "Duluth", title: "Duluth Alternate Side Parking Schedule 2026–27 + Snow Rules",
     description: "Which side to park on this week in Duluth, the full 2026–27 odd/even alternate side parking schedule, the Sunday 4–8 pm changeover, snow emergency rules and fines.",
+    sideNow: "<b>The rule:</b> park on the odd or even side for that week. Switch on Sunday between 4 and 8 p.m., the only time both sides are allowed.",
     h1: "Duluth alternate side parking <em>schedule</em>", h1Plain: "Duluth alternate side parking schedule",
     lead: "Which side of the street to park on this week, the full 2026–27 odd/even calendar, and what to do in a snow emergency so your car doesn't get ticketed or towed.",
-    localKicker: "2026–27 season", localTitle: "Which side <em>this week</em>",
+    localKicker: "2026–27 season", localTitle: "Every week, <em>odd or even</em>",
     local: `
-<div class="callout"><p id="asp-now"><b>The rule:</b> park on the side the calendar shows for that week (odd or even house numbers). Weeks run Monday to Sunday, and you switch sides on <b>Sunday between 4 and 8 p.m.</b>, the only time both sides are allowed.</p></div>
-<table><thead><tr><th>Week (Mon–Sun)</th><th>Park on the</th></tr></thead><tbody>
-${ASP_WEEKS.map((w) => `<tr data-s="${w.s}" data-e="${w.e}"><td>${w.label}</td><td><b>${w.side}</b> side</td></tr>`).join("\n")}
-</tbody></table>
+${sideTable(ASP_WEEKS)}
 <p class="fine">From the City of Duluth's 2026–27 calendar. Posted street signs override the calendar, so always check the sign on your block.</p>
-<script>(function(){var d=new Date(),t=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");document.querySelectorAll("tr[data-s]").forEach(function(r){if(t>=r.dataset.s&&t<=r.dataset.e){r.style.background="rgba(255,176,32,.14)";var c=r.children;for(var i=0;i<c.length;i++){c[i].style.color="#FFB020";c[i].style.fontWeight="600"}document.getElementById("asp-now").innerHTML="<b>This week ("+c[0].textContent+"): park on the "+c[1].textContent.replace(/ side$/,"")+" side.</b> Switch sides Sunday between 4 and 8 p.m."}})})();</script>
+${SIDE_SCRIPT}
 <h3>Snow emergencies</h3>
-<p>The city can declare a snow emergency by <b>4 p.m.</b> on any day except Sunday, and it takes effect at <b>8 p.m.</b> that day. Move your car to the plowed side of the street between 4 and 8 p.m. When the emergency ends, move it back to the scheduled side by 8 p.m. The city says residents no longer need to move cars to amnesty lots. To get alerts, sign up for <a href="https://duluthmn.gov/northlandalert/" rel="nofollow">Northland Alert</a>.</p>
+<p>The city can declare a snow emergency by <b>4 p.m.</b> on any day except Sunday, and it takes effect at <b>8 p.m.</b> that day. Move your car to the plowed side of the street between 4 and 8 p.m. When the emergency ends, move it back to the scheduled side by 8 p.m. The city says residents no longer need to move cars to amnesty lots. To get alerts, sign up for <a href="https://duluthmn.gov/northlandalert/" rel="nofollow">Northland Alert</a>. <a href="/guides/duluth-snow-emergency/">See the snow emergency steps</a>.</p>
 <h3>Tickets and towing</h3>
 <p>An alternate side ticket is <b>$36</b> and a snow emergency ticket is <b>$42</b>, and your car can also be towed. If it was towed, call the city at (218) 730-5400.</p>
 <h3>The easy fix: a clear driveway</h3>
@@ -379,7 +403,7 @@ ${ASP_WEEKS.map((w) => `<tr data-s="${w.s}" data-e="${w.e}"><td>${w.label}</td><
       ["How much is an alternate side parking ticket in Duluth?", "$36. A snow emergency ticket is $42, and your car can be towed."],
       ["What number do I call if my car was towed in Duluth?", "The city lists (218) 730-5400."],
     ],
-    related: ["car-dig-out-duluth", "learn/can-you-pass-a-snow-plow-minnesota", "snow-plowing-duluth-mn"],
+    related: ["snow-plowing-duluth-mn", "guides/duluth-snow-emergency", "car-dig-out-duluth", "guides/superior-wi-calendar-parking"],
     sources: [SRC.duluthCalendar, SRC.duluthEmergency, SRC.duluthParking, SRC.duluthFines],
   },
   {
@@ -441,7 +465,7 @@ ${ASP_WEEKS.map((w) => `<tr data-s="${w.s}" data-e="${w.e}"><td>${w.label}</td><
       COMMON_FAQ.price, COMMON_FAQ.who,
     ],
     sources: [SRC.superior],
-    related: ["snow-removal-superior-wi", "snow-plowing-cost-duluth"],
+    related: ["snow-removal-superior-wi", "guides/superior-wi-calendar-parking", "snow-plowing-cost-duluth"],
   },
   {
     kind: "guide", slug: "snow-plowing-cost-hermantown-mn", short: "Snow plowing cost in Hermantown",
@@ -472,7 +496,7 @@ ${ASP_WEEKS.map((w) => `<tr data-s="${w.s}" data-e="${w.e}"><td>${w.label}</td><
       COMMON_FAQ.price, COMMON_FAQ.who,
     ],
     sources: [SRC.normals],
-    related: ["snow-plowing-hermantown-mn", "snow-plowing-cost-duluth"],
+    related: ["snow-plowing-hermantown-mn", "guides/who-plows-my-road-hermantown", "snow-plowing-cost-duluth"],
   },
   {
     kind: "guide", slug: "snow-plowing-cost-cloquet-mn", short: "Snow plowing cost in Cloquet",
@@ -550,6 +574,7 @@ ${ASP_WEEKS.map((w) => `<tr data-s="${w.s}" data-e="${w.e}"><td>${w.label}</td><
 <tr><td><b>Hermantown</b></td><td>Nov 1 – Apr 15</td><td>No parking on city streets, 2–10 a.m.</td></tr>
 <tr><td><b>Proctor</b></td><td>Nov 15 – Apr 1</td><td>No parking on streets or alleys, 2–7 a.m.</td></tr>
 <tr><td><b>Cloquet</b></td><td>Nov 1 – Mar 31</td><td>No parking on streets or alleys, midnight–6 a.m.</td></tr>
+<tr><td><b>Esko</b></td><td>Nov 1 – Mar 31</td><td>No parking on township roads, 4–7 a.m.</td></tr>
 <tr><td><b>Superior, WI</b></td><td>Weekly</td><td>Switch sides Sunday, 4–8 p.m.</td></tr>
 <tr><td><b>Duluth</b></td><td>Weekly</td><td>Switch sides Sunday, 4–8 p.m.</td></tr></tbody></table>
 <h3>Hermantown</h3>
@@ -558,8 +583,10 @@ ${ASP_WEEKS.map((w) => `<tr data-s="${w.s}" data-e="${w.e}"><td>${w.label}</td><
 <p>The police chief can suspend the rule for a stretch when the weather allows street parking. If your car is in the way of snow removal it can be towed at your cost, on top of the fine. Proctor amended this ordinance in 2024, so if you're cutting it close, confirm the hours with the city.</p>
 <h3>Cloquet</h3>
 <p>The rule covers streets, alleys, boulevards, sidewalks and public grounds. Cars parked during those hours are tagged and towed. There's an exception for cars at a business that's open between midnight and 2 a.m.</p>
+<h3>Esko</h3>
+<p>Thomson Township bans parking on its roads from 4 to 7 a.m., and a towed car is held until the fees are paid. <a href="/guides/cloquet-esko-overnight-parking/">More on Cloquet and Esko</a>.</p>
 <h3>Superior</h3>
-<p>Superior calls it calendar parking. Cars park on the odd or even side by the week, and Sunday from 4 to 8 p.m. is the window to switch. In a declared snow emergency there's no parking anywhere on the snow emergency route.</p>
+<p>Superior calls it calendar parking. Cars park on the odd or even side by the week, and Sunday from 4 to 8 p.m. is the window to switch. In a declared snow emergency there's no parking anywhere on the snow emergency route. <a href="/guides/superior-wi-calendar-parking/">See this week's side</a>.</p>
 <h3>Duluth</h3>
 <p>Duluth alternates sides by the week too, with its own calendar and snow emergency rules. <a href="/guides/duluth-winter-parking/">See this week's side and the full 2026–27 schedule</a>.</p>
 <h3>The easy way out</h3>
@@ -571,7 +598,178 @@ ${ASP_WEEKS.map((w) => `<tr data-s="${w.s}" data-e="${w.e}"><td>${w.label}</td><
       ["When does Cloquet's winter parking ban end?", "March 31. It runs from November 1, midnight to 6 a.m. every night."],
       ["What time do you switch sides in Superior, WI?", "Sunday between 4 and 8 p.m."],
     ],
-    sources: [SRC.hermantownCode, SRC.proctorParking, SRC.cloquetFaq, SRC.cloquet, SRC.superiorWinter, SRC.duluthParking],
-    related: ["guides/duluth-winter-parking", "guides/when-will-duluth-plow-my-street", "snow-plowing-hermantown-mn", "snow-removal-superior-wi"],
+    sources: [SRC.hermantownCode, SRC.proctorParking, SRC.cloquetFaq, SRC.cloquet, SRC.eskoParking, SRC.superiorWinter, SRC.duluthParking],
+    related: ["guides/duluth-winter-parking", "guides/superior-wi-calendar-parking", "guides/cloquet-esko-overnight-parking", "snow-plowing-hermantown-mn"],
+  },
+  {
+    kind: "guide", published: "2026-12-30", slug: "guides/superior-wi-calendar-parking", short: "Superior calendar parking",
+    crumbs: [["Home", "/"], ["Guides", null], ["Superior calendar parking", null]],
+    place: "Superior", geoRegion: "US-WI", title: "Superior WI Calendar Parking: Which Side This Week? (2026–27)",
+    description: "Which side of the street to park on this week in Superior, WI, the odd/even week schedule into summer 2027, the Sunday 4–8 pm switch and snow emergency streets.",
+    sideNow: "<b>The rule:</b> park on the odd or even side for that week. Switch on Sunday between 4 and 8 p.m., the only time both sides are allowed.",
+    h1: "Superior calendar parking: <em>which side?</em>", h1Plain: "Superior, WI calendar parking: which side this week?",
+    lead: "Superior switches sides of the street every Sunday evening, all year. Here's this week's side, the weeks ahead, and where you can't park in a snow emergency.",
+    localTitle: "Every week, <em>odd or even</em>",
+    local: `
+${sideTable(SUPERIOR_WEEKS)}
+<p class="fine">The week through January 3 is from the city's printed schedule, which ends December 31, 2026. Later weeks follow the every-other-week pattern in city code. Check the <a href="https://www.superiorwi.gov/324/Calendar-Parking" rel="nofollow">city's schedule</a> when the 2027 card comes out. Posted signs come first.</p>
+${SIDE_SCRIPT}
+<h3>How do I tell odd from even?</h3>
+<p>Look at the house numbers. In an odd week, park on the side where the addresses end in 1, 3, 5, 7 or 9. In an even week, park across from them.</p>
+<h3>Does it stop in summer?</h3>
+<p>No. The city runs it the whole year, including in permit parking areas. It helps with street cleaning in summer and plowing in winter.</p>
+<h3>Which streets are different?</h3>
+<p>Streets with their own signs, like no parking on one side or no parking from 3 to 6 a.m., follow the sign. The city code also lists blocks that are left out of calendar parking.</p>
+<h3>Snow emergencies</h3>
+<p>When the city declares one, you can't park on the snow emergency route at all, whichever week it is. The route runs along parts of:</p>
+<ul><li>East 2nd Street</li><li>East 5th Street</li><li>18th Avenue East</li><li>North 28th Street</li><li>Hammond Avenue</li><li>North 5th Street</li></ul>
+<p>The city's <a href="https://www.superiorwi.gov/1129/Winter-Road-Maintenance" rel="nofollow">winter road page</a> has the exact blocks. For street questions, call (715) 394-0244 on weekdays.</p>
+<h3>Live in the Village of Superior?</h3>
+<p>That's a separate place with its own rule. From October 31 to May 1, you park on the even side on even dates and the odd side on odd dates.</p>
+<h3>Skip the Sunday shuffle</h3>
+<p>Park off the street. If snow is in the way, <a href="/snow-removal-superior-wi/">get your Superior driveway or garage apron cleared</a> and pay only when it's done. Car already buried? Book a <a href="/car-dig-out-duluth/">car dig-out</a>.</p>`,
+    facts: [["Sun 4–8 pm", "Both sides allowed while you switch"], ["All year", "Not just when it snows"], ["(715) 394-0244", "Superior street division, weekdays"]],
+    faq: [
+      ["What time do you switch sides in Superior, WI?", "Sunday between 4 and 8 p.m. That's the only time parking is allowed on both sides."],
+      ["Is calendar parking in effect all year in Superior?", "Yes. The city's schedule says it runs the entire year, including in permit parking areas."],
+      ["Is Superior on the same side as Duluth this week?", `The two cities' 2026 schedules match week for week through the end of December, and both switch on Sunday from 4 to 8 p.m. Each city sets its own, so check <a href="/guides/duluth-winter-parking/">Duluth's schedule</a> if you park there.`],
+      ["Where can't I park during a Superior snow emergency?", "Anywhere on the snow emergency route, which covers parts of East 2nd, East 5th, 18th Avenue East, North 28th, Hammond Avenue and North 5th."],
+    ],
+    sources: [SRC.superiorCalendar, SRC.superiorWinter, SRC.superiorParkingCode, SRC.villageSuperior],
+    related: ["snow-removal-superior-wi", "snow-plowing-cost-superior-wi", "guides/twin-ports-winter-parking-rules", "guides/duluth-winter-parking"],
+  },
+  {
+    kind: "guide", published: "2026-12-30", slug: "guides/duluth-snow-emergency", short: "Duluth snow emergency rules",
+    crumbs: [["Home", "/"], ["Guides", null], ["Duluth snow emergency", null]],
+    place: "Duluth", title: "Duluth Snow Emergency: Where to Park and When to Move",
+    description: "What to do when Duluth declares a snow emergency: when to move your car, which side to park on, how to get text alerts, tickets and towing, and how to check if one is on.",
+    h1: "Duluth snow emergency: <em>what to do</em>", h1Plain: "Duluth snow emergency: where to park and when to move",
+    lead: "When Duluth declares a snow emergency, your car has to move so plows can clear the whole street. Here's when, where, and how to find out in time.",
+    localTitle: "Three steps, <em>in order</em>",
+    local: `
+<ol><li><b>Stay put.</b> Keep your car on the side the <a href="/guides/duluth-winter-parking/">weekly schedule</a> says while plows clear the other side.</li><li><b>Move.</b> Between <b>4 and 8 p.m.</b> on the day it's declared, move to the side that's been plowed.</li><li><b>Move back.</b> When the emergency ends, go back to your scheduled side by <b>8 p.m.</b></li></ol>
+<h3>Is there a snow emergency right now?</h3>
+<p>This page can't tell you that. Check <a href="https://duluthmn.gov/snow/" rel="nofollow">the city's snow page</a> or its social media. The city has to declare one by <b>4 p.m.</b>, it starts at <b>8 p.m.</b> that day, and it's never declared on a Sunday.</p>
+<h3>Get a text when it's called</h3>
+<p>Sign up for <a href="https://duluthmn.gov/northlandalert/" rel="nofollow">Northland Alert</a>. It's free, and you can pick a text, call or email. Make sure you check the box for snow emergencies when you sign up.</p>
+<h3>What makes the city call one?</h3>
+<p>There's no set number of inches. The city looks at the forecast, the timing, how wet the snow is and how fast it's piling up.</p>
+<h3>Heard something different?</h3>
+<p>The rules changed in fall 2024. Older articles say to get off marked emergency routes by 9 p.m. or move to a special lot. The city now has you switch sides on your own street, and says you no longer need to use those lots. If a sign on your block says otherwise, follow the sign.</p>
+<h3>Tickets and towing</h3>
+<p>A snow emergency ticket is <b>$42</b>, and your car can be towed. If it's gone, call (218) 730-5400.</p>
+<h3>Got a driveway? Use it.</h3>
+<p>A car in the driveway doesn't have to move. If yours is snowed in, <a href="/snow-plowing-duluth-mn/">book a Duluth plow</a> before the evening rush. If the plow has already buried your car at the curb, book a <a href="/car-dig-out-duluth/">car dig-out</a>.</p>`,
+    facts: [["4–8 pm", "Move to the plowed side"], ["$42", "Snow emergency ticket"], ["(218) 730-5400", "Towed vehicle line"]],
+    faq: [
+      ["What time do I have to move my car in a Duluth snow emergency?", "Between 4 and 8 p.m. on the day it's declared. Move to the side of the street that's been plowed."],
+      ["How do I know if Duluth declared a snow emergency?", "Sign up for Northland Alert to get a text, call or email. The city also posts it on its website and social media and tells local news."],
+      ["How many inches of snow is a snow emergency in Duluth?", "The city doesn't use a set number. It weighs the forecast, timing, type of snow and how fast it's falling."],
+      ["Do I still have to park in a snow emergency lot?", "No. The city says residents no longer need to move their cars to those lots."],
+      ["Can Duluth call a snow emergency on a Sunday?", "No. It can be declared any day except Sunday, when cars already switch sides from 4 to 8 p.m."],
+    ],
+    sources: [SRC.duluthEmergency, SRC.duluthAlerts, SRC.duluthNewRules, SRC.duluthParking, SRC.duluthFines],
+    related: ["snow-plowing-duluth-mn", "guides/duluth-winter-parking", "guides/when-will-duluth-plow-my-street", "car-dig-out-duluth"],
+  },
+  {
+    kind: "guide", published: "2026-12-30", slug: "guides/who-plows-my-road-hermantown", short: "Who plows my road in Hermantown?",
+    crumbs: [["Home", "/"], ["Guides", null], ["Who plows Hermantown roads", null]],
+    place: "Hermantown", title: "Who Plows My Road in Hermantown, MN? City, County or State",
+    description: "Which Hermantown roads the city, St. Louis County and MnDOT plow, what order the city goes in, when it starts, and who clears the ridge at the end of your driveway.",
+    h1: "Who plows my road in <em>Hermantown?</em>", h1Plain: "Who plows my road in Hermantown, MN?",
+    lead: "Three different crews plow Hermantown. Which one you're waiting on depends on your road, so find yours below before you call.",
+    localTitle: "Find <em>your road</em>",
+    local: `
+<table><thead><tr><th>Who plows it</th><th>Roads</th></tr></thead><tbody>
+<tr><td><b>City of Hermantown</b></td><td>Arrowhead, Stebner, Hermantown and Ugstad roads, Mall Drive, Anderson Road east of Stebner, and neighborhood streets</td></tr>
+<tr><td><b>St. Louis County</b></td><td>Maple Grove, Midway, Morris Thomas, LaVaque, Haines, Airport and St. Louis River roads, and the LaVaque bypass</td></tr>
+<tr><td><b>State (MnDOT)</b></td><td>Miller Trunk Highway (53), Highway 2 and Highway 194</td></tr></tbody></table>
+<p class="fine">From the city's snowplowing policy, posted in 2020. Not listed? Ask the city. Private roads and shared drives are usually up to the people who live on them.</p>
+<h3>What order does the city go in?</h3>
+<ol><li>Arrowhead, Stebner, Hermantown and Ugstad roads</li><li>Mall Drive, and Anderson Road east of Stebner</li><li>Neighborhood streets</li></ol>
+<p>If you live on a quiet side street, you're in the last group.</p>
+<h3>When does the city start?</h3>
+<p>Usually once there's <b>3 inches or more</b> on the road, or sooner for drifting or ice. If the snow starts after 4 p.m., plows head out at <b>4 a.m.</b> the next day. With less than 3 inches, streets may just get sand or a partial plow.</p>
+<h3>Who clears the end of my driveway?</h3>
+<p>Plan on doing it yourself. On county roads, St. Louis County says the snow its plows leave across a driveway is the property owner's job. If you can wait, clear it after the plow goes by so you only do it once.</p>
+<h3>The plow hit my mailbox</h3>
+<p>On a county road, the county fixes it if the plow itself hit a mailbox that was put in correctly. If flying snow knocked it over, that's on you. The county's road number is (218) 625-3800.</p>
+<h3>Don't push snow across the road</h3>
+<p>It's against state law on any of these roads, and that includes the ditch. Keep it on your own land.</p>
+<h3>Can't wait for your turn?</h3>
+<p>Get your driveway done on your schedule. <a href="/snow-plowing-hermantown-mn/">Book a plow in Hermantown</a> now, or pick a 2-hour window after the road crew usually comes through.</p>`,
+    facts: [["3\"", "When the city usually starts a full plow"], ["4 am", "Start time after an evening snow"], ["3 crews", "City, county and state"]],
+    faq: [
+      ["Who plows Maple Grove Road in Hermantown?", "St. Louis County. It also plows Midway, Morris Thomas, LaVaque, Haines and Airport roads."],
+      ["Who plows Miller Trunk Highway?", "The state. MnDOT plows Highway 53 (Miller Trunk), Highway 2 and Highway 194."],
+      ["When does Hermantown start plowing?", "Usually at 3 inches or more. If snow starts after 4 p.m., crews start at 4 a.m. the next day."],
+      ["Can I park on the street while I wait?", "Not overnight. Hermantown bans street parking from 2 to 10 a.m., November 1 through April 15."],
+    ],
+    sources: [SRC.hermantownPlow, SRC.countyPlow, SRC.hermantownCode, SRC.mndot],
+    related: ["snow-plowing-hermantown-mn", "snow-plowing-cost-hermantown-mn", "guides/twin-ports-winter-parking-rules", "learn/when-to-plow-during-a-snowstorm"],
+  },
+  {
+    kind: "guide", published: "2026-12-30", slug: "guides/cloquet-esko-overnight-parking", short: "Overnight parking: Cloquet & Esko",
+    crumbs: [["Home", "/"], ["Guides", null], ["Cloquet and Esko overnight parking", null]],
+    place: "Cloquet", title: "Cloquet & Esko Winter Overnight Parking Rules (2026–27)",
+    description: "Winter overnight street parking hours for Cloquet, Esko and Carlton: when the ban starts and ends, the exact hours, exceptions, and what happens if your car is out there.",
+    h1: "Overnight parking in <em>Cloquet &amp; Esko</em>", h1Plain: "Winter overnight parking in Cloquet and Esko, MN",
+    lead: "You can't leave a car on the street overnight in Cloquet or Esko from November through March, even when it hasn't snowed. The hours are different in each.",
+    localTitle: "The hours, <em>town by town</em>",
+    local: `
+<table><thead><tr><th>Town</th><th>Dates</th><th>No street parking</th></tr></thead><tbody>
+<tr><td><b>Cloquet</b></td><td>Nov 1 – Mar 31</td><td>Midnight–6 a.m.</td></tr>
+<tr><td><b>Esko</b> (Thomson Township)</td><td>Nov 1 – Mar 31</td><td>4–7 a.m.</td></tr>
+<tr><td><b>Carlton</b></td><td>Winter</td><td>3–6 a.m., as reported in 2023</td></tr></tbody></table>
+<h3>Cloquet</h3>
+<p>The rule covers streets and alleys. The one exception is a car at a business that's open between midnight and 2 a.m., unless an officer tells you to move. Cars left out can be tagged and towed. For questions, the police non-emergency number is (218) 879-1247.</p>
+<h3>Esko and Thomson Township</h3>
+<p>The township rule covers roads, streets, alleys, boulevards and sidewalks. A car parked there between 4 and 7 a.m. can be hauled away, and you don't get it back until the towing and storage are paid.</p>
+<h3>Carlton</h3>
+<p>We only have a 2023 news report for Carlton's hours, so check with the city before you count on them.</p>
+<h3>Having people over?</h3>
+<p>Guests can't leave cars at the curb overnight, so clear enough driveway for everyone. In Cloquet, major plowing usually starts between 3 and 4 a.m.</p>
+<h3>Make room off the street</h3>
+<p>Book a driveway plow in <a href="/snow-plowing-cloquet-mn/">Cloquet</a> or <a href="/snow-plowing-esko-mn/">Esko</a> before the evening. You pay per storm, only when it's done.</p>`,
+    facts: [["12–6 am", "Cloquet, Nov 1 – Mar 31"], ["4–7 am", "Esko, Nov 1 – Mar 31"], ["Snow or not", "The ban runs all winter"]],
+    faq: [
+      ["Can you park on the street overnight in Cloquet?", "Not from November 1 through March 31. Streets and alleys are off-limits from midnight to 6 a.m."],
+      ["Can you park on the street in Esko in winter?", "Not between 4 and 7 a.m. from November 1 through March 31."],
+      ["Does the parking ban apply if it hasn't snowed?", "Yes. In both Cloquet and Esko it runs every night of the season, whatever the weather."],
+      ["What happens if I leave my car on the street in Esko?", "It can be towed and held until you pay the towing and storage fees."],
+    ],
+    sources: [SRC.cloquetNow, SRC.cloquetPolice, SRC.cloquetFaq, SRC.eskoParking, SRC.carltonParking],
+    related: ["snow-plowing-cloquet-mn", "snow-plowing-esko-mn", "snow-plowing-cost-cloquet-mn", "guides/twin-ports-winter-parking-rules"],
+  },
+  {
+    kind: "guide", published: "2026-12-30", slug: "guides/proctor-sidewalk-snow-rules", short: "Proctor's 12-hour sidewalk rule",
+    crumbs: [["Home", "/"], ["Guides", null], ["Proctor sidewalk rules", null]],
+    place: "Proctor", title: "Proctor MN Sidewalk Snow Rules: You Get 12 Hours, Not 24",
+    description: "Proctor gives you 12 hours to clear snow and ice off the public sidewalk, half of what Duluth allows. Who's responsible, where snow can't go, and what a violation means.",
+    h1: "Proctor's <em>12-hour</em> sidewalk rule", h1Plain: "Proctor, MN sidewalk snow rules: the 12-hour rule", cta: "Get my sidewalk cleared",
+    lead: "Duluth gives you 24 hours to clear the sidewalk. Proctor gives you 12. Here's what the city code says and how to stay ahead of it.",
+    localTitle: "What Proctor <em>requires</em>",
+    local: `
+<h3>The deadline</h3>
+<p>Snow and ice left on a public sidewalk for more than <b>12 hours</b> counts as a public nuisance. If snow stops at 8 p.m., plan to have the walk clear by 8 the next morning.</p>
+<h3>Who has to do it</h3>
+<p>Both the owner and whoever lives there are responsible for the walk next to the property. If you rent, sort out with your landlord who's shoveling before it snows.</p>
+<h3>What happens if you don't</h3>
+<p>It's a petty misdemeanor, with a fine set by the city's fee schedule.</p>
+<h3>Where the snow can't go</h3>
+<p>Not onto the sidewalk, street or alley. That covers anyone you hire too. Pile it on your own yard.</p>
+<h3>How the towns compare</h3>
+<table><thead><tr><th>Town</th><th>Time to clear the sidewalk</th></tr></thead><tbody>
+<tr><td><b>Proctor</b></td><td>12 hours</td></tr><tr><td><b>Duluth</b></td><td>24 hours after snow stops</td></tr><tr><td><b>Superior, WI</b></td><td>24 hours after a snowfall</td></tr></tbody></table>
+<h3>At work when it stops snowing?</h3>
+<p>Book <a href="/snow-shoveling-duluth-mn/">shoveling</a> from your phone and get before and after photos when it's done. Need the driveway too? Add it to a <a href="/snow-plowing-proctor-mn/">Proctor plow</a> and you only pay the fees once.</p>`,
+    facts: [["12 hrs", "Proctor's limit"], ["24 hrs", "Duluth and Superior"], ["Owner + occupant", "Both are responsible"]],
+    faq: [
+      ["How long do I have to shovel my sidewalk in Proctor, MN?", "12 hours. After that, city code treats snow and ice on the public sidewalk as a nuisance."],
+      ["Do renters have to shovel in Proctor?", "City code makes both the owner and the occupant responsible for the sidewalk next to the property."],
+      ["Can I blow snow into the alley in Proctor?", "No. Snow from your lot can't go onto public sidewalks, streets or alleys, and that includes anyone you hire."],
+    ],
+    sources: [SRC.proctorCode, SRC.duluthSnow, SRC.superior],
+    related: ["snow-plowing-proctor-mn", "snow-shoveling-duluth-mn", "guides/duluth-sidewalk-snow-rules", "guides/twin-ports-winter-parking-rules"],
   },
 ];

@@ -140,7 +140,7 @@ footer a{display:block;color:rgba(244,241,234,.74);text-decoration:none;margin:8
 .callout{border-left:3px solid var(--amber);background:var(--panel);border-radius:0 14px 14px 0;padding:16px 20px;margin:20px 0}.callout p{margin:0!important}
 .toc{margin:0;padding:0;list-style:none}.toc li{margin:0;font-size:15px;border-top:1px solid var(--line)}.toc a{display:block;padding:10px 0;color:var(--mist);text-decoration:none}.toc a:hover{color:var(--amber)}
 @media (max-width:980px){.navlinks{display:none}}
-@media (max-width:860px){.hgrid.two,.money .wrap,.local,.room{grid-template-columns:minmax(0,1fr)}.money .wrap,.local{gap:36px}.side{position:static}.tocbox{display:none}.steps{grid-template-columns:1fr 1fr;row-gap:14px}.fgrid{grid-template-columns:1fr 1fr}.press .wrap{grid-template-columns:1fr 1fr;gap:18px 22px}.press .seen{grid-column:1/-1;font-size:22px}.press .seen br{display:none}.room{padding:44px 28px;align-items:start;gap:28px}
+@media (max-width:860px){.hgrid.two,.money .wrap,.local,.room{grid-template-columns:minmax(0,1fr)}.money .wrap,.local{gap:36px}.side{position:static}.tocbox{display:none}.steps{grid-template-columns:1fr 1fr;row-gap:14px}.fgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fgrid a{overflow-wrap:anywhere}.press .wrap{grid-template-columns:1fr 1fr;gap:18px 22px}.press .seen{grid-column:1/-1;font-size:22px}.press .seen br{display:none}.room{padding:44px 28px;align-items:start;gap:28px}
 .navbtn{display:none}nav .wrap{padding-bottom:8px}.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 16px 10px;padding:4px;border-radius:14px;background:#ECE6D9;border:1px solid var(--line)}.tabs a{display:grid;place-items:center;min-height:44px;border-radius:10px;font-weight:600;font-size:14.5px;text-decoration:none}.tabs a[aria-current]{background:#fff;box-shadow:0 1px 4px rgba(22,32,27,.14)}}
 @media (max-width:560px){section{padding:50px 0}.hero{padding:18px 0 40px}.ctas .btn{width:100%}.steps{grid-template-columns:1fr;row-gap:22px}.steps li{display:grid;grid-template-columns:46px 1fr;padding:16px 0 0}.steps b.n{grid-row:1/3;margin:0;font-size:42px}.steps p{grid-column:2}.list a{grid-template-columns:minmax(0,1fr) auto}.list .d{grid-column:1/-1;grid-row:2}h1{font-size:clamp(46px,14vw,66px)}.press .wrap{grid-template-columns:1fr}.road{margin-top:26px}.final{padding-bottom:64px}.paper{padding:24px 20px 18px}.prose table{font-size:14.5px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}html{scroll-behavior:auto}}
@@ -152,6 +152,7 @@ const ROAD = `<div class="road" aria-hidden="true"><svg viewBox="0 0 170 74"><de
 
 const isDriver = (p) => p.audience === "driver";
 const DRIVE = "/drive.html";
+const driveFor = (p) => (p.crew === "hand" ? DRIVE + "?crew=hand" : DRIVE); // opens the snowblower / shovel tab
 const by = (all, kind) => all.filter((p) => p.kind === kind);
 const toc = (html) => [...html.matchAll(/<h2 id="([^"]+)">([^<]+)<\/h2>/g)].map((m) => [m[1], m[2]]);
 const words = (html) => html.replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length;
@@ -221,7 +222,7 @@ function head(page, ld) {
 <meta property="og:title" content="${esc(page.ogTitle || page.title)}" />
 <meta property="og:description" content="${esc(page.description)}" />
 <meta property="og:url" content="${url(page.slug)}" />
-<meta property="og:image" content="${SITE}/${page.slug === "plow-jobs-duluth-mn" ? "share-driver" : "share-customer"}.png" />
+<meta property="og:image" content="${SITE}/${page.crew === "hand" ? "og-image" : page.slug === "plow-jobs-duluth-mn" ? "share-driver" : "share-customer"}.png" />
 <meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 ${["guide", "article"].includes(page.kind) ? `<meta property="article:modified_time" content="${ISO}" />\n` : ""}<meta name="geo.region" content="${page.geoRegion || "US-MN"}" />
@@ -236,20 +237,21 @@ ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x)}</script
 <nav aria-label="Main"><div class="wrap">
   <a class="logo" href="/">${LOGO}DRIFT</a>
   <div class="navlinks"><a href="/#how">How it works</a><a href="/snow-plowing-cost-duluth/">Pricing</a><a href="/#area">Service area</a><a href="/faq/">FAQ</a><a href="/learn/">Learn</a><a class="earn" href="${DRIVE}">Earn with DRIFT</a></div>
-  <div class="navend"><a class="signin" href="/?signin=1">Sign in</a>${isDriver(page) ? `<a class="navbtn" href="${DRIVE}">Start driving</a>` : `<a class="navbtn" href="${APP}">See my price</a>`}</div>
+  <div class="navend"><a class="signin" href="/?signin=1">Sign in</a>${isDriver(page) ? `<a class="navbtn" href="${driveFor(page)}">${page.crew === "hand" ? "Sign up" : "Start driving"}</a>` : `<a class="navbtn" href="${APP}">See my price</a>`}</div>
 </div><div class="tabs"><a href="/"${isDriver(page) ? "" : ' aria-current="true"'}>Get a plow</a><a href="${DRIVE}"${isDriver(page) ? ' aria-current="true"' : ""}>Earn with DRIFT</a></div></nav>`;
 }
 
 function hero(page, crumbs) {
   const driver = isDriver(page), longform = ["guide", "article"].includes(page.kind);
-  const ctaHref = driver ? DRIVE : { "car-dig-out-duluth": "/?go=digout", "jump-start-duluth": "/?go=jumpstart" }[page.slug] || APP;
+  const ctaHref = driver ? driveFor(page) : { "car-dig-out-duluth": "/?go=digout", "jump-start-duluth": "/?go=jumpstart" }[page.slug] || APP;
   const plain = ["faq", "hub", "legal", "notfound"].includes(page.kind), receipt = !!page.prices;
-  const under = driver ? "80% of every offer, plus $10 a job and all your tips. Free to join." : "No contract. You're charged only when it's done.";
+  const under = page.under ? page.under : driver ? "80% of every offer, plus $10 a job and all your tips. Free to join." : "No contract. You're charged only when it's done.";
   return `<header class="hero">${TOPO}<div class="wrap hgrid${receipt ? " two" : ""}">
   <div>
   <div class="crumbs">${crumbs.map(([n, h]) => (h ? `<a href="${h}">${esc(n)}</a>` : `<span>${esc(n)}</span>`)).join(" &nbsp;/&nbsp; ")}</div>
   <h1>${page.h1}</h1>
   <p class="lead">${page.lead}</p>
+  ${page.sideNow ? `<div class="callout" style="max-width:560px;margin:0 0 22px;font-size:18px"><p id="asp-now">${page.sideNow}</p></div>` : ""}
   ${plain ? "" : `<div class="ctas"><a class="btn" href="${ctaHref}">${esc(page.cta || (driver ? "Start driving" : "See my price"))}</a></div>
   <p class="under">${under}</p>`}
   ${longform ? `<div class="updated">Updated ${LABEL}${page.body ? ` · ${Math.max(2, Math.round(words(page.body) / 230))} min read` : ""}</div>` : ""}
@@ -311,7 +313,7 @@ function articleSection(page) {
     ${t.length > 2 ? `<div class="tocbox"><h3 style="margin-bottom:10px">In this guide</h3><ul class="toc">${t.map(([id, l]) => `<li><a href="#${id}">${esc(l)}</a></li>`).join("")}</ul></div>` : ""}
     ${page.facts?.length ? `<div class="facts">${page.facts.map(([b, s]) => `<div class="fact"><b>${esc(b)}</b><span>${s}</span></div>`).join("")}</div>` : ""}
     <div class="card">${isDriver(page)
-      ? `<div style="font-weight:700;font-size:17px">Have a plow?</div><p style="color:var(--mist);font-size:14.5px;margin:6px 0 14px">See open jobs and what they pay before you sign anything.</p><a class="btn sm" style="width:100%" href="${DRIVE}">Earn with DRIFT</a>`
+      ? `<div style="font-weight:700;font-size:17px">${page.crew === "hand" ? "Have a snowblower or shovel?" : "Have a plow?"}</div><p style="color:var(--mist);font-size:14.5px;margin:6px 0 14px">See open jobs and what they pay before you sign anything.</p><a class="btn sm" style="width:100%" href="${driveFor(page)}">Earn with DRIFT</a>`
       : `<div style="font-weight:700;font-size:17px">Need a plow?</div><p style="color:var(--mist);font-size:14.5px;margin:6px 0 14px">Map your driveway once and book every storm in a tap. No contract.</p><a class="btn sm" style="width:100%" href="${APP}">Map my driveway</a>`}</div>
   </aside>
 </div></section>`;
@@ -381,7 +383,9 @@ function nearSection(page, all) {
 }
 
 function finalSection(page) {
-  const [a, b, p, cta, href] = isDriver(page)
+  const [a, b, p, cta, href] = page.crew === "hand"
+    ? ["Your shovel.", "Your call.", "See open jobs and what they pay first. Sign-up takes about 2 minutes.", "Sign up to shovel", driveFor(page)]
+    : isDriver(page)
     ? ["Your plow.", "Your call.", "See open jobs and what they pay before any paperwork. Set up when you're ready.", "Start driving", DRIVE]
     : ["Snow's coming.", "Beat the rush.", "Map your driveway in two minutes. It's free until you book your first plow.", "See my price", APP];
   return `<section class="final"><div class="wrap"><div class="room"><div><h2>${a} <em>${b}</em></h2><p class="sub">${p}</p></div><a class="btn" href="${href}">${cta}</a></div></div></section>`;
@@ -396,8 +400,8 @@ function footer(all) {
       <p style="margin:14px 0 0"><a href="/about/" style="display:inline;margin-right:14px">About</a><a href="/contact/" style="display:inline;margin-right:14px">Contact</a><a href="/faq/" style="display:inline;margin-right:14px">FAQ</a><a href="/learn/" style="display:inline">Learning center</a></p>
       <p style="margin:10px 0 0;font-size:13px"><a href="/terms/" style="display:inline;margin-right:14px">Terms</a><a href="/privacy/" style="display:inline">Privacy</a></p></div>
     <div><p class="fh">Areas</p>${cities.map((c) => `<a href="/${c.slug}/">${esc(c.short)}</a>`).join("")}</div>
-    <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/drive.html">Earn with DRIFT</a></div>
-    <div><p class="fh">Learn</p>${learn.slice(0, 11).map((g) => `<a href="/${g.slug}/">${esc(g.short)}</a>`).join("")}<a href="/learn/">All guides →</a></div>
+    <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/snow-shoveling-jobs-duluth-mn/">Shoveling jobs</a><a href="/drive.html">Earn with DRIFT</a></div>
+    <div><p class="fh">Learn</p>${learn.slice(0, 16).map((g) => `<a href="/${g.slug}/">${esc(g.short)}</a>`).join("")}<a href="/learn/">All guides →</a></div>
   </div>
 </div></footer>
 </body>
