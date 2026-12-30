@@ -425,7 +425,7 @@ const SHARE = {
 const SPOTS = [["facebook", "Facebook"], ["nextdoor", "Nextdoor"], ["text", "Text"], ["other", "Other"]];
 const slugOf = (t, max) => t.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, max).replace(/^-|-$/g, "");
 // "drivers-facebook" reads as "Drivers · Facebook". Older links keep the name they were made with.
-const sourceName = (s) => { const m = /^(customers|drivers)-(.+)$/.exec(s || ""); if (!m) return s; const w = (SPOTS.find(([k]) => k === m[2]) || [])[1] || m[2].replace(/-/g, " "); return `${m[1] === "drivers" ? "Drivers" : "Customers"} · ${w[0].toUpperCase()}${w.slice(1)}`; };
+const sourceName = (s) => { const m = /^(customers|drivers)-(.+)$/.exec(s || ""); if (!m) return /^page-/.test(s || "") ? `Google or direct: ${s.slice(5).replace(/-/g, " ")}` : s; const w = (SPOTS.find(([k]) => k === m[2]) || [])[1] || m[2].replace(/-/g, " "); return `${m[1] === "drivers" ? "Drivers" : "Customers"} · ${w[0].toUpperCase()}${w.slice(1)}`; };
 function ShareKit() {
   const ui = useUi(), [who, setWho] = useState("customers"), [spot, setSpot] = useState("facebook"), [name, setName] = useState("");
   const k = SHARE[who], tag = spot === "other" ? slugOf(name, 28) : spot, ref = tag && `${who}-${tag}`, link = ref ? `${SITE}${k.path}?ref=${ref}` : "";

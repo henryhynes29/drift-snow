@@ -143,6 +143,7 @@ footer a{display:block;color:rgba(244,241,234,.74);text-decoration:none;margin:8
 @media (max-width:860px){.hgrid.two,.money .wrap,.local,.room{grid-template-columns:minmax(0,1fr)}.money .wrap,.local{gap:36px}.side{position:static}.tocbox{display:none}.steps{grid-template-columns:1fr 1fr;row-gap:14px}.fgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fgrid a{overflow-wrap:anywhere}.press .wrap{grid-template-columns:1fr 1fr;gap:18px 22px}.press .seen{grid-column:1/-1;font-size:22px}.press .seen br{display:none}.room{padding:44px 28px;align-items:start;gap:28px}
 .navbtn{display:none}nav .wrap{padding-bottom:8px}.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 16px 10px;padding:4px;border-radius:14px;background:#ECE6D9;border:1px solid var(--line)}.tabs a{display:grid;place-items:center;min-height:44px;border-radius:10px;font-weight:600;font-size:14.5px;text-decoration:none}.tabs a[aria-current]{background:#fff;box-shadow:0 1px 4px rgba(22,32,27,.14)}}
 @media (max-width:560px){section{padding:50px 0}.hero{padding:18px 0 40px}.ctas .btn{width:100%}.steps{grid-template-columns:1fr;row-gap:22px}.steps li{display:grid;grid-template-columns:46px 1fr;padding:16px 0 0}.steps b.n{grid-row:1/3;margin:0;font-size:42px}.steps p{grid-column:2}.list a{grid-template-columns:minmax(0,1fr) auto}.list .d{grid-column:1/-1;grid-row:2}h1{font-size:clamp(46px,14vw,66px)}.press .wrap{grid-template-columns:1fr}.road{margin-top:26px}.final{padding-bottom:64px}.paper{padding:24px 20px 18px}.prose table{font-size:14.5px}}
+.bar{display:none}@media (max-width:860px){.bar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:block;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(247,244,237,.94);border-top:1px solid var(--line);transform:translateY(110%);visibility:hidden;transition:transform .2s,visibility .2s}.bar.on{transform:none;visibility:visible}.bar .btn{width:100%;min-height:50px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}html{scroll-behavior:auto}}
 `;
 const LOGO = `<span class="mark"><svg width="26" height="26" viewBox="0 0 52 52" fill="none" aria-hidden="true"><path d="M14 10 L28 10 Q42 10 42 26 Q42 42 28 42 L14 42 Z" fill="#F4F1EA"/><path d="M22 18 L27 18 Q33 18 33 26 Q33 34 27 34 L22 34 Z" fill="#2F6E57"/><path d="M21 31 L34 23" stroke="#FFB020" stroke-width="3.4" stroke-linecap="round"/><circle cx="34.5" cy="22.6" r="1.9" fill="#FFB020"/></svg></span>`;
@@ -246,6 +247,7 @@ ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x)}</script
 function hero(page, crumbs) {
   const driver = isDriver(page), longform = ["guide", "article"].includes(page.kind);
   const ctaHref = driver ? driveFor(page) : { "car-dig-out-duluth": "/?go=digout", "jump-start-duluth": "/?go=jumpstart" }[page.slug] || APP;
+  const guideCta = longform && !driver ? "See my plowing price" : null; // on a parking or rules page, "my price" alone doesn't say for what
   const plain = ["faq", "hub", "legal", "notfound"].includes(page.kind), receipt = !!page.prices;
   const under = page.under ? page.under : driver ? "80% of every offer, plus $10 a job and all your tips. Free to join." : "No contract. You're charged only when it's done.";
   return `<header class="hero">${TOPO}<div class="wrap hgrid${receipt ? " two" : ""}">
@@ -254,7 +256,7 @@ function hero(page, crumbs) {
   <h1>${page.h1}</h1>
   <p class="lead">${page.lead}</p>
   ${page.sideNow ? `<div class="callout" style="max-width:560px;margin:0 0 22px;font-size:18px"><p id="asp-now">${page.sideNow}</p></div>` : ""}
-  ${plain ? "" : `<div class="ctas"><a class="btn" href="${ctaHref}">${esc(page.cta || (driver ? "Start driving" : "See my price"))}</a></div>
+  ${plain ? "" : `<div class="ctas"><a class="btn" href="${ctaHref}">${esc(page.cta || guideCta || (driver ? "Start driving" : "See my price"))}</a></div>
   <p class="under">${under}</p>`}
   ${longform ? `<div class="updated">Updated ${LABEL}${page.body ? ` · ${Math.max(2, Math.round(words(page.body) / 230))} min read` : ""}</div>` : ""}
   ${receipt ? ROAD : ""}
@@ -403,7 +405,7 @@ function footer(all) {
       <p style="margin:14px 0 0"><a href="/about/" style="display:inline;margin-right:14px">About</a><a href="/contact/" style="display:inline;margin-right:14px">Contact</a><a href="/faq/" style="display:inline;margin-right:14px">FAQ</a><a href="/learn/" style="display:inline">Learning center</a></p>
       <p style="margin:10px 0 0;font-size:13px"><a href="/terms/" style="display:inline;margin-right:14px">Terms</a><a href="/privacy/" style="display:inline">Privacy</a></p></div>
     <div><p class="fh">Areas</p>${cities.map((c) => `<a href="/${c.slug}/">${esc(c.short)}</a>`).join("")}</div>
-    <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/snowblower-jobs-duluth-mn/">Snowblower jobs</a><a href="/snow-shoveling-jobs-duluth-mn/">Shoveling jobs</a><a href="/drive.html">Earn with DRIFT</a></div>
+    <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/plow-jobs-superior-wi/">Plow jobs in Superior</a><a href="/snowblower-jobs-duluth-mn/">Snowblower jobs</a><a href="/snow-shoveling-jobs-duluth-mn/">Shoveling jobs</a><a href="/drive.html">Earn with DRIFT</a></div>
     <div><p class="fh">Learn</p>${learn.slice(0, 16).map((g) => `<a href="/${g.slug}/">${esc(g.short)}</a>`).join("")}<a href="/learn/">All guides →</a></div>
   </div>
 </div></footer>
@@ -411,6 +413,16 @@ function footer(all) {
 </html>
 `;
 }
+
+// Phones: the page's main button follows you once the top one scrolls away, and steps aside for the closing panel.
+function stickyBar(page) {
+  if (["faq", "hub", "legal", "notfound"].includes(page.kind)) return "";
+  return `<div class="bar" aria-hidden="true"><a class="btn" tabindex="-1" href=""></a></div>
+<script>(function(){var b=document.querySelector(".bar"),m=document.querySelector(".hero .btn"),f=document.querySelector(".final"),a=b.firstChild;if(!m||!f||!window.IntersectionObserver)return;a.href=m.getAttribute("href");a.textContent=m.textContent;var top=true,end=false;function set(){b.classList.toggle("on",!top&&!end)}new IntersectionObserver(function(e){top=e[0].isIntersecting||e[0].boundingClientRect.top>0;set()}).observe(m);new IntersectionObserver(function(e){end=e[0].isIntersecting||e[0].boundingClientRect.top<0;set()}).observe(f)})()</script>`;
+}
+// Remembers which page (or ?ref= link) first brought someone in, so sign-ups show it on the owner dashboard.
+// Same key and clean-up as src/main.jsx. Skipped when they came from another DRIFT page.
+const sourceScript = (page) => `<script>(function(){try{var r=(new URLSearchParams(location.search).get("ref")||"").toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,40);if(!r&&document.referrer.indexOf(location.origin)!==0)r="${page.ref || ("page-" + page.slug.split("/").pop()).slice(0, 40)}";if(r&&!localStorage.getItem("drift.ref"))localStorage.setItem("drift.ref",r)}catch(e){}})()</script>`;
 
 function layout(page, all) {
   const crumbs = page.crumbs || [["Home", "/"], [page.short || page.h1Plain, null]];
@@ -424,7 +436,7 @@ function layout(page, all) {
     if (page.kind !== "guide") parts.push(servicesSection(page, all));
     parts.push(faqSection(page), relatedSection(page, all));
   }
-  parts.push(nearSection(page, all), finalSection(page), footer(all));
+  parts.push(nearSection(page, all), finalSection(page), footer(all).replace("</body>", `${stickyBar(page)}\n${sourceScript(page)}\n</body>`));
   return parts.join("\n\n");
 }
 

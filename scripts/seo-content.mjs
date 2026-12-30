@@ -87,8 +87,8 @@ export const PAGES = [
     priceFrom: estimateRange(SIZES[0].sqft).lo,
     localTitle: "Snow removal built for <em>Duluth</em>",
     local: `
-<p><b>Looking for a snow plow in Duluth?</b> DRIFT connects you with independent local operators who have plow trucks and snowblowers. They see your request on their phones, accept it, and head over. You don't have to call around or sign a contract.</p>
-<p>Duluth gets about <b>90 inches of snow</b> in a normal winter, and it swings hard: a record 140.1 inches in 2022–23, then 38.7 the very next winter. A seasonal contract charges the same either way. With DRIFT you pay for the storms that actually happen.</p>
+<p><b>Looking for a snow plow in Duluth?</b> DRIFT connects you with independent local operators who have plow trucks and snowblowers. They see your request on their phones, accept it, and head over. You don't have to call around or sign a contract. <a href="/learn/my-plow-guy-didnt-show-up/">Did your plow guy not show up?</a> Start here.</p>
+<p>Duluth gets about <b>90 inches of snow</b> in a normal winter, and it swings hard: a record 140.1 inches in 2022–23, then 38.7 the very next winter. A seasonal contract charges the same either way. With DRIFT you pay for the storms that actually happen. <a href="/learn/per-storm-vs-seasonal-snow-plowing-contract/">Compare per-storm and seasonal prices</a>.</p>
 <p><b>Hills are part of the price, not a surprise.</b> When you set up, you mark how steep your driveway is. Steeper drives get a slightly higher suggested price so drivers want the job. Mark retaining walls, curbs, wells and spots that ice over too. The driver sees all of it before they accept.</p>
 <p><b>Snow stays on your property.</b> It's against city rules to push snow into the street or alley, so the pile goes in your yard. Want it in a certain spot? Add a note for your driver when you book.</p>
 <p><b>The ridge the city plow leaves is yours to clear.</b> Duluth says the snow at the bottom of the driveway is the owner's job, and the city's goal for residential streets is one lane open within 48 hours after the snow stops. If the plow hasn't come by yet, you may want to time your booking after it does. <a href="/guides/when-will-duluth-plow-my-street/">See when Duluth plows your street</a>.</p>
@@ -103,7 +103,7 @@ export const PAGES = [
       ["Do you do snow removal or just plowing?", `Both. Plow trucks clear driveways and garage aprons, and drivers with snowblowers and shovels clear sidewalks, steps and walkways. You can also book a <a href="/car-dig-out-duluth/">car dig-out</a> or a <a href="/sidewalk-snow-removal-duluth/">sidewalk clearing</a> on its own.`],
       COMMON_FAQ.contract, COMMON_FAQ.who,
       ["Can I schedule plowing before a storm?", "Yes. Pick a day and a 2-hour window up to 6 days ahead. Your card is held when you book and charged only when the job is done."],
-      ["The city plow blocked my driveway. Who clears it?", `The property owner. Duluth says snow at the bottom of the driveway is the owner's responsibility, even when the city plow put it there. Outline the end of your driveway on your map and it gets cleared with the rest. If your car is stuck behind the ridge, book a <a href="/car-dig-out-duluth/">car dig-out</a>.`],
+      ["The city plow blocked my driveway. Who clears it?", `The property owner. Duluth says snow at the bottom of the driveway is the owner's responsibility, even when the city plow put it there. Outline the end of your driveway on your map and it gets cleared with the rest. If your car is stuck behind the ridge, book a <a href="/car-dig-out-duluth/">car dig-out</a>. Dead battery too? Book a <a href="/jump-start-duluth/">jump-start</a>.`],
     ],
     sources: [SRC.normals, SRC.records, SRC.seasons, SRC.duluthSnow, SRC.duluthFaq, SRC.duluthParking],
     costPage: "snow-plowing-cost-duluth",
@@ -425,7 +425,8 @@ ${SIDE_SCRIPT}
 <h3>Per storm vs. a seasonal contract</h3>
 <p>Duluth averages about 90 inches of snow a winter, but it swings a lot. The 2022–23 winter set the record at 140.1 inches. The next one brought 38.7. A seasonal contract charges the same no matter what. Paying per storm means a light winter costs you less, and you're never locked in.</p>
 <h3>What's included in the price</h3>
-<p>Your offer, a <b>$10 call-out fee</b> that goes to the driver, and a <b>$5 booking fee</b>. Drivers keep 80% of your offer plus the call-out and every tip. You're charged only after the job is done.</p>`,
+<p>Your offer, a <b>$10 call-out fee</b> that goes to the driver, and a <b>$5 booking fee</b>. Drivers keep 80% of your offer plus the call-out and every tip. You're charged only after the job is done.</p>
+<p>Ready to book? See <a href="/snow-plowing-duluth-mn/">snow plowing in Duluth</a>. Pricing another town? Try <a href="/snow-plowing-cost-superior-wi/">Superior</a>, <a href="/snow-plowing-cost-hermantown-mn/">Hermantown</a> or <a href="/snow-plowing-cost-cloquet-mn/">Cloquet</a>.</p>`,
     facts: [["90\"", "Normal Duluth snowfall per winter, 1991–2020"], ["140\"", "Duluth's snowiest winter, 2022–23"], ["+15–50%", "For deep snow (4\"+)"]],
     drivewayFrom: DRIVEWAY_FROM,
     faq: [
@@ -456,7 +457,8 @@ ${SIDE_SCRIPT}
 <h3>Per storm vs. a seasonal contract</h3>
 <p>A seasonal contract charges the same in a light winter as a heavy one. Paying per storm means you only pay for the snow that falls, and you're never locked in.</p>
 <h3>What's included</h3>
-<p>Your offer, a <b>$10 call-out fee</b> to the driver, and a <b>$5 booking fee</b>. You're charged only after the job is done, and the sidewalk can go on the same trip to beat Superior's 24-hour rule.</p>`,
+<p>Your offer, a <b>$10 call-out fee</b> to the driver, and a <b>$5 booking fee</b>. You're charged only after the job is done, and the sidewalk can go on the same trip to beat Superior's 24-hour rule.</p>
+<p>Ready to book? See <a href="/snow-removal-superior-wi/">snow removal in Superior</a>.</p>`,
     facts: [["24 hrs", "To clear your sidewalk (Superior ordinance 106-10)"], ["+15–50%", "For deep snow (4\"+)"], ["$0", "Contract or monthly fee"]],
     drivewayFrom: DRIVEWAY_FROM,
     faq: [
@@ -487,7 +489,8 @@ ${SIDE_SCRIPT}
 <h3>Per storm vs. a seasonal contract</h3>
 <p>With about 90 inches in a normal year it's tempting to lock in a contract, but a contract charges the same in a light winter too. Paying per storm means you only pay for the snow that falls.</p>
 <h3>What's included</h3>
-<p>Your offer, a <b>$10 call-out fee</b> to the driver, and a <b>$5 booking fee</b>. You're charged only after the job is done.</p>`,
+<p>Your offer, a <b>$10 call-out fee</b> to the driver, and a <b>$5 booking fee</b>. You're charged only after the job is done.</p>
+<p>Ready to book? See <a href="/snow-plowing-hermantown-mn/">snow plowing in Hermantown</a>.</p>`,
     facts: [["90\"", "Normal snowfall at the airport, next door"], ["½ rate", "Per sq ft once a big driveway passes $50"], ["+15–50%", "For deep snow (4\"+)"]],
     drivewayFrom: DRIVEWAY_FROM,
     faq: [
@@ -518,7 +521,8 @@ ${SIDE_SCRIPT}
 <h3>Per storm vs. a seasonal contract</h3>
 <p>A contract charges the same in a light winter as a heavy one. Paying per storm means you only pay for the snow that falls, and there's no commitment.</p>
 <h3>What's included</h3>
-<p>Your offer, a <b>$10 call-out fee</b> to the driver, and a <b>$5 booking fee</b>. You're charged only after the job is done.</p>`,
+<p>Your offer, a <b>$10 call-out fee</b> to the driver, and a <b>$5 booking fee</b>. You're charged only after the job is done.</p>
+<p>Ready to book? See <a href="/snow-plowing-cloquet-mn/">snow plowing in Cloquet</a>.</p>`,
     facts: [["71\"", "Cloquet snowfall in a normal winter"], ["Nov 1 – Mar 31", "No overnight street parking"], ["+15–50%", "For deep snow (4\"+)"]],
     drivewayFrom: DRIVEWAY_FROM,
     faq: [
@@ -659,7 +663,7 @@ ${SIDE_SCRIPT}
 <h3>Tickets and towing</h3>
 <p>A snow emergency ticket is <b>$42</b>, and your car can be towed. If it's gone, call (218) 730-5400.</p>
 <h3>Got a driveway? Use it.</h3>
-<p>A car in the driveway doesn't have to move. If yours is snowed in, <a href="/snow-plowing-duluth-mn/">book a Duluth plow</a> before the evening rush. If the plow has already buried your car at the curb, book a <a href="/car-dig-out-duluth/">car dig-out</a>.</p>`,
+<p>A car in the driveway doesn't have to move. If yours is snowed in, <a href="/snow-plowing-duluth-mn/">book snow plowing in Duluth</a> before the evening rush. If the plow has already buried your car at the curb, book a <a href="/car-dig-out-duluth/">car dig-out</a>.</p>`,
     facts: [["4–8 pm", "Move to the plowed side"], ["$42", "Snow emergency ticket"], ["(218) 730-5400", "Towed vehicle line"]],
     faq: [
       ["What time do I have to move my car in a Duluth snow emergency?", "Between 4 and 8 p.m. on the day it's declared. Move to the side of the street that's been plowed."],
