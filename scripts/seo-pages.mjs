@@ -405,7 +405,7 @@ function footer(all) {
       <p style="margin:14px 0 0"><a href="/about/" style="display:inline;margin-right:14px">About</a><a href="/contact/" style="display:inline;margin-right:14px">Contact</a><a href="/faq/" style="display:inline;margin-right:14px">FAQ</a><a href="/learn/" style="display:inline">Learning center</a></p>
       <p style="margin:10px 0 0;font-size:13px"><a href="/terms/" style="display:inline;margin-right:14px">Terms</a><a href="/privacy/" style="display:inline">Privacy</a></p></div>
     <div><p class="fh">Areas</p>${cities.map((c) => `<a href="/${c.slug}/">${esc(c.short)}</a>`).join("")}</div>
-    <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/snowblower-jobs-duluth-mn/">Snowblower jobs</a><a href="/snow-shoveling-jobs-duluth-mn/">Shoveling jobs</a><a href="/drive.html">Earn with DRIFT</a></div>
+    <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/plow-jobs-superior-wi/">Plow jobs in Superior</a><a href="/snowblower-jobs-duluth-mn/">Snowblower jobs</a><a href="/snow-shoveling-jobs-duluth-mn/">Shoveling jobs</a><a href="/drive.html">Earn with DRIFT</a></div>
     <div><p class="fh">Learn</p>${learn.slice(0, 16).map((g) => `<a href="/${g.slug}/">${esc(g.short)}</a>`).join("")}<a href="/learn/">All guides →</a></div>
   </div>
 </div></footer>
