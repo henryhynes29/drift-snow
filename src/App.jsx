@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, createContext, useContext, useReducer } from "react";
 import { MAP_ENABLED, hazardsChecked, walkChecked, hazardLabels, shovelMapUrl, SHOVEL_COLOR } from "./mapConfig.js";
-import { readExtras, splitMoney, extraLabel, isShovel, shovelSqft, saltAdd, partsOpenAt, EXTRA_JOB, SPLIT_AFTER_MIN } from "../api/_extras.js";
+import { readExtras, splitMoney, extraLabel, isShovel, shovelSqft, saltAdd, partsOpenAt, EXTRA_JOB, SPLIT_AFTER_MIN, OFFER_MAX } from "../api/_extras.js";
 // The map library is big (~1.6 MB) — load it only when a map is actually on screen.
 const MapDesignerLazy = React.lazy(() => import("./PropertyMap.jsx"));
 const LiveMapLazy = React.lazy(() => import("./PropertyMap.jsx").then((m) => ({ default: m.LiveMap })));
@@ -152,7 +152,7 @@ const PRICING = {
 const CALLOUT_FEE = 10;     // flat, goes entirely to the driver
 const DRIFT_FEE = 5;        // DRIFT's booking fee
 const DRIVER_SHARE = 0.80;  // of the customer's offer
-const OFFER_MIN = 10, OFFER_MAX = 500, OFFER_STEP = 2;
+const OFFER_MIN = 10, OFFER_STEP = 2;   // OFFER_MAX is in api/_extras.js, shared with the server
 const OFFER_TIERS = [
   { id: "standard", label: "Standard", mult: 1.00, note: "Fair rate" },
   { id: "recommended", label: "Recommended", mult: 1.15, note: "Faster pickup" },
@@ -459,7 +459,7 @@ const awayKey = (o) => `${o.jobId}${isGoing(o) ? ":going" : ""}`;   // leaving a
 let midBooking = false;   // a booking step is open on Home: never swap the screen out from under it
 // Auto-plow is off for now: hidden from customers, and api/_weather.js doesn't send its alerts.
 const AUTO_PLOW_ON = false;
-const ADMIN_ROUTE = typeof window !== "undefined" && ["admin", "ops"].some((k) => new URLSearchParams(window.location.search).has(k));
+const ADMIN_ROUTE = typeof window !== "undefined" && (/^\/owner\/?$/.test(window.location.pathname) || ["admin", "ops"].some((k) => new URLSearchParams(window.location.search).has(k)));
 
 // Came from the "Earn with DRIFT" page (/?drive=1): open straight into driver sign-up.
 // &crew=hand opens the snowblower / shovel tab. Remembered in case they leave to confirm an email.
@@ -2395,16 +2395,18 @@ function RiderHome({ go, plows = [], onTrack }) {
   const shovelRec = quoteJob({ jobType: "sidewalk", property: prop, salt, depth });
   const shovelAdd = (salted) => quoteJob({ jobType: "sidewalk", property: prop, salt: salted, depth }).suggested;
   const carAdd = quoteJob({ jobType: "digout", property: prop, depth }).standardOffer;
-  // The plow, shoveling and dig-out share one $500 limit, and the plow always keeps at least the minimum.
+  // The plow, shoveling and dig-out share one limit (OFFER_MAX). Adding one never lowers another:
+  // a job over the limit can't be booked here (tooBig).
   const carPart = addCar ? carAdd : 0;
-  const shovelNow = Math.min(OFFER_MAX - OFFER_MIN - carPart, shovelOffer ?? shovelRec.suggested);
+  const shovelNow = shovelOffer ?? shovelRec.suggested;
   const extras = jobType !== "driveway" ? [] : [
     ...(addShovel && walkSqft > 0 ? [{ type: "shovel", offer: shovelNow, sqft: walkSqft, salt }] : []),
     ...(addCar ? [{ type: "digout", offer: carAdd, sqft: 0, salt: false }] : []),
   ];
   const extrasOffer = extras.reduce((sum, x) => sum + x.offer, 0);
   const mainMax = Math.max(OFFER_MIN, OFFER_MAX - extrasOffer);
-  const mainOffer = Math.min(mainMax, offer ?? qRec.suggested);      // the plow's part of the offer
+  const mainOffer = offer ?? qRec.suggested;      // the plow's part of the offer
+  const tooBig = mainOffer + extrasOffer > OFFER_MAX;
   const qBase = { ...withOffer(qRec, mainOffer + extrasOffer), extras, plowOffer: mainOffer, low: mainOffer < qRec.standardOffer };
   // A referral reward the user has earned takes precedence over a first-plow
   // promo; otherwise fall back to a stored first-plow promo (FOX21/NOTIFY).
@@ -2719,7 +2721,7 @@ function RiderHome({ go, plows = [], onTrack }) {
                 <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, marginTop: 18 }}>
                   <div>
                     <div style={{ font: `500 13px ${FB}`, color: C.mist }}>{offer != null && mainOffer !== qRec.suggested ? "Your price" : "Total price"}</div>
-                    <div style={{ font: `800 58px/.92 ${FD}`, color: C.ice, letterSpacing: "-.005em", marginTop: 4 }} aria-live="polite">${animPrice}</div>
+                    <div style={{ font: `800 58px/.92 ${FD}`, color: C.ice, letterSpacing: "-.005em", marginTop: 4 }} aria-live="polite">{tooBig ? "Quote" : `$${animPrice}`}</div>
                   </div>
                   {!NO_DEPTH.includes(jobType) && (
                     <button onClick={() => setDepthOpen(v => !v)} aria-expanded={depthOpen} aria-label={`Snow depth: ${depthById(depth).label}. Change`} style={{ display: "flex", alignItems: "center", gap: 7,
@@ -2819,6 +2821,9 @@ function RiderHome({ go, plows = [], onTrack }) {
                 <div style={{ marginTop: 12 }}>
                   {needsHazards
                     ? <Btn full onClick={markHazards}>Mark hazards to book · 1 min</Btn>
+                    : tooBig
+                    ? <div role="note" style={{ padding: "13px 14px", borderRadius: 14, background: C.amber + "12", border: `1px solid ${C.amber}55`, font: `400 14px/1.45 ${FB}`, color: C.ice }}>
+                        <b>This one's too big to book in the app.</b> Take something off, or email <a href="mailto:driftplowing@gmail.com?subject=Quote%20for%20a%20big%20lot" style={{ color: C.amber }}>driftplowing@gmail.com</a> and we'll price it for you.</div>
                     : <Btn full onClick={guard(startRequest)} id="send-offer" kind={schedAt ? "primary" : "good"} style={{ minHeight: 58, fontSize: 17 }}>
                         {bookLabel}</Btn>}
                 </div>
@@ -2832,7 +2837,7 @@ function RiderHome({ go, plows = [], onTrack }) {
                 )}
 
                 {/* two quiet links: change the offer, or see what it's made of */}
-                {!needsHazards && (
+                {!needsHazards && !tooBig && (
                   <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "0 22px", marginTop: 8 }}>
                     {[[hasShovel ? "Change my offers" : "Change my offer", adjust, () => { setAdjust(v => !v); setShowBreak(false); }],
                       ["What's in this price?", showBreak, () => { setShowBreak(v => !v); setAdjust(false); }]].map(([label, on, tap]) => (
@@ -2842,7 +2847,7 @@ function RiderHome({ go, plows = [], onTrack }) {
                     ))}
                   </div>
                 )}
-                {adjust && !needsHazards && (
+                {adjust && !needsHazards && !tooBig && (
                   <div style={{ marginTop: 6, animation: "fadeIn .2s ease" }}>
                     {/* the plow and the shoveling each have their own offer */}
                     <OfferStepper label={extras.length ? "Offer for the plow" : "Offer to your driver"} value={mainOffer} max={mainMax} suggested={qRec.suggested}
@@ -2862,7 +2867,7 @@ function RiderHome({ go, plows = [], onTrack }) {
 
                   </div>
                 )}
-                {showBreak && !needsHazards && (
+                {showBreak && !needsHazards && !tooBig && (
                   <div style={{ marginTop: 6, animation: "fadeIn .2s ease" }}>
                     <div style={{ padding: "12px 14px", borderRadius: 14, background: C.night2 }}>
                       <Row label={extras.length ? "Plow" : "Your offer to the driver"} value={`$${mainOffer}`} />
@@ -2975,7 +2980,7 @@ function RiderHome({ go, plows = [], onTrack }) {
           <Btn full kind="ghost" onClick={() => setConfirmBook(false)} style={{ marginTop: 9 }}>Go back</Btn>
         </Sheet>
       )}
-      {prop && !needsOutline && !needsHazards && !sendVisible && !showSched && (
+      {prop && !needsOutline && !needsHazards && !tooBig && !sendVisible && !showSched && (
         <div style={{ position: "fixed", left: 0, right: 0, bottom: "calc(65px + env(safe-area-inset-bottom))", zIndex: 19,
           background: C.glassStrong, backdropFilter: "saturate(180%) blur(18px)", WebkitBackdropFilter: "saturate(180%) blur(18px)",
           borderTop: `1px solid ${C.line}`, animation: "fadeIn .15s ease" }}>
@@ -3972,7 +3977,7 @@ function RaiseOfferCard({ o, dibsMs }) {
   // Matches the server nudges: show at 20 min, escalate at 35 min.
   const ageMin = o.createdAt ? (Date.now() - o.createdAt) / 60000 : 0;
   const stage = ageMin >= 35 ? 2 : ageMin >= 20 ? 1 : 0;
-  if (!o.jobId || dibsMs > 0 || !offer || stage === 0 || offer >= 500) return null;
+  if (!o.jobId || dibsMs > 0 || !offer || stage === 0 || offer >= OFFER_MAX) return null;
   const raise = async (add) => {
     setBusy(add);
     try {
@@ -4190,11 +4195,11 @@ function AddExtrasSheet({ o, left, picked, go, onClose, onAdded }) {
   const [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const price = (s) => quoteJob({ jobType: "sidewalk", property: prop, salt: s, depth }).suggested;
   const carPrice = quoteJob({ jobType: "digout", property: prop || o.property, depth }).standardOffer;
-  // Their own offer for the shoveling (null = suggested). One booking tops out at $500 in offers.
+  // Their own offer for the shoveling (null = suggested). One booking tops out at OFFER_MAX in offers.
   const [shovelOffer, setShovelOffer] = useState(null);
   const shovelRec = quoteJob({ jobType: "sidewalk", property: prop, salt, depth });
   const shovelMax = Math.max(OFFER_MIN, OFFER_MAX - Math.round(Number(o.quote?.offer || 0)) - (car ? carPrice : 0));
-  const shovelNow = Math.min(shovelMax, shovelOffer ?? shovelRec.suggested);
+  const shovelNow = shovelOffer ?? shovelRec.suggested;   // over the limit: the server says to book it separately
   const extras = [...(shovel && walk > 0 ? [{ type: "shovel", offer: shovelNow, sqft: walk, salt }] : []), ...(car ? [{ type: "digout", offer: carPrice }] : [])];
   const add = extras.reduce((t, x) => t + x.offer, 0), total = Math.round(Number(o.quote?.riderTotal || 0));
   const map = () => { editPropertyOnOpen = prop.id; editShovel = { forJob: o.jobId, salt, car }; go?.("props"); };
@@ -10178,7 +10183,7 @@ function Shell({ startEntered = false }) {
   // Opened the "reset your password" email link → set a new one first.
   if (supabaseEnabled && auth.recovering) return <ResetPasswordScreen auth={auth} />;
 
-  // Owner dashboard at ?admin=1 (or ?ops=1). Sign in with an owner account;
+  // Owner dashboard at /owner (old links: ?admin=1 or ?ops=1). Sign in with an owner account;
   // the server refuses everyone else.
   if (ADMIN_ROUTE) {
     if (!supabaseEnabled) return <div style={{ padding: 40, color: C.ice, background: C.night, minHeight: "100vh", fontFamily: FB }}>Connect Supabase to use the owner dashboard.</div>;

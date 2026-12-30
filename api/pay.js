@@ -21,7 +21,7 @@ import {
   thing, doneAsk, onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, approvedHandCrew, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast, testMode, PREVIEW,
 } from "./_lib.js";
 import { randomUUID } from "node:crypto";
-import { readExtras, splitMoney, extraLabel, EXTRA_JOB, partsOpenAt } from "./_extras.js";
+import { readExtras, splitMoney, extraLabel, EXTRA_JOB, partsOpenAt, OFFER_MAX } from "./_extras.js";
 import { snowCheck, autoPlowCheck, askDrivers, askedFor } from "./_weather.js";
 
 const OPEN = ["requested", "scheduled"];
@@ -246,7 +246,7 @@ const ACTIONS = {
     if (![5, 10, 15, 20].includes(inc)) throw new HttpError(400, "Pick +$5, +$10, +$15 or +$20");
     if (job.payment_status === "pending") throw new HttpError(409, "Hold your card first, then you can raise your offer");
     const offer = Math.round(Number(job.offer)) + inc;
-    if (offer > 500) throw new HttpError(400, "Offers top out at $500");
+    if (offer > OFFER_MAX) throw new HttpError(400, `Offers top out at $${OFFER_MAX}`);
     // Same fees and discount the booking already has (a split-off extra has no fees).
     const price = offer + Number(job.callout_fee ?? 10) + Number(job.drift_fee ?? 5) - Number(job.discount || 0);
     const driverPay = Math.round(offer * 0.8) + Number(job.callout_fee ?? 10);
@@ -285,7 +285,7 @@ const ACTIONS = {
     const add = readExtras({ extras }, 1e6).filter((x) => !have.some((h) => h.type === x.type) && !taken.includes(x.type));
     if (!add.length) throw new HttpError(409, "That's already on this plow");
     const offer = Math.round(Number(job.offer)) + add.reduce((t, x) => t + x.offer, 0);
-    if (offer > 500) throw new HttpError(400, "One booking tops out at a $500 offer. Book this as its own request.");
+    if (offer > OFFER_MAX) throw new HttpError(400, "That's over the limit for one booking. Book this as its own request.");
     const callout = Number(job.callout_fee ?? 10);
     const price = offer + callout + Number(job.drift_fee ?? 5) - Number(job.discount || 0), driverPay = Math.round(offer * 0.8) + callout;
     // Areas they mapped just now (for the driver's pictures). Nothing else on the job can change here.
@@ -1592,7 +1592,7 @@ async function onDemandNudgeTick(now) {
     .in("payment_status", ["authorized", "not_required"]);
   for (const j of waiting || []) {
     const age = now - new Date(j.created_at).getTime();
-    const canRaise = Number(j.offer || 0) < 500;
+    const canRaise = Number(j.offer || 0) < OFFER_MAX;
     try {
       // 20-minute nudge
       if (age >= NUDGE_1_MIN * MIN && !j.nudged_1_at) {
