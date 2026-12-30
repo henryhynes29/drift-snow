@@ -1,5 +1,5 @@
 // Quick price estimate for the homepage + city pages (no map outline yet).
-// MIRRORS the driveway math in src/App.jsx (JOB_TYPES.driveway + quoteJob +
+// The plow price by size (plowPrice) is shared with src/App.jsx. The rest MIRRORS it (minimum,
 // OFFER_TIERS + fees). If you change pricing there, change it here too, then
 // re-run `node scripts/seo-pages.mjs` so the city pages show the new prices.
 // Raises suggested PLOW offers only (not shoveling, dig-outs, jump-starts or the flat fees). 1.10 = +10%, Dec 27 2026: more
@@ -11,6 +11,20 @@ export const EST = {
   calloutFee: 10, driftFee: 5, offerMin: 10, recommended: 1.15,
 };
 
+// Big lots: up to `from` sq ft (about a $115 total) the rate above is untouched. Past that the
+// price keeps rising but slower and slower: doubling the lot adds about 32% (2 ^ 0.4), because an
+// open lot plows far faster per sq ft than a driveway. Raise `power` to charge more for big lots.
+export const BIG_LOT = { from: 2650, power: 0.4, minsPer1000: 1.4 };   // about an acre an hour, on top of the first 2,650
+
+const driveRate = (sqft) => {
+  const knee = (EST.kneePrice - EST.base) / EST.rate;
+  return EST.base + Math.min(sqft, knee) * EST.rate + Math.max(0, sqft - knee) * EST.rateAfterKnee;
+};
+// Plow price for a size, before slope, snow depth, tiers and fees.
+export const plowPrice = (sqft) => (sqft <= BIG_LOT.from ? driveRate(sqft) : driveRate(BIG_LOT.from) * (sqft / BIG_LOT.from) ** BIG_LOT.power);
+// Minutes of plowing for a size.
+export const plowMins = (sqft, per1000) => (Math.min(sqft, BIG_LOT.from) * per1000 + Math.max(0, sqft - BIG_LOT.from) * BIG_LOT.minsPer1000) / 1000;
+
 // Typical driveway sizes (plowed area, sq ft) people can pick without a map.
 export const SIZES = [
   { id: "one", label: "1-car", hint: "Short, one car wide", sqft: 400 },
@@ -21,9 +35,7 @@ export const SIZES = [
 
 // Recommended total the customer pays for a flat driveway of this size.
 export function estimateTotal(sqft, mult = 1) {
-  const knee = (EST.kneePrice - EST.base) / EST.rate;
-  const plow = EST.base + Math.min(sqft, knee) * EST.rate + Math.max(0, sqft - knee) * EST.rateAfterKnee;
-  return fromJobPrice(plow * mult, PRICE_BUMP);
+  return fromJobPrice(plowPrice(sqft) * mult, PRICE_BUMP);
 }
 
 // Other job types (same fee math): shoveling $15 + 35¢/ft of 5 ft wide sidewalk (7¢/sq ft), car dig-out $45 flat, jump-start $40 flat.

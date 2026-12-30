@@ -549,7 +549,9 @@ writeFileSync(DATES_FILE, JSON.stringify(DATES, null, 1) + "\n");
 // driftplowing.com to www.driftplowing.com, so one here loops and takes the pages down.
 const vpath = join(ROOT, "vercel.json");
 const vercel = JSON.parse(readFileSync(vpath, "utf8"));
-delete vercel.redirects;
+// Only the owner-dashboard redirects (old ?admin=1 links -> /owner) are allowed.
+vercel.redirects = (vercel.redirects || []).filter((r) => r.destination === "/owner");
+if (!vercel.redirects.length) delete vercel.redirects;
 vercel.headers = (vercel.headers || []).filter((h) => h.source !== "/fonts/(.*)");
 vercel.headers.push({ source: "/fonts/(.*)", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] });
 writeFileSync(vpath, JSON.stringify(vercel, null, 2) + "\n");
