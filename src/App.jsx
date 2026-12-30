@@ -17,7 +17,7 @@ import { PREVIEW, PREVIEW_NOTE } from "./lib/preview.js";
 import { recordLegalAcceptance, loadProperties, saveProperties, propertiesFromJobs, withPropertyIds, newPropertyId, myActivePlows, myUnfinishedBookings, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, driverCards, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadUnseenReceipt, myRating, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, holdSavedCard, pickCard, listCards, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
-  crewSignup, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, takePlowOnly, takePart, addExtras, tellAccepted, messageSent, reportJobProblem, messageDrift, deleteMyAccount, cantFinish, stormCheckin } from "./lib/payments.js";
+  crewSignup, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, takePlowOnly, takePart, addExtras, tellAccepted, messageSent, reportJobProblem, messageDrift, deleteMyAccount, cantFinish, stormCheckin, fetchMyPayouts } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
 import { uploadDriverDoc, myDriverDocs, driverDocsOrNull, signedUrl, uploadIssuePhoto, uploadRigPhoto } from "./lib/photos.js";
 import { unlockRinger, startRing, stopRing, keepAwake, isStandalone, isIOS, canPromptInstall, promptInstall,
@@ -8972,6 +8972,36 @@ function PayoutMethodBanner() {
   );
 }
 
+// What DRIFT has actually sent this driver, all time, with every payout listed.
+function PaidCard({ p, failed, onRetry }) {
+  const [all, setAll] = useState(false);
+  const usd = (v) => `$${Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (!p) return (
+    <Card style={{ marginBottom: S.lg }}><Eyebrow color={C.mist}>Paid to you, all time</Eyebrow>
+      {failed ? <><p style={{ font: `400 14px/1.45 ${FB}`, color: C.mist, margin: "10px 0 12px" }}>Couldn't load your payouts.</p><Btn kind="dark" onClick={onRetry}>Try again</Btn></>
+        : <div style={{ marginTop: 12 }}><Skeleton h={34} w="45%" /></div>}
+    </Card>
+  );
+  const rows = all ? p.payouts : p.payouts.slice(0, 3);
+  return (
+    <Card style={{ marginBottom: S.lg }}>
+      <Eyebrow color={C.mist}>Paid to you, all time</Eyebrow>
+      <div style={{ font: `800 40px/1 ${FD}`, color: C.push, marginTop: 10 }}>{usd(p.paid)}</div>
+      {p.unpaid > 0 && <div style={{ font: `500 14px ${FB}`, color: C.mist, marginTop: 6 }}>Plus {usd(p.unpaid)} earned, not paid yet</div>}
+      {!p.payouts.length && <div style={{ font: `400 14px/1.45 ${FB}`, color: C.mist, marginTop: 6 }}>Your payouts show up here once DRIFT sends them.</div>}
+      {rows.length > 0 && <div style={{ marginTop: 14 }}>{rows.map((r) => (
+        <div key={r.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "11px 0", borderTop: `1px solid ${C.lineSoft}` }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ font: `600 14px ${FB}`, color: C.ice }}>{new Date(r.at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</div>
+            {(r.method || r.handle) && <div style={{ font: `400 13px ${FB}`, color: C.mist, marginTop: 2, overflowWrap: "anywhere" }}>{[r.method && payoutMethodDef(r.method)?.label, r.handle].filter(Boolean).join(" · ")}</div>}
+          </div>
+          <b style={{ font: `700 15px ${FB}`, color: C.ice, flexShrink: 0 }}>{usd(r.amount)}</b>
+        </div>))}</div>}
+      {p.payouts.length > 3 && <div style={{ marginTop: 8 }}><Btn full kind="dark" onClick={() => setAll(!all)}>{all ? "Show less" : `See all ${p.payouts.length} payouts`}</Btn></div>}
+    </Card>
+  );
+}
+
 function DriverEarnings({ onReferral }) {
   const { state, dispatch } = useStore();
   const LIVE = isLive(state);
@@ -8980,6 +9010,16 @@ function DriverEarnings({ onReferral }) {
   const max = Math.max(...e.payouts.map(p => p.amt), 1);
   const [sel, setSel] = useState(null);
   const animWeek = useCountUp(e.week, 600);
+  const [paid, setPaid] = useState(null), [paidErr, setPaidErr] = useState(false);
+  const loadPaid = () => fetchMyPayouts().then((r) => { setPaid(r); setPaidErr(false); }).catch(() => setPaidErr(true));
+  useEffect(() => {
+    if (!LIVE) return;
+    loadPaid();
+    const back = () => { if (document.visibilityState === "visible") loadPaid(); };   // coming back from the "You've been paid" alert
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [LIVE, state.userId]);
+  const due = paid ? paid.unpaid : e.week;
 
   // Reliability badge + rating — real data only (star rating never faked).
   const d = state.driver || {};
@@ -9099,19 +9139,8 @@ function DriverEarnings({ onReferral }) {
         );
       })()}
 
-      {/* last payout receipt — confirmation that DRIFT really paid them */}
-      {e.lastPaid && e.lastPaid.amount > 0 && (
-        <div style={{ display: "flex", alignItems: "center", gap: 12, background: C.push + "0E", border: `1px solid ${C.push}44`,
-          borderRadius: 16, padding: "14px 16px", marginBottom: S.md }}>
-          <div style={{ width: 40, height: 40, borderRadius: 12, background: C.push + "1A", color: C.push, display: "grid", placeItems: "center", flexShrink: 0 }}>
-            <Icon e="checkfill" s={20} /></div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ font: `700 14px ${FB}`, color: C.ice }}>Paid ${e.lastPaid.amount.toFixed(2)}{e.lastPaid.handle ? ` to ${e.lastPaid.handle}` : e.lastPaid.method ? ` to your ${payoutMethodDef(e.lastPaid.method).label}` : ""}</div>
-            <div style={{ font: `500 13px ${FB}`, color: C.mist, marginTop: 2 }}>
-              {new Date(e.lastPaid.at).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })} · thanks for plowing</div>
-          </div>
-        </div>
-      )}
+      {/* all-time pay: counts only what the owner marked as paid */}
+      {LIVE && <PaidCard p={paid} failed={paidErr} onRetry={loadPaid} />}
 
       {/* next payout — the weekly-Monday promise, front and center */}
       <div style={{ display: "flex", alignItems: "center", gap: 12, background: C.night2, border: `1px dashed ${C.amber}`,
@@ -9120,9 +9149,9 @@ function DriverEarnings({ onReferral }) {
           <Icon e="cash" s={19} /></div>
         <div style={{ minWidth: 0 }}>
           <div style={{ font: `700 14px ${FB}`, color: C.ice }}>
-            {e.week > 0 ? <>Next payout <b>Monday</b></> : <>Payouts land <b>every Monday</b></>}</div>
+            {due > 0 ? <>Next payout <b>Monday</b></> : <>Payouts land <b>every Monday</b></>}</div>
           <div style={{ font: `500 13px ${FB}`, color: C.mist, marginTop: 2 }}>
-            {e.week > 0 ? `$${e.week} heading your way · every Monday, like clockwork`
+            {due > 0 ? `$${due.toFixed(2)} heading your way · every Monday, like clockwork`
               : "Finish a job this week and you'll get paid this coming Monday."}</div>
         </div>
       </div>

@@ -26,7 +26,7 @@ import { snowCheck, autoPlowCheck, askDrivers, askedFor } from "./_weather.js";
 
 const OPEN = ["requested", "scheduled"];
 const NO_STRIPE_OK = ["announce", "tick", "sched-claim", "sched-backout", "sched-checkin", "sched-start", "market", "preview-jobs", "report-issue", "release-job",
-  "arrive", "confirm-done", "dispute", "stay-online", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted", "message-sent", "cant-finish", "storm-checkin"];
+  "arrive", "confirm-done", "dispute", "stay-online", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted", "message-sent", "cant-finish", "storm-checkin", "my-payouts"];
 const H = 3600e3, MIN = 60e3;
 const FREE_BACKOUT_HOURS = 3;     // drivers can drop a scheduled job for free until 3 hrs before
 const CHECKIN_DEADLINE_MIN = 45;  // ...and must check in by 45 min before the window
@@ -130,6 +130,22 @@ const ACTIONS = {
   // Customer: who is my driver? Name, truck, stars and photo, only for drivers who have been
   // on one of this customer's jobs. (Profiles are private in the database, so phones can't
   // read them directly. Never add phone, email, address or payout fields here.)
+  // Driver: everything the owner has marked as paid to me, plus what's finished but not paid yet.
+  // Same math as "manual-payouts" in api/admin.js. Only ever returns the signed-in driver's own rows.
+  async "my-payouts"(user) {
+    const [log, jobs] = await Promise.all([
+      admin.from("manual_payouts").select("id, amount, method, handle, marked_paid_at").eq("driver_id", user.id).order("marked_paid_at", { ascending: false }).limit(1000),
+      admin.from("jobs").select("payout_status, payout_hold_reason, driver_pay, tip").eq("driver_id", user.id).eq("status", "completed")
+        .or(`payout_status.in.(owed,held),payout_hold_reason.not.is.null`).limit(1000),
+    ]);
+    if (log.error || jobs.error) throw new HttpError(500, (log.error || jobs.error).message);
+    const n = (v) => Number(v || 0), cents = (v) => Math.round(v * 100) / 100;
+    const payouts = (log.data || []).map((p) => ({ id: p.id, amount: n(p.amount), method: p.method, handle: p.handle, at: p.marked_paid_at })).filter((p) => p.amount > 0);
+    const unpaid = (jobs.data || []).reduce((s, j) => s + (["owed", "held"].includes(j.payout_status) ? n(j.driver_pay) + n(j.tip)
+      : j.payout_status === "paid" && j.payout_hold_reason === LATE_TIP ? n(j.tip) : 0), 0);
+    return { paid: cents(payouts.reduce((s, p) => s + p.amount, 0)), unpaid: cents(unpaid), payouts };
+  },
+
   async "driver-card"(user, { driverIds }) {
     const ids = [...new Set((Array.isArray(driverIds) ? driverIds : []).map(String))].filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 30);
     if (!ids.length) return { drivers: [] };
