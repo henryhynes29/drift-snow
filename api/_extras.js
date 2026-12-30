@@ -11,6 +11,9 @@ export const SPLIT_AFTER_MIN = 30;
 export const SALT_PCT = 0.10, SALT_MIN = 10;
 export const saltAdd = (shovelOffer) => Math.max(SALT_MIN, Math.round(shovelOffer * SALT_PCT));
 const MIN_OFFER = 10, SHARE = 0.8;
+// The most one booking can offer (plow + shoveling + dig-out, before fees). The database checks
+// the same number: change it there too (supabase/raise-offer-limit.sql).
+export const OFFER_MAX = 3000;
 export const EXTRA_JOB = {
   shovel: { jobType: "sidewalk", tool: "Snowblower", label: "Shoveling" },
   digout: { jobType: "digout", tool: "Snowblower / shovel", label: "Car dig-out" },
