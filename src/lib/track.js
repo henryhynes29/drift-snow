@@ -3,7 +3,7 @@
 import { supabase, supabaseEnabled } from "./supabase.js";
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-const isOwnerPage = () => /[?&](admin|ops)=/.test(location.search);
+const isOwnerPage = () => /^\/owner\/?$/.test(location.pathname) || /[?&](admin|ops)=/.test(location.search);
 
 function anonId() {
   try {

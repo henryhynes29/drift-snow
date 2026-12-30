@@ -5,6 +5,30 @@
       "schedule": "17 20 * * *"
     }
   ],
+  "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "admin"
+        }
+      ],
+      "destination": "/owner",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "ops"
+        }
+      ],
+      "destination": "/owner",
+      "permanent": false
+    }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",

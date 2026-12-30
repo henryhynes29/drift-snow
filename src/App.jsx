@@ -459,7 +459,7 @@ const awayKey = (o) => `${o.jobId}${isGoing(o) ? ":going" : ""}`;   // leaving a
 let midBooking = false;   // a booking step is open on Home: never swap the screen out from under it
 // Auto-plow is off for now: hidden from customers, and api/_weather.js doesn't send its alerts.
 const AUTO_PLOW_ON = false;
-const ADMIN_ROUTE = typeof window !== "undefined" && ["admin", "ops"].some((k) => new URLSearchParams(window.location.search).has(k));
+const ADMIN_ROUTE = typeof window !== "undefined" && (/^\/owner\/?$/.test(window.location.pathname) || ["admin", "ops"].some((k) => new URLSearchParams(window.location.search).has(k)));
 
 // Came from the "Earn with DRIFT" page (/?drive=1): open straight into driver sign-up.
 // &crew=hand opens the snowblower / shovel tab. Remembered in case they leave to confirm an email.
@@ -10178,7 +10178,7 @@ function Shell({ startEntered = false }) {
   // Opened the "reset your password" email link → set a new one first.
   if (supabaseEnabled && auth.recovering) return <ResetPasswordScreen auth={auth} />;
 
-  // Owner dashboard at ?admin=1 (or ?ops=1). Sign in with an owner account;
+  // Owner dashboard at /owner (old links: ?admin=1 or ?ops=1). Sign in with an owner account;
   // the server refuses everyone else.
   if (ADMIN_ROUTE) {
     if (!supabaseEnabled) return <div style={{ padding: 40, color: C.ice, background: C.night, minHeight: "100vh", fontFamily: FB }}>Connect Supabase to use the owner dashboard.</div>;

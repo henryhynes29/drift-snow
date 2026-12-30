@@ -3,7 +3,7 @@
   "name": "DRIFT Owner",
   "short_name": "DRIFT Owner",
   "description": "DRIFT owner dashboard.",
-  "start_url": "/?admin=1&source=app",
+  "start_url": "/owner",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
