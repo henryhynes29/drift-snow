@@ -153,7 +153,8 @@ const ROAD = `<div class="road" aria-hidden="true"><svg viewBox="0 0 170 74"><de
 
 const isDriver = (p) => p.audience === "driver";
 const DRIVE = "/drive.html";
-const driveFor = (p) => (p.crew === "hand" ? DRIVE + "?crew=hand" : DRIVE); // opens the snowblower / shovel tab
+// ?crew=hand opens the snowblower / shovel tab; ?ref= shows in the owner dashboard which posting they came from.
+const driveFor = (p) => { const q = [p.crew === "hand" && "crew=hand", p.ref && `ref=${p.ref}`].filter(Boolean); return DRIVE + (q.length ? "?" + q.join("&amp;") : ""); };
 const by = (all, kind) => all.filter((p) => p.kind === kind);
 const toc = (html) => [...html.matchAll(/<h2 id="([^"]+)">([^<]+)<\/h2>/g)].map((m) => [m[1], m[2]]);
 const words = (html) => html.replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length;
@@ -184,7 +185,8 @@ function jsonLd(page, crumbs, all) {
       "@context": "https://schema.org", "@type": "JobPosting",
       title: page.jobPosting.title, description: page.jobPosting.description,
       datePosted: page.jobPosting.datePosted, validThrough: page.jobPosting.validThrough,
-      employmentType: "CONTRACTOR", directApply: true, url: url(page.slug),
+      employmentType: "CONTRACTOR", url: url(page.slug),
+      identifier: { "@type": "PropertyValue", name: "DRIFT", value: page.jobPosting.id },
       hiringOrganization: { "@type": "Organization", name: "DRIFT", sameAs: SITE + "/", logo: SITE + "/icon-512.png" },
       jobLocation: page.jobPosting.towns.map(([town, region]) => ({ "@type": "Place", address: { "@type": "PostalAddress", addressLocality: town, addressRegion: region, addressCountry: "US" } })),
     });
@@ -223,7 +225,7 @@ function head(page, ld) {
 <meta property="og:title" content="${esc(page.ogTitle || page.title)}" />
 <meta property="og:description" content="${esc(page.description)}" />
 <meta property="og:url" content="${url(page.slug)}" />
-<meta property="og:image" content="${SITE}/${page.crew === "hand" ? "og-image" : page.slug === "plow-jobs-duluth-mn" ? "share-driver" : "share-customer"}.png" />
+<meta property="og:image" content="${SITE}/${page.crew === "hand" ? "og-image" : page.kind === "jobs" ? "share-driver" : "share-customer"}.png" />
 <meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 ${["guide", "article"].includes(page.kind) ? `<meta property="article:modified_time" content="${ISO}" />\n` : ""}<meta name="geo.region" content="${page.geoRegion || "US-MN"}" />
@@ -315,7 +317,7 @@ function articleSection(page) {
     ${t.length > 2 ? `<div class="tocbox"><h3 style="margin-bottom:10px">In this guide</h3><ul class="toc">${t.map(([id, l]) => `<li><a href="#${id}">${esc(l)}</a></li>`).join("")}</ul></div>` : ""}
     ${page.facts?.length ? `<div class="facts">${page.facts.map(([b, s]) => `<div class="fact"><b>${esc(b)}</b><span>${s}</span></div>`).join("")}</div>` : ""}
     <div class="card">${isDriver(page)
-      ? `<div style="font-weight:700;font-size:17px">${page.crew === "hand" ? "Have a snowblower or shovel?" : "Have a plow?"}</div><p style="color:var(--mist);font-size:14.5px;margin:6px 0 14px">See open jobs and what they pay before you sign anything.</p><a class="btn sm" style="width:100%" href="${driveFor(page)}">Earn with DRIFT</a>`
+      ? `<div style="font-weight:700;font-size:17px">${page.ref === "job-snowblower" ? "Have a snowblower?" : page.crew === "hand" ? "Have a shovel?" : "Have a plow?"}</div><p style="color:var(--mist);font-size:14.5px;margin:6px 0 14px">See open jobs and what they pay before you sign anything.</p><a class="btn sm" style="width:100%" href="${driveFor(page)}">Earn with DRIFT</a>`
       : `<div style="font-weight:700;font-size:17px">Need a plow?</div><p style="color:var(--mist);font-size:14.5px;margin:6px 0 14px">Map your driveway once and book every storm in a tap. No contract.</p><a class="btn sm" style="width:100%" href="${APP}">Map my driveway</a>`}</div>
   </aside>
 </div></section>`;
@@ -385,10 +387,11 @@ function nearSection(page, all) {
 }
 
 function finalSection(page) {
-  const [a, b, p, cta, href] = page.crew === "hand"
+  const [a, b, p, cta, href] = page.final ? [...page.final, driveFor(page)]
+    : page.crew === "hand"
     ? ["Your shovel.", "Your call.", "See open jobs and what they pay first. Sign-up takes about 2 minutes.", "Sign up to shovel", driveFor(page)]
     : isDriver(page)
-    ? ["Your plow.", "Your call.", "See open jobs and what they pay before any paperwork. Set up when you're ready.", "Start driving", DRIVE]
+    ? ["Your plow.", "Your call.", "See open jobs and what they pay before any paperwork. Set up when you're ready.", "Start driving", driveFor(page)]
     : ["Snow's coming.", "Beat the rush.", "Map your driveway in two minutes. It's free until you book your first plow.", "See my price", APP];
   return `<section class="final"><div class="wrap"><div class="room"><div><h2>${a} <em>${b}</em></h2><p class="sub">${p}</p></div><a class="btn" href="${href}">${cta}</a></div></div></section>`;
 }
@@ -402,7 +405,7 @@ function footer(all) {
       <p style="margin:14px 0 0"><a href="/about/" style="display:inline;margin-right:14px">About</a><a href="/contact/" style="display:inline;margin-right:14px">Contact</a><a href="/faq/" style="display:inline;margin-right:14px">FAQ</a><a href="/learn/" style="display:inline">Learning center</a></p>
       <p style="margin:10px 0 0;font-size:13px"><a href="/terms/" style="display:inline;margin-right:14px">Terms</a><a href="/privacy/" style="display:inline">Privacy</a></p></div>
     <div><p class="fh">Areas</p>${cities.map((c) => `<a href="/${c.slug}/">${esc(c.short)}</a>`).join("")}</div>
-    <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/snow-shoveling-jobs-duluth-mn/">Shoveling jobs</a><a href="/drive.html">Earn with DRIFT</a></div>
+    <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/snowblower-jobs-duluth-mn/">Snowblower jobs</a><a href="/snow-shoveling-jobs-duluth-mn/">Shoveling jobs</a><a href="/drive.html">Earn with DRIFT</a></div>
     <div><p class="fh">Learn</p>${learn.slice(0, 16).map((g) => `<a href="/${g.slug}/">${esc(g.short)}</a>`).join("")}<a href="/learn/">All guides →</a></div>
   </div>
 </div></footer>
@@ -419,7 +422,7 @@ function stickyBar(page) {
 }
 // Remembers which page (or ?ref= link) first brought someone in, so sign-ups show it on the owner dashboard.
 // Same key and clean-up as src/main.jsx. Skipped when they came from another DRIFT page.
-const sourceScript = (page) => `<script>(function(){try{var r=(new URLSearchParams(location.search).get("ref")||"").toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,40);if(!r&&document.referrer.indexOf(location.origin)!==0)r="${("page-" + page.slug.split("/").pop()).slice(0, 40)}";if(r&&!localStorage.getItem("drift.ref"))localStorage.setItem("drift.ref",r)}catch(e){}})()</script>`;
+const sourceScript = (page) => `<script>(function(){try{var r=(new URLSearchParams(location.search).get("ref")||"").toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,40);if(!r&&document.referrer.indexOf(location.origin)!==0)r="${page.ref || ("page-" + page.slug.split("/").pop()).slice(0, 40)}";if(r&&!localStorage.getItem("drift.ref"))localStorage.setItem("drift.ref",r)}catch(e){}})()</script>`;
 
 function layout(page, all) {
   const crumbs = page.crumbs || [["Home", "/"], [page.short || page.h1Plain, null]];

@@ -1301,6 +1301,7 @@ export default function Landing({ onStart, onLegal }) {
             <a className="lp-link" href="/faq/">FAQ</a>
             <a className="lp-link" href="/learn/">Learning center</a>
             <a className="lp-link" href="/plow-jobs-duluth-mn/">Snow plow jobs</a>
+            <a className="lp-link" href="/snowblower-jobs-duluth-mn/">Snowblower jobs</a>
             <a className="lp-link" href="/snow-shoveling-jobs-duluth-mn/">Snow shoveling jobs</a>
             <a className="lp-link" href="/about/">About</a>
             <a className="lp-link" href="/contact/">Contact</a>
