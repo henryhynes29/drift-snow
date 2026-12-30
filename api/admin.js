@@ -591,8 +591,8 @@ const ACTIONS = {
     if (upErr) throw new HttpError(500, upErr.message);
     // Tell the people involved.
     try {
-      if (job.customer_id) await pushTo([job.customer_id], { title: "Your plow was cancelled",
-        body: "We cancelled this request — you weren't charged. Reach out if you still need a plow.", tag: `job-${job.id}`, url: "/" });
+      if (job.customer_id) await pushTo([job.customer_id], { title: "Your booking was cancelled",
+        body: "We cancelled this request — you weren't charged. Reach out if you still need it done.", tag: `job-${job.id}`, url: "/" });
       if (job.driver_id) await pushTo([job.driver_id], { title: "A job was cancelled",
         body: `${job.address || "A job"} was cancelled by DRIFT. It's off your route.`, tag: `job-${job.id}`, url: "/?driver=1" });
     } catch (e) { console.error("[cancel-job] notify", e.message); }

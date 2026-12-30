@@ -85,6 +85,14 @@ const JOB_TYPES = {
     basis: "flat", base: 40, mins: 15, blurb: "Dead battery in the cold — back on the road" },
 };
 
+// What to call a booking in front of customers. Only driveways are "plowed".
+const THING = { sidewalk: "shoveling", digout: "car dig-out", jumpstart: "jump-start" };
+const thing = (t) => THING[t] || "plow";
+const isPlow = (t) => !THING[t];
+const doneTitle = (t) => (isPlow(t) ? "Your property is plowed" : `Your ${thing(t)} is done`);
+const doneAsk = (t) => (isPlow(t) ? "Was your driveway plowed?" : `Was your ${thing(t)} done?`);
+const doneBody = (o) => (isPlow(o?.jobType) ? `${o?.property?.label || "Your driveway"} is clear.` : `All done at ${o?.property?.addr || "your place"}.`);
+
 // ---- Snow depth (deep snow is a bigger, slower job → higher suggested price) ----
 // Pre-filled from the weather service; the customer taps a different one if it's wrong.
 const DEPTHS = [
@@ -601,8 +609,8 @@ function persistNewJob(dispatch, order, userId) {
         // (A vanishing toast let scheduled bookings fail silently after the "scheduled"
         // notification already went out.) Toast for the moment + a persistent
         // notification in the bell so they can't miss that it didn't go through.
-        dispatch({ type: "TOAST", msg: "Your plow wasn't booked — please try again. You weren't charged." });
-        notify(dispatch, { kind: "job", title: "Your plow wasn't booked",
+        dispatch({ type: "TOAST", msg: `Your ${thing(order.jobType)} wasn't booked — please try again. You weren't charged.` });
+        notify(dispatch, { kind: "job", title: `Your ${thing(order.jobType)} wasn't booked`,
           body: "Something went wrong and your request didn't go through — you haven't been charged. Please try booking again.", role: "rider" });
         return;
       }
@@ -638,8 +646,8 @@ function persistNewJob(dispatch, order, userId) {
     .catch((e) => {
       logError(e, "sending a booking");
       dispatch({ type: "CLEAR_ORDER" });
-      dispatch({ type: "TOAST", msg: "Your plow wasn't booked — please try again. You weren't charged." });
-      notify(dispatch, { kind: "job", title: "Your plow wasn't booked",
+      dispatch({ type: "TOAST", msg: `Your ${thing(order.jobType)} wasn't booked — please try again. You weren't charged.` });
+      notify(dispatch, { kind: "job", title: `Your ${thing(order.jobType)} wasn't booked`,
         body: "Something went wrong and your request didn't go through — you haven't been charged. Please try booking again.", role: "rider" });
     });
 }
@@ -2375,7 +2383,7 @@ function RiderHome({ go, plows = [], onTrack }) {
     io.observe(el);
     return () => io.disconnect();
   }, [needsOutline, needsHazards, jobType, !!prop]);
-  const bookLabel = jobType === "sidewalk" ? `Book shoveling · $${q.riderTotal}` : `Book my plow · $${q.riderTotal}`;
+  const bookLabel = jobType === "sidewalk" ? `Book shoveling · $${q.riderTotal}` : isPlow(jobType) ? `Book my plow · $${q.riderTotal}` : `Book ${thing(jobType)} · $${q.riderTotal}`;
   const [noteOpen, setNoteOpen] = useState(false);
   const modActive = q.mod !== 1;
 
@@ -2468,7 +2476,7 @@ function RiderHome({ go, plows = [], onTrack }) {
     if (order.quote?.promoCode) markPromoUsed(); // first-plow promo spent on this booking
     dispatch({ type: "REQUEST", order });
     dispatch({ type: "TOAST", msg: `Card authorized — finding a nearby ${q.tool.toLowerCase()}` });
-    notify(dispatch, { kind: "job", title: "Card authorized", body: `We'll only charge $${q.riderTotal} once ${prop?.label || "your property"} is plowed.`, role: "rider" });
+    notify(dispatch, { kind: "job", title: "Card authorized", body: `We'll only charge $${q.riderTotal} once it's done.`, role: "rider" });
     autoMatch(dispatch, state, order);
   };
 
@@ -2829,15 +2837,15 @@ function RiderHome({ go, plows = [], onTrack }) {
         </div>
       </div>
 
-      {showSched && <ScheduleSheet price={q.riderTotal} onClose={() => setShowSched(false)} onPick={schedule} />}
+      {showSched && <ScheduleSheet jobType={jobType} price={q.riderTotal} onClose={() => setShowSched(false)} onPick={schedule} />}
       {confirmBook && (
         <Sheet onClose={() => setConfirmBook(false)}>
           <div style={{ width: 48, height: 48, borderRadius: 14, background: (schedAt ? C.amber : C.push) + "1E", color: schedAt ? C.amber : C.push,
             display: "grid", placeItems: "center", marginBottom: 14 }}><Icon e={schedAt ? "calendar" : "snow"} s={24} /></div>
-          <h3 style={{ ...H(24), margin: "0 0 6px" }}>{schedAt ? "Schedule this plow?" : "Send a plow now?"}</h3>
+          <h3 style={{ ...H(24), margin: "0 0 6px" }}>{schedAt ? `Schedule this ${thing(jobType)}?` : isPlow(jobType) ? "Send a plow now?" : `Book this ${thing(jobType)} now?`}</h3>
           <p style={{ ...sub, margin: "0 0 16px" }}>
             {schedAt
-              ? <>This is booked for <b style={{ color: C.ice }}>{schedAt.label}</b>. A driver comes during that window — <b style={{ color: C.ice }}>not right now</b>. You'll see it in your plows once a driver claims it.</>
+              ? <>This is booked for <b style={{ color: C.ice }}>{schedAt.label}</b>. A driver comes during that window — <b style={{ color: C.ice }}>not right now</b>. You'll see it in your bookings once a driver claims it.</>
               : <>Nearby drivers get this right away. <b style={{ color: C.ice }}>Your request stays open until a driver takes it or you cancel.</b> Once one does, you'll see who's coming.</>}
           </p>
           {extras.length > 0 && (
@@ -2850,10 +2858,10 @@ function RiderHome({ go, plows = [], onTrack }) {
             background: C.night2, border: `1px solid ${C.line}`, marginBottom: 18 }}>
             <span style={{ color: C.good, flexShrink: 0, marginTop: 1 }}><Icon e="lock" s={17} /></span>
             <span style={{ font: `500 13px/1.45 ${FB}`, color: C.ice }}>
-              We place a <b>hold</b> of ${q.riderTotal} on your card now — you're <b>not charged</b> until your {jt.label.toLowerCase()} is actually done. No plow, no charge.</span>
+              We place a <b>hold</b> of ${q.riderTotal} on your card now — you're <b>not charged</b> until your {jt.label.toLowerCase()} is actually done. Not done, no charge.</span>
           </div>
           <Btn full kind={schedAt ? "primary" : "good"} onClick={doRequest} style={{ minHeight: 52 }}>
-            {schedAt ? `Yes — schedule for ${schedAt.label}` : "Yes — send a plow now"}</Btn>
+            {schedAt ? `Yes — schedule for ${schedAt.label}` : isPlow(jobType) ? "Yes — send a plow now" : "Yes — book it now"}</Btn>
           <Btn full kind="ghost" onClick={() => setConfirmBook(false)} style={{ marginTop: 9 }}>Go back</Btn>
         </Sheet>
       )}
@@ -2946,7 +2954,7 @@ function CheckoutAccount({ onClose }) {
     <Sheet onClose={onClose}>
       {mode === "email" && (returning ? <>
         <h3 style={{ ...H(26), margin: "0 0 6px" }}>Welcome back, {name.split(" ")[0]}</h3>
-        <p style={{ ...sub, margin: "0 0 16px" }}>Just confirming it's you before we send your plow. We'll email a quick code to <b style={{ color: C.ice }}>{email}</b>.</p>
+        <p style={{ ...sub, margin: "0 0 16px" }}>Just confirming it's you before we send your request. We'll email a quick code to <b style={{ color: C.ice }}>{email}</b>.</p>
         {err && <p style={{ font: `500 14px ${FB}`, color: C.danger, margin: "0 2px 10px" }}>{err}</p>}
         <Btn full onClick={send} disabled={busy}>{busy ? "Sending…" : "Send my code"}</Btn>
         <div style={{ display: "flex", justifyContent: "center", gap: 14, marginTop: 4 }}>
@@ -2955,7 +2963,7 @@ function CheckoutAccount({ onClose }) {
         </div>
       </> : <>
         <h3 style={{ ...H(26), margin: "0 0 6px" }}>Last step: your account</h3>
-        <p style={{ ...sub, margin: "0 0 16px" }}>So we can reach you about your plow. No password — we'll email you a code.</p>
+        <p style={{ ...sub, margin: "0 0 16px" }}>So we can reach you about your booking. No password — we'll email you a code.</p>
         <div style={{ display: "grid", gap: 10 }}>
           <input style={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" aria-label="Your name" />
           <input style={input} value={phone} onChange={(e) => setPhone(fmtPhone(e.target.value))} placeholder="Phone" inputMode="tel" autoComplete="tel" aria-label="Phone" />
@@ -3009,7 +3017,7 @@ function fmtWindowLocal(ms) {
   return `${i === 0 ? "Today" : i === 1 ? "Tomorrow" : d.toLocaleDateString(undefined, { weekday: "short" })} ${windowLabel(d.getHours())}`;
 }
 
-function ScheduleSheet({ onClose, onPick, price }) {
+function ScheduleSheet({ onClose, onPick, price, jobType }) {
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + i); return d; }), []);
   const ok = (dayIdx, h) => { const t = new Date(days[dayIdx]); t.setHours(h, 0, 0, 0); return t.getTime() >= Date.now() + 60 * 60 * 1000; };
   const firstDay = SCHED_WINDOWS.some((h) => ok(0, h)) ? 0 : 1;
@@ -3022,9 +3030,9 @@ function ScheduleSheet({ onClose, onPick, price }) {
   };
   return (
     <Sheet onClose={onClose}>
-      <Eyebrow>Schedule a plow</Eyebrow>
+      <Eyebrow>Schedule {isPlow(jobType) ? "a plow" : `your ${thing(jobType)}`}</Eyebrow>
       <h2 style={{ ...H(26), margin: "8px 0 4px" }}>When should we come?</h2>
-      <p style={{ ...sub, marginBottom: 12 }}>Pick a 2-hour window. Your card is held now and charged only after it's plowed.</p>
+      <p style={{ ...sub, marginBottom: 12 }}>Pick a 2-hour window. Your card is held now and charged only after it's done.</p>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "12px 14px", borderRadius: 14,
         background: C.push + "12", border: `1px solid ${C.push}33`, marginBottom: 16 }}>
         <span style={{ color: C.push, flexShrink: 0, marginTop: 1 }}><Icon e="snowflake" s={17} /></span>
@@ -3058,7 +3066,7 @@ function ScheduleSheet({ onClose, onPick, price }) {
       </div>
       <Btn full onClick={confirm} disabled={slot == null}>{slot != null ? `Schedule for ${dayWord(days[day], day)} ${windowLabel(slot)}` : "Pick a time window"}</Btn>
       <p style={{ font: `500 11.5px/1.5 ${FB}`, color: C.mistDim, textAlign: "center", marginTop: 10 }}>
-        Drivers claim scheduled plows ahead of time. Free to cancel until your driver starts.</p>
+        Drivers claim scheduled jobs ahead of time. Free to cancel until your driver starts.</p>
     </Sheet>
   );
 }
@@ -3140,7 +3148,7 @@ function PaymentSheet({ amount, jobId, onAuthorized, onClose, scheduled, note })
       <h3 style={{ font: `800 31px ${FD}`, textTransform: "uppercase", margin: "8px 0 4px" }}>${amount}</h3>
       {note && <p role="alert" style={{ font: `600 14px/1.45 ${FB}`, color: C.amber, margin: "0 0 8px" }}>{note}</p>}
       <p style={{ ...sub, marginBottom: 16 }}>{scheduled
-        ? "Your scheduled plow goes on drivers' routes once your card is held. You're only charged after it's plowed. If no driver makes it, the hold is released."
+        ? "Your booking goes to drivers once your card is held. You're only charged after it's done. If no driver makes it, the hold is released."
         : "Your offer goes to drivers once your card is held, and stays open until a driver takes it or you cancel. You're only charged after the job is done. If nobody takes it within 6 days, the hold is released."}</p>
       {err ? (
         <div style={{ padding: "14px 16px", background: C.slate, borderRadius: 12, border: `1px solid ${C.danger}55` }}>
@@ -3393,15 +3401,15 @@ function RiderTracking({ go }) {
       const card = (await driverCards([row.driver_id]))[row.driver_id];
       patch.driver = card || { id: row.driver_id, name: "Your driver", rating: null, jobs: 0, truck: "", partial: true };
       if (isNew && (o.state === "requested" || (o.state === "scheduled" && row.status === "scheduled"))) {
-        notify(dispatch, { kind: "job", title: `${card ? card.name.split(" ")[0] : "A driver"} ${o.state === "scheduled" ? "claimed your scheduled plow" : "accepted your plow"}`,
+        notify(dispatch, { kind: "job", title: `${card ? card.name.split(" ")[0] : "A driver"} ${o.state === "scheduled" ? `claimed your scheduled ${thing(o.jobType)}` : `accepted your ${thing(o.jobType)}`}`,
           body: o.state === "scheduled" ? "See who's coming and send them a message." : "Your driver is heading to your property.", role: "rider" }, state.profile?.phone);
       }
     }
     if (row.status === "completed" && o.state !== "arrived_done") {
       patch.completed = true;
       dispatch({ type: "COMPLETE", q: { ...o.quote, driverPay: Number(row.driver_pay) }, size: o.size, driverName: (patch.driver || o.driver)?.name });
-      notify(dispatch, { kind: "job", title: "Your property is plowed",
-        body: `${o.property?.label || "Your driveway"} is clear.`, role: "rider" }, state.profile?.phone);
+      notify(dispatch, { kind: "job", title: doneTitle(o.jobType),
+        body: doneBody(o), role: "rider" }, state.profile?.phone);
     }
     dispatch({ type: "ORDER_STATE", jobId: o.jobId, patch });
   };
@@ -3490,8 +3498,8 @@ function RiderTracking({ go }) {
       // credit earnings at the driver's flat 80% share
       dispatch({ type: "COMPLETE", q: { ...o.quote, driverPay }, size: o.size });
       dispatch({ type: "ORDER_STATE", patch: { state: "arrived_done", completed: true } });
-      notify(dispatch, { kind: "job", title: "Your property is plowed",
-        body: `${o.property?.label || "Your driveway"} is clear. Before & after photos are on your receipt.`, role: "rider" }, state.profile?.phone);
+      notify(dispatch, { kind: "job", title: doneTitle(o.jobType),
+        body: `${doneBody(o)} Before & after photos are on your receipt.`, role: "rider" }, state.profile?.phone);
       notify(dispatch, { kind: "payment", title: `Charged $${o.quote?.riderTotal}`,
         body: "Payment complete — thanks for using DRIFT.", role: "rider" });
     }, 4200);
@@ -3551,7 +3559,7 @@ function RiderTracking({ go }) {
         : !o.jobId ? "Sending your offer…"
         : dibsMs > 0 ? `${dibsToFavs ? `Sent to your favorite driver${favCount === 1 ? "" : "s"} first` : "Sent to top-rated drivers nearby first"} · everyone else sees it in ${Math.floor(dibsMs / 60000)}:${String(Math.floor(dibsMs / 1000) % 60).padStart(2, "0")}`
         : `Your $${o.quote?.offer} offer is live for drivers nearby. It stays open until a driver takes it or you cancel.`)
-      : "Sent to plows near you — usually under 2 minutes")
+      : "Sent to drivers near you — usually under 2 minutes")
     : shownArrived ? `${first} is clearing ${o.jobType === "sidewalk" ? "your walks" : o.jobType === "digout" ? "your car" : o.property?.label?.toLowerCase() === "home" ? "your driveway" : (o.property?.label || "your property")}`
     : ahead > 0 ? `${first} is finishing ${ahead} job${ahead > 1 ? "s" : ""} first, then heading to you`
     : liveEta ? `${first} is ${miText(liveEta.mi)} away` : `${first} accepted and is heading to you`;
@@ -3568,14 +3576,14 @@ function RiderTracking({ go }) {
         <div style={{ font: `800 ${finding || shownArrived || !/min$/.test(big) ? 42 : 64}px/.92 ${FD}`, textTransform: "uppercase", letterSpacing: ".005em", color: C.ice, marginTop: 8 }}>{big}</div>
         <div style={{ font: `400 15.5px/1.4 ${FB}`, color: C.mist, marginTop: 8 }}>{line}</div>
       </div>
-      {LIVE && <JobAlertsPrompt jobKey={o.jobId} ready={!!o.jobId && !needsCard && !holding} />}
+      {LIVE && <JobAlertsPrompt jobType={o.jobType} jobKey={o.jobId} ready={!!o.jobId && !needsCard && !holding} />}
       <BookingParts o={o} />
       {LIVE && finding && !needsCard && !holding && <RaiseOfferCard o={o} dibsMs={dibsMs} />}
 
       {/* driver checked in but never finished */}
       {LIVE && o.confirmAskedAt && !o.disputedAt && (
         <div style={{ marginTop: 16, background: C.amber + "14", border: `1px solid ${C.amber}66`, borderRadius: 18, padding: 16 }}>
-          <div style={{ font: `600 17px ${FB}`, color: C.ice }}>Was your driveway plowed?</div>
+          <div style={{ font: `600 17px ${FB}`, color: C.ice }}>{doneAsk(o.jobType)}</div>
           <p style={{ font: `400 14.5px/1.45 ${FB}`, color: C.mist, margin: "6px 0 12px" }}>
             Your driver checked in but didn't mark it done. If we don't hear from you, it's charged {fmtClock(o.confirmAskedAt + 2 * 3600e3)}.</p>
           <div style={{ display: "flex", gap: 8 }}>
@@ -3603,7 +3611,7 @@ function RiderTracking({ go }) {
           <h3 style={{ ...H(24), margin: "0 0 6px" }}>Your driver is already there</h3>
           <p style={{ ...sub, margin: "0 0 14px" }}>{chargeWarn}</p>
           <div style={{ display: "grid", gap: 8 }}>
-            <Btn full onClick={() => setChargeWarn(null)}>Keep my plow</Btn>
+            <Btn full onClick={() => setChargeWarn(null)}>Keep my booking</Btn>
             <Btn full kind="ghost" onClick={() => cancelOffer(false, true)}>Cancel and pay</Btn>
           </div>
         </Sheet>
@@ -3781,7 +3789,7 @@ function RaiseOfferCard({ o, dibsMs }) {
 
 // Right after booking: ask to turn on notifications (and add DRIFT to the Home Screen)
 // so they hear when the plow is coming. Opens once per job; after that it's a small banner.
-function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
+function JobAlertsPrompt({ jobKey, ready = true, scheduled = false, jobType }) {
   const { state, dispatch } = useStore();
   const [, bump] = useState(0);
   const [pushOn, setPushOn] = useState(null);   // null = still checking
@@ -3819,7 +3827,7 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
       const earned = earnNotify(state);
       dispatch({ type: "TOAST", msg: earned
         ? "Notifications on — and you've unlocked 10% off your next plow"
-        : "Notifications on — we'll tell you when your plow is coming" });
+        : "Notifications on — we'll tell you when your driver is coming" });
       if (installed || !canPromptInstall()) setOpen(false);   // Android with install offer: show step 2
     } catch (e) { setErr(e.message); }
     setBusy(false);
@@ -3838,9 +3846,9 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
           background: C.amber + "12", border: `1px solid ${C.amber}55` }}>
           <span style={{ color: C.amber, display: "flex", flexShrink: 0 }}><Icon e="bell" s={18} /></span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ font: `600 14px ${FB}`, color: C.ice }}>{offerDiscount ? "Get 10% off your next plow" : needsInstallFirst ? "Get alerts for this plow" : "Notifications are off"}</div>
+            <div style={{ font: `600 14px ${FB}`, color: C.ice }}>{offerDiscount ? "Get 10% off your next plow" : needsInstallFirst ? "Get alerts for this booking" : "Notifications are off"}</div>
             <div style={{ font: `400 12.5px/1.35 ${FB}`, color: C.mist, marginTop: 1 }}>
-              {offerDiscount ? "Turn on notifications to unlock it — plus hear when your plow's on the way."
+              {offerDiscount ? "Turn on notifications to unlock it — plus hear when your driver's on the way."
                 : needsInstallFirst ? "Add DRIFT to your Home Screen to hear when it's on the way." : "You won't hear when your driver is on the way or done."}</div>
           </div>
           <button onClick={() => setOpen(true)} style={{ ...miniBtn, minHeight: 38, padding: "0 13px", fontSize: 13, flexShrink: 0,
@@ -3859,7 +3867,7 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
               <Btn full kind="ghost" onClick={() => setOpen(false)}>Done</Btn>
             </div>
           </> : <>
-            <h3 style={{ ...H(24), margin: "0 0 4px" }}>{scheduled ? "Get a heads-up on plow day" : "Know when your plow shows up"}</h3>
+            <h3 style={{ ...H(24), margin: "0 0 4px" }}>{scheduled ? isPlow(jobType) ? "Get a heads-up on plow day" : "Get a heads-up that day" : isPlow(jobType) ? "Know when your plow shows up" : "Know when they show up"}</h3>
             {offerDiscount && (
               <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 0 10px", padding: "10px 12px", borderRadius: 12,
                 background: C.push + "14", border: `1px solid ${C.push}55` }}>
@@ -3868,7 +3876,7 @@ function JobAlertsPrompt({ jobKey, ready = true, scheduled = false }) {
               </div>
             )}
             <p style={{ ...sub, margin: "0 0 6px" }}>Turn on notifications and we'll let you know when:</p>
-            {row("check", scheduled ? "A driver claims your plow" : "A driver takes your job")}
+            {row("check", scheduled ? `A driver claims your ${thing(jobType)}` : "A driver takes your job")}
             {row("truck", "They're on the way, and when they get there")}
             {row("camera", "It's done, with before and after photos")}
             {row("bell", "We need a quick answer from you, like confirming the job")}
@@ -4042,19 +4050,19 @@ function RiderScheduled({ o, d, cancelOffer, needsCard, holding, onAuthorized, g
     ["Scheduled", true],
     [first ? `${first} claimed it` : "Waiting for a driver to claim it", !!first],
     [first && o.checkedInAt ? `${first} checked in` : "Driver checks in before your window", !!(first && o.checkedInAt)],
-    ["Plowed + photos", false],
+    [isPlow(o.jobType) ? "Plowed + photos" : "Done + photos", false],
   ];
   return (
     <section style={{ paddingTop: 14, paddingBottom: 28 }}>
       {!!o.jobId && !needsCard && !holding && <BackToBooking o={o} />}
-      <Eyebrow>Scheduled plow</Eyebrow>
+      <Eyebrow>Scheduled {thing(o.jobType)}</Eyebrow>
       <div style={{ font: `800 44px/.95 ${FD}`, textTransform: "uppercase", color: C.ice, marginTop: 8 }}>{fmtWindowLocal(o.scheduledFor)}</div>
       <div style={{ font: `400 15px ${FB}`, color: C.mist, marginTop: 8 }}>
-        {o.property?.addr || o.property?.label || "Your property"} · ${o.quote?.riderTotal} total · charged only after it's plowed</div>
+        {o.property?.addr || o.property?.label || "Your property"} · ${o.quote?.riderTotal} total · charged only after it's done</div>
       {holding && <div role="status" style={{ font: `600 14px ${FB}`, color: C.amber, marginTop: 8 }}>Holding your card and sending it to drivers…</div>}
-      {o.jobId && <JobAlertsPrompt jobKey={o.jobId} ready={!needsCard && !holding} scheduled />}
+      {o.jobId && <JobAlertsPrompt jobType={o.jobType} jobKey={o.jobId} ready={!needsCard && !holding} scheduled />}
       <BookingParts o={o} />
-      {claimed && <DriverCard d={drv} status={o.checkedInAt ? "Checked in for your window" : "Claimed your plow"} style={{ marginTop: 18 }} />}
+      {claimed && <DriverCard d={drv} status={o.checkedInAt ? "Checked in for your window" : `Claimed your ${thing(o.jobType)}`} style={{ marginTop: 18 }} />}
       {claimed && o.jobId && <JobChat jobId={o.jobId} senderId={state.userId} peerName={drv.name === "Your driver" ? "your driver" : first} seed={[]} />}
       <div style={{ marginTop: 18, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 18, padding: "6px 16px" }}>
         {steps.map(([label, done], i) => (
@@ -4067,7 +4075,7 @@ function RiderScheduled({ o, d, cancelOffer, needsCard, holding, onAuthorized, g
         ))}
       </div>
       <p style={{ font: `400 13px/1.5 ${FB}`, color: C.mistDim, margin: "14px 2px 0" }}>
-        Drivers claim scheduled plows ahead of time and must check in before your window. If a driver drops out, it goes back to every driver nearby. We'll notify you at each step.</p>
+        Drivers claim scheduled jobs ahead of time and must check in before your window. If a driver drops out, it goes back to every driver nearby. We'll notify you at each step.</p>
       {needsCard && (STRIPE_ENABLED
         ? <PaymentSheet amount={o.quote?.riderTotal} jobId={o.jobId} note={o.holdNote} scheduled onClose={() => cancelOffer(true)} onAuthorized={onAuthorized} />
         : <Sheet onClose={() => cancelOffer(true)}><p style={{ ...sub }}>Card payments aren't switched on yet.</p><Btn full onClick={() => cancelOffer(true)}>Cancel</Btn></Sheet>)}
@@ -4080,16 +4088,16 @@ function RiderScheduled({ o, d, cancelOffer, needsCard, holding, onAuthorized, g
             ? "Free to cancel now — you won't be charged, and the hold on your card is released right away."
             : "It's less than 3 hours before your window, so a driver may already be planning their route around you. You can still cancel and you won't be charged."}</div>
         <Btn full kind="ghost" onClick={() => setConfirmCancel(true)}
-          style={{ minHeight: 48, color: C.danger, borderColor: C.danger + "66" }}>Cancel this plow</Btn>
+          style={{ minHeight: 48, color: C.danger, borderColor: C.danger + "66" }}>Cancel this {thing(o.jobType)}</Btn>
       </div>
       {confirmCancel && (
         <Sheet onClose={() => setConfirmCancel(false)}>
-          <h3 style={{ ...H(24), margin: "0 0 6px" }}>Cancel this plow?</h3>
+          <h3 style={{ ...H(24), margin: "0 0 6px" }}>Cancel this booking?</h3>
           <p style={{ ...sub, marginBottom: 14 }}>
             {freeCancel
               ? <>You're more than 3 hours out, so this is <b style={{ color: C.push }}>free</b>. The hold on your card is released and you won't be charged.</>
               : <>It's less than 3 hours before your <b style={{ color: C.ice }}>{fmtWindowLocal(o.scheduledFor)}</b> window. You still won't be charged, but a driver may have planned their route around you — only cancel if you really need to.</>}</p>
-          <Btn full kind="primary" onClick={() => { setConfirmCancel(false); cancelOffer(); }} style={{ minHeight: 52 }}>Yes, cancel my plow</Btn>
+          <Btn full kind="primary" onClick={() => { setConfirmCancel(false); cancelOffer(); }} style={{ minHeight: 52 }}>Yes, cancel it</Btn>
           <Btn full kind="ghost" onClick={() => setConfirmCancel(false)} style={{ marginTop: 9 }}>Keep it scheduled</Btn>
         </Sheet>
       )}
@@ -4098,7 +4106,7 @@ function RiderScheduled({ o, d, cancelOffer, needsCard, holding, onAuthorized, g
 }
 
 // ---- After a job: report a problem (within 48 hours, photo required) ----
-const REPORT_KINDS = [["missed", "Spots were missed"], ["piles", "Snow piled in the wrong spot"], ["damage", "Something got damaged"], ["not_done", "It wasn't plowed"], ["other", "Something else"]];
+const REPORT_KINDS = [["missed", "Spots were missed"], ["piles", "Snow piled in the wrong spot"], ["damage", "Something got damaged"], ["not_done", "It wasn't done"], ["other", "Something else"]];
 // Safety reports are urgent and don't require a photo (you may not have one).
 const SAFETY_KIND = ["unsafe", "The driver or their work was unsafe"];
 const within48h = (t) => !!t && Date.now() - new Date(t).getTime() < 48 * 3600e3;
@@ -4812,7 +4820,7 @@ function RiderHistory() {
                   ) : (
                     <div style={{ display: "flex", gap: 9, marginTop: S.md }}>
                       <Btn sm full onClick={() => activateNow(job)}>Dispatch now</Btn>
-                      <button onClick={() => { dispatch({ type: "CANCEL_SCHEDULED", id: job.id }); dispatch({ type: "TOAST", msg: "Scheduled plow cancelled" }); }}
+                      <button onClick={() => { dispatch({ type: "CANCEL_SCHEDULED", id: job.id }); dispatch({ type: "TOAST", msg: "Booking cancelled" }); }}
                         style={{ ...miniBtn, minHeight: 40, color: C.danger, borderColor: C.danger + "44" }}>Cancel</button>
                     </div>
                   )}
@@ -4879,18 +4887,18 @@ function ScheduledDetailSheet({ job, onClose }) {
   const statusColor = checkedIn ? C.push : claimed ? C.plow : C.amber;
   return (
     <Sheet onClose={onClose}>
-      <Eyebrow>Scheduled plow</Eyebrow>
+      <Eyebrow>Scheduled {thing(job.jobType)}</Eyebrow>
       <h2 style={{ ...H(26), margin: "8px 0 2px" }}>{fmtWindowLocal(job.scheduledFor)}</h2>
-      <p style={{ ...sub, marginBottom: 14 }}>{job.property?.addr || job.property?.label || "Your property"} · ${job.quote?.riderTotal} · charged only after it's plowed</p>
+      <p style={{ ...sub, marginBottom: 14 }}>{job.property?.addr || job.property?.label || "Your property"} · ${job.quote?.riderTotal} · charged only after it's done</p>
 
       {/* driver */}
       {claimed ? (
-        <DriverCard d={d} status={checkedIn ? "Checked in for your window" : "Claimed your plow"} tone={statusColor} style={{ marginBottom: 14 }} />
+        <DriverCard d={d} status={checkedIn ? "Checked in for your window" : `Claimed your ${thing(job.jobType)}`} tone={statusColor} style={{ marginBottom: 14 }} />
       ) : (
         <div style={{ padding: "14px 16px", borderRadius: 16, background: C.amber + "14", border: `1px solid ${C.amber}3a`, marginBottom: 14 }}>
           <div style={{ font: `600 14px ${FB}`, color: C.ice }}>Waiting for a driver to claim it</div>
           <div style={{ font: `400 12.5px/1.4 ${FB}`, color: C.mistDim, marginTop: 3 }}>
-            Drivers claim scheduled plows ahead of time. As soon as one does, you'll see them here and can message them.</div>
+            Drivers claim scheduled jobs ahead of time. As soon as one does, you'll see them here and can message them.</div>
         </div>
       )}
 
@@ -4920,7 +4928,7 @@ function HelpSupportSheet({ onClose }) {
   const [others, setOthers] = useState([]);
   const [message, setMessage] = useState(null);   // { job } — write to DRIFT
   useEffect(() => { let on = true; myUnfinishedBookings(state.userId).then((r) => on && setOthers(r)).catch(() => {}); return () => { on = false; }; }, [state.userId]);
-  const OTHER = { cancelled: "Cancelled", expired: "No driver came", requested: "Looking for a driver", scheduled: "Scheduled", accepted: "Driver on the way", enroute: "Driver on the way", plowing: "Being plowed" };
+  const OTHER = { cancelled: "Cancelled", expired: "No driver came", requested: "Looking for a driver", scheduled: "Scheduled", accepted: "Driver on the way", enroute: "Driver on the way", plowing: "Working now" };
 
   if (message) return <ReportBugSheet job={message.job} urgent={mode === "safety"} onClose={() => setMessage(null)} onDone={onClose} />;
   if (bug) return <ReportBugSheet onClose={() => setBug(false)} onDone={onClose} />;
@@ -5440,7 +5448,7 @@ function ActivePlows({ onTab }) {
   const status = (j) => j.paymentStatus === "pending" ? ["Not sent yet — needs your card", C.amber]
     : j.state === "requested" ? ["Looking for a driver · stays open until you cancel", C.amber]
     : j.state === "scheduled" ? (j.checkedInAt ? [`${name(j)} is confirmed`, C.push] : j.driverId ? [`${name(j)} claimed it`, C.plow] : ["Waiting for a driver to claim it", C.amber])
-    : j.state === "plowing" ? [`${name(j)} is plowing now`, C.push] : j.arrivedAt ? [`${name(j)} is at your property`, C.push] : [`${name(j)} is on the way`, C.push];
+    : j.state === "plowing" ? [`${name(j)} is ${isPlow(j.jobType) ? "plowing" : "working"} now`, C.push] : j.arrivedAt ? [`${name(j)} is at your property`, C.push] : [`${name(j)} is on the way`, C.push];
   const open = (j) => { steppedAway.delete(awayKey(j)); dispatch({ type: "SET_ORDER", order: j }); onTab("home"); };
   const close = () => { setAsk(null); setCharge(null); };
   const cancel = async () => {
@@ -5450,7 +5458,7 @@ function ActivePlows({ onTab }) {
       if (j.paymentStatus === "not_required") { const { error } = await cancelJob(j.jobId); if (error) throw new Error(error.message); }
       else charged = !!(await cancelJobPaid(j.jobId, "cancelled", !!charge))?.charged;
       if (state.order?.jobId === j.jobId) dispatch({ type: "CLEAR_ORDER" });
-      dispatch({ type: "TOAST", msg: charged ? `Cancelled — $${j.quote?.riderTotal} charged for the driver's trip` : "Plow cancelled — you weren't charged" });
+      dispatch({ type: "TOAST", msg: charged ? `Cancelled — $${j.quote?.riderTotal} charged for the driver's trip` : "Booking cancelled — you weren't charged" });
       close();
     } catch (e) {
       if (/already at your property/i.test(e.message)) setCharge(e.message);
@@ -5460,10 +5468,10 @@ function ActivePlows({ onTab }) {
   };
   return (
     <div style={{ marginBottom: 18 }}>
-      <Eyebrow>Your active plows</Eyebrow>
+      <Eyebrow>Your active bookings</Eyebrow>
       <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
         {!res && !failed && <Skeleton h={84} r={16} />}
-        {failed && !res && <ErrorState title="Can't load your plows" body="Check your signal and try again." onRetry={load} retryLabel="Retry" />}
+        {failed && !res && <ErrorState title="Can't load your bookings" body="Check your signal and try again." onRetry={load} retryLabel="Retry" />}
         {rows.map((j) => {
           const [text, color] = status(j);
           return (
@@ -5471,6 +5479,7 @@ function ActivePlows({ onTab }) {
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ font: `600 15px ${FB}`, color: C.ice }}>{text}</div>
+                  <div style={{ font: `600 13px ${FB}`, color: C.mist, marginTop: 4 }}>{JOB_TYPES[j.jobType]?.label || "Plowing"}</div>
                   <div style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, marginTop: 4 }}>{j.scheduledFor ? `${fmtWindowLocal(j.scheduledFor)} · ` : ""}{j.property?.addr || "Your property"}</div>
                 </div>
                 <div style={{ font: `800 24px/1 ${FD}`, color: C.ice }}>${j.quote?.riderTotal}</div>
@@ -5484,7 +5493,7 @@ function ActivePlows({ onTab }) {
         })}
         {res && !rows.length && (
           <div style={{ background: C.slate, border: `1px solid ${C.line}`, borderRadius: 16, padding: 14 }}>
-            <div style={{ font: `600 15px ${FB}`, color: C.ice }}>{res.expired ? "No driver took your last request" : "No active plows"}</div>
+            <div style={{ font: `600 15px ${FB}`, color: C.ice }}>{res.expired ? "No driver took your last request" : "No active bookings"}</div>
             <div style={{ font: `400 13px/1.45 ${FB}`, color: C.mist, margin: "4px 0 12px" }}>{res.expired
               ? "It ran out of time and you weren't charged. You can send it again, and a higher offer can help." : "When you book one, you can check on it or cancel it here."}</div>
             <Btn sm full onClick={() => onTab("home")}>{res.expired ? "Request again" : "Book a plow"}</Btn>
@@ -5493,14 +5502,14 @@ function ActivePlows({ onTab }) {
       </div>
       {ask && (
         <Sheet onClose={close}>
-          <h3 style={{ ...H(24), margin: "0 0 6px" }}>Cancel this plow?</h3>
+          <h3 style={{ ...H(24), margin: "0 0 6px" }}>Cancel this booking?</h3>
           <p style={{ ...sub, marginBottom: 14 }}>{charge
             || (["accepted", "enroute"].includes(ask.state) ? "Your driver is on the way. You won't be charged unless they've already arrived."
               : ask.state === "scheduled" && ask.driverId && ask.scheduledFor - Date.now() < 3 * 3600e3 ? "Your driver may have planned their route around you. You won't be charged."
               : "You won't be charged, and any hold on your card is released.")}</p>
           <Btn full kind="danger" onClick={cancel} disabled={busy}>{busy ? "Cancelling…" : charge ? `Cancel and pay $${ask.quote?.riderTotal}` : "Yes, cancel it"}</Btn>
           <div style={{ height: 8 }} />
-          <Btn full kind="dark" onClick={close}>Keep my plow</Btn>
+          <Btn full kind="dark" onClick={close}>Keep my booking</Btn>
         </Sheet>
       )}
     </div>
@@ -8316,8 +8325,8 @@ function DriverActiveJob() {
     dispatch({ type: "TOAST", msg: `Job complete · $${dPay} added to today` });
     notify(dispatch, { kind: "payment", title: `You earned $${dPay}`,
       body: `${o.property?.label || "Job"} complete · ${isLive(state) ? "sent to your payouts" : "paid out to your account"}.`, role: "driver" });
-    notify(dispatch, { kind: "job", title: "Your property is plowed",
-      body: `${o.property?.label || "Your driveway"} is clear. Photos are on your receipt.`, role: "rider" });
+    notify(dispatch, { kind: "job", title: doneTitle(o.jobType),
+      body: `${doneBody(o)} Photos are on your receipt.`, role: "rider" });
   };
   // Start and Done open the camera themselves. The phone's own "Use photo" is the confirm step.
   const beforeCam = useJobCamera({ phase: "before", jobId: o.jobId, guard: siteError, onCapture: (photo) => { savePhoto("before", photo); startPlow(); } });
