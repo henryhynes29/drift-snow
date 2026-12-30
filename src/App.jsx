@@ -9823,7 +9823,7 @@ function Shell({ startEntered = false }) {
   const [persistWarnDismissed, setPersistWarnDismissed] = useState(false);
   const [legalDoc, setLegalDoc] = useState(null); // landing-page footer → document reader
   const [signinIntent, setSigninIntent] = useState(SIGNIN_INTENT); // open on the sign-in screen
-  const [entered, setEntered] = useState(DRIVE_INTENT || SIGNIN_INTENT || startEntered || !!helpLink(deepLink.go)); // false = show the marketing homepage first
+  const [entered, setEntered] = useState(DRIVE_INTENT || SIGNIN_INTENT || startEntered || deepLink.go === "book" || !!helpLink(deepLink.go)); // false = show the marketing homepage first
   const [homeScreenGuest, setHomeScreenGuest] = useState(false);       // opened from the Home Screen icon, chose "new here"
   const [wantAuth, setWantAuth] = useState(false); // guest tapped "Sign in"
   const guestSeen = useRef(false);                 // keep the guest's screen up while their new account loads

@@ -18,6 +18,16 @@ import Icon from "./Icon.jsx";
 import { MAPBOX_TOKEN as TOKEN, MAP_ENABLED, plowMapUrl, SHOVEL_COLOR, hazardsChecked } from "./mapConfig.js";
 import DrawDemo from "./DrawDemo.jsx";
 if (TOKEN) mapboxgl.accessToken = TOKEN;
+// Some browsers can't draw maps at all (graphics turned off, very old phones). Starting a map
+// there throws and takes the whole app down, so check once and show a message instead.
+const CAN_DRAW = (() => {
+  try {
+    const cv = document.createElement("canvas"), gl = cv.getContext("webgl2") || cv.getContext("webgl");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return !!gl;
+  } catch { return false; }
+})();
+const MAP_OK = !!TOKEN && CAN_DRAW;
 export { MAP_ENABLED } from "./mapConfig.js";
 
 const SQM_TO_SQFT = 10.7639;
@@ -176,7 +186,7 @@ export function LiveMap({ center, markers = [], route, height = 220, interactive
   const onPickRef = useRef(onPick);
   useEffect(() => { onPickRef.current = onPick; }, [onPick]);
   useEffect(() => {
-    if (!TOKEN || !el.current || mapRef.current) return;
+    if (!MAP_OK || !el.current || mapRef.current) return;
     const c = center || DULUTH;
     const m = new mapboxgl.Map({ container: el.current, style: STYLE, center: [c.lng, c.lat],
       zoom: center ? 16.2 : 12, interactive, attributionControl: false, dragRotate: false, pitchWithRotate: false });
@@ -216,17 +226,23 @@ export function LiveMap({ center, markers = [], route, height = 220, interactive
     const m = mapRef.current; if (!m || !loaded) return;
     const src = m.getSource("route"); if (src) src.setData({ type: "Feature", geometry: { type: "LineString", coordinates: route || [] } });
   }, [route, loaded]);
-  if (!TOKEN) {
+  if (!MAP_OK) {
     const grid = encodeURIComponent(
       `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><path d="M28 0H0V28" fill="none" stroke="${C.mapGrid}" stroke-width="1"/></svg>`);
     return <div style={{ width: "100%", height, borderRadius: 16, border: `1px solid ${C.line}`,
       backgroundColor: C.mapBg, backgroundImage: `url("data:image/svg+xml,${grid}")`, backgroundSize: "28px 28px",
-      display: "grid", placeItems: "center", font: `500 13px ${FB}`, color: C.mistDim }}>Map preview</div>;
+      display: "grid", placeItems: "center", font: `500 13px ${FB}`, color: C.mistDim }}>{TOKEN ? "This browser can't show the map" : "Map preview"}</div>;
   }
   return <div ref={el} style={{ width: "100%", height, borderRadius: 16, overflow: "hidden", border: `1px solid ${C.line}` }} />;
 }
 
 function TokenMissing() {
+  if (TOKEN) return (
+    <div style={{ padding: "18px 20px", borderRadius: 14, background: C.slate, border: `1px solid ${C.line}`, color: C.mist, font: `400 15px/1.5 ${FB}` }}>
+      <div style={{ font: `600 17px ${FB}`, color: C.ice, marginBottom: 6 }}>This browser can't show the map</div>
+      Open driftplowing.com in Safari or Chrome on your phone to outline your driveway.
+    </div>
+  );
   return (
     <div style={{ padding: "18px 20px", borderRadius: 14, background: C.slate, border: `1px solid ${C.line}`, color: C.mist, font: `400 13px/1.55 ${FB}` }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, font: `600 15px ${FB}`, color: C.ice, marginBottom: 6 }}>
@@ -378,7 +394,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
 
   // init map + layers once
   useEffect(() => {
-    if (!TOKEN || mapRef.current || !el.current) return;
+    if (!MAP_OK || mapRef.current || !el.current) return;
     const c = existing?.center || DULUTH;
     const map = new mapboxgl.Map({ container: el.current, style: STYLE, center: [c.lng, c.lat],
       zoom: existing?.center ? 19 : 13, attributionControl: false, dragRotate: false, pitchWithRotate: false });
@@ -572,7 +588,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, saveLab
     return () => clearTimeout(t);
   }, [stage]);
 
-  if (!TOKEN) return <TokenMissing />;
+  if (!MAP_OK) return <TokenMissing />;
 
   // Map height = the screen minus everything else that step needs. [everything else, smallest, tallest]
   const [mapOff, mapMin, mapMax] = { find: [260, 220, 400], draw: [346, 200, 400], shovel: [400, 180, 400], ask: [416, 140, 300], pick: [428, 110, 260], done: [500, 140, 260] }[stage];
