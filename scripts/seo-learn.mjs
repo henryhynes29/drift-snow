@@ -346,7 +346,7 @@ ${[[4, 2], [6, 2], [6, 3], [8, 2.5]].map(([h, r]) => `<tr><td>${h}</td><td>${r}<
 <li><b>Be patient.</b> A plow usually pulls over or turns off within a few miles.</li>
 </ul>
 <h2 id="driveway">The city plow won't do your driveway</h2>
-<p>City and county plows clear the street, and they often leave a heavy ridge of snow across the end of your driveway. On DRIFT you can book a local plow to clear your driveway and that end-of-driveway ridge, or a ${L("car-dig-out-duluth", "car dig-out")} if your car got buried. Parking on the street? Check ${L("guides/duluth-winter-parking", "Duluth's alternate side parking schedule")}.</p>
+<p>City and county plows clear the street, and they often leave a heavy ridge of snow across the end of your driveway. On DRIFT you can book a ${L("snow-plowing-duluth-mn", "local plow in Duluth")} or a nearby town to clear your driveway and that end-of-driveway ridge, or a ${L("car-dig-out-duluth", "car dig-out")} if your car got buried. Parking on the street? Check ${L("guides/duluth-winter-parking", "Duluth's alternate side parking schedule")}.</p>
 <div class="callout"><p><b>Not legal advice.</b> Traffic laws change. Check the statute or ask local law enforcement if you're unsure.</p></div>`,
     faq: [
       ["Is it illegal to pass a snow plow in Minnesota?", "No law specifically bans it. The normal passing rules apply: pass on the left, only where passing is allowed and you can see far enough ahead, and never on the shoulder. MnDOT says it's usually safer to stay back."],
@@ -370,12 +370,12 @@ ${[[4, 2], [6, 2], [6, 3], [8, 2.5]].map(([h, r]) => `<tr><td>${h}</td><td>${r}<
 <p><b>Seasonal contract:</b> one price for the winter, usually paid up front or in installments, and the company plows when snow passes a trigger depth. <b>Per storm:</b> you pay only when you book a plow.</p>
 <h2 id="math">The math</h2>
 <p>Divide a contract price by the number of times you'd realistically need plowing. Duluth averages about 90 inches of snow a season, but it swings a lot: a record 140.1 inches in 2022–23, then 38.7 the next winter. In a light winter, a contract can work out to a lot per plow. In a huge winter it can be a good deal.</p>
-<p>Per storm, most two-car driveways come in around ${R(1)} with DRIFT, and you decide each time whether it's worth it or whether you'll grab the shovel.</p>
+<p>Per storm, most two-car driveways come in around ${R(1)} with DRIFT, and you decide each time whether it's worth it or whether you'll grab the shovel. ${L("snow-plowing-cost-duluth", "See prices by driveway size")}.</p>
 <h2 id="contract">When a contract makes sense</h2>
 <ul><li>You want zero decisions all winter.</li><li>You need plowing on every snowfall, even small ones, no matter what.</li><li>You found a contract with a fair per-visit price and a low trigger depth.</li></ul>
 <h2 id="perstorm">When per storm makes sense</h2>
 <ul><li>You clear small snows yourself and want help with the big ones.</li><li>You don't want to pay for snow that doesn't fall.</li><li>You want to see the driver coming, get photos, and never sign anything.</li></ul>
-<p>With DRIFT you can also ${L("faq", "schedule a plow before a storm")}, so you get some of the "it just happens" feeling of a contract without paying for a whole season.</p>`,
+<p>With DRIFT you can also ${L("faq", "schedule a plow before a storm")}, so you get some of the "it just happens" feeling of a contract without paying for a whole season. See how it works for ${L("snow-plowing-duluth-mn", "snow plowing in Duluth")} or ${L("snow-removal-superior-wi", "snow removal in Superior")}.</p>`,
     related: ["snow-plowing-cost-duluth", "learn/get-your-driveway-ready-for-winter"],
     sources: [SRC.nws, SRC.records, SRC.seasons],
   }),
@@ -397,7 +397,7 @@ ${[[4, 2], [6, 2], [6, 3], [8, 2.5]].map(([h, r]) => `<tr><td>${h}</td><td>${r}<
 <h2 id="clear">Clear the way before a storm</h2>
 <ul><li>Move cars to one side of the driveway or off it if you can.</li><li>Bring in trash cans, hoses and decorations.</li><li>Don't forget the sidewalk: Duluth gives you 24 hours after the snow stops. ${L("guides/duluth-sidewalk-snow-rules", "See the rules")}.</li></ul>
 <h2 id="map">Map it once</h2>
-<p><a href="/?go=book">Map your driveway on DRIFT</a> before the first storm. When it snows, booking is one tap.</p>`,
+<p><a href="/?go=book">Map your driveway on DRIFT</a> before the first storm. When it snows, booking a ${L("snow-plowing-duluth-mn", "Duluth plow")} is one tap. Long or gravel drive? See ${L("snow-plowing-hermantown-mn", "Hermantown")} and ${L("snow-plowing-esko-mn", "Esko")}.</p>`,
     related: ["learn/when-to-plow-during-a-snowstorm", "guides/duluth-sidewalk-snow-rules"],
     sources: [SRC.duluthSnow],
   }),
@@ -412,13 +412,13 @@ ${[[4, 2], [6, 2], [6, 3], [8, 2.5]].map(([h, r]) => `<tr><td>${h}</td><td>${r}<
 <h2 id="depth">Watch the depth</h2>
 <p>A few inches is easy to clear any time. Past about 8 inches, snow gets heavy and slow to move, and the cost goes up with it. If a long storm is going to drop a foot or more, one clearing partway through and another at the end can be easier on everyone than one giant job.</p>
 <h2 id="leave">Plow before you need to leave</h2>
-<p>If you have to get out in the morning, book or schedule a plow for the early window rather than waiting for the storm to fully end. With DRIFT you can schedule a 2-hour window up to 6 days ahead.</p>
+<p>If you have to get out in the morning, book or schedule a plow for the early window rather than waiting for the storm to fully end. With DRIFT you can ${L("snow-plowing-duluth-mn", "schedule a Duluth plow")} for a 2-hour window up to 6 days ahead.</p>
 <h2 id="berm">Wait for the city plow, if you can</h2>
-<p>City plows push a ridge of snow across the end of driveways. If the street hasn't been plowed yet, clearing the end of your driveway now means doing it again later.</p>
+<p>City plows push a ridge of snow across the end of driveways. If the street hasn't been plowed yet, clearing the end of your driveway now means doing it again later. Here's ${L("guides/when-will-duluth-plow-my-street", "when Duluth plows each street")} and ${L("guides/who-plows-my-road-hermantown", "who plows Hermantown roads")}.</p>
 <h2 id="refreeze">Don't let it sit and pack down</h2>
 <p>Snow that gets driven on or sits through a thaw and refreeze turns into ice that a plow can't scrape off. Clearing within a day keeps it from turning into a skating rink.</p>
 <h2 id="sidewalk">Remember the sidewalk clock</h2>
-<p>In Duluth and Superior you have 24 hours after the snow stops to clear the sidewalk. Add it to the same booking.</p>`,
+<p>In Duluth and Superior you have 24 hours after the snow stops to clear the sidewalk. In Proctor it's ${L("guides/proctor-sidewalk-snow-rules", "only 12")}. ${L("snow-shoveling-duluth-mn", "Add shoveling")} to the same booking.</p>`,
     related: ["learn/get-your-driveway-ready-for-winter", "car-dig-out-duluth"],
     sources: [SRC.duluthSnow, SRC.superior],
   }),
@@ -435,9 +435,9 @@ ${[[4, 2], [6, 2], [6, 3], [8, 2.5]].map(([h, r]) => `<tr><td>${h}</td><td>${r}<
 <h2 id="hills">Hills</h2>
 <p>Duluth's steep driveways are hard work with a snowblower, especially going uphill in heavy snow. A plow pushes it downhill to wherever you've marked.</p>
 <h2 id="cost">Cost</h2>
-<p>A snowblower is an up-front purchase plus gas, oil, shear pins, belts and storage. A plow service is pay as you go. With DRIFT, most two-car driveways come in around ${R(1)} per storm, and you only book the storms you don't want to handle.</p>
+<p>A snowblower is an up-front purchase plus gas, oil, shear pins, belts and storage. A plow service is pay as you go. With DRIFT, most two-car driveways come in around ${R(1)} per storm, and you only book the storms you don't want to handle. ${L("snow-plowing-cost-duluth", "See prices by size")}.</p>
 <h2 id="both">The best answer is often both</h2>
-<p>Lots of people blow out the small snows themselves and book a plow for the big ones, the heavy wet ones, or when they're out of town. That's exactly what per-storm booking is for.</p>`,
+<p>Lots of people blow out the small snows themselves and book a plow for the big ones, the heavy wet ones, or when they're out of town. That's exactly what per-storm ${L("snow-plowing-duluth-mn", "snow plowing in Duluth")} is for. No plow needed for the walks? Someone can ${L("snow-shoveling-duluth-mn", "shovel or snowblow")} just those.</p>`,
     related: ["learn/per-storm-vs-seasonal-snow-plowing-contract", "snow-plowing-cost-duluth"],
   }),
   art({
@@ -452,6 +452,7 @@ ${[[4, 2], [6, 2], [6, 3], [8, 2.5]].map(([h, r]) => `<tr><td>${h}</td><td>${r}<
 <p>Most driveway plowing in the Northland is one person with one truck. When a big storm hits, they're slammed, and if they're sick, broken down or out of town, everyone on their list waits. A seasonal contract doesn't help if the person holding it can't get to you.</p>
 <h2 id="now">How to get plowed now</h2>
 <p>DRIFT is built for exactly this. You don't need a contract or a relationship with a driver. Map your driveway, name a price, and your request goes out to every local plow operator nearby. Whoever's free and close accepts it, and you watch the truck come to you on the map.</p>
+<p>You can book in ${L("snow-plowing-duluth-mn", "Duluth")}, ${L("snow-removal-superior-wi", "Superior")}, ${L("snow-plowing-hermantown-mn", "Hermantown")}, ${L("snow-plowing-proctor-mn", "Proctor")}, ${L("snow-plowing-cloquet-mn", "Cloquet")} and ${L("snow-plowing-esko-mn", "Esko")}.</p>
 <h2 id="faster">Getting picked up faster in a storm</h2>
 <p>On a busy storm night, offering a little more gets you accepted first. You can also schedule a 2-hour window ahead of the next storm so you're not scrambling. Either way, you're charged only after the job is done, with before-and-after photos.</p>
 <h2 id="backup">Keep it as your backup</h2>
@@ -468,7 +469,7 @@ ${[[4, 2], [6, 2], [6, 3], [8, 2.5]].map(([h, r]) => `<tr><td>${h}</td><td>${r}<
     lead: "A dusting you can sweep. A foot you shouldn't be shoveling by hand. Here's where the line is, and why the kind of snow matters as much as the depth.",
     body: `
 <h2 id="rule">The rough rule</h2>
-<p>For most people, 2 inches or less is easy to shovel or sweep, 2 to 6 inches is the judgment zone, and once you're past about 6 inches — especially wet, heavy snow — a plow or snowblower saves your back and your morning. In a storm forecast to drop a foot or more, booking a plow is usually the easy call.</p>
+<p>For most people, 2 inches or less is easy to shovel or sweep, 2 to 6 inches is the judgment zone, and once you're past about 6 inches — especially wet, heavy snow — a ${L("snow-plowing-duluth-mn", "plow")} or ${L("learn/snowblower-vs-plow-service", "snowblower")} saves your back and your morning. In a storm forecast to drop a foot or more, booking a plow is usually the easy call.</p>
 <h2 id="wet">Wet snow vs. dry snow</h2>
 <p>Depth isn't the whole story. Four inches of wet, slushy lake-effect snow weighs far more than four inches of light, dry snow and is much harder to move by hand. When the temperature's near freezing and the snow is heavy, plow sooner than the inches alone would suggest.</p>
 <h2 id="pack">Don't let it pack down</h2>
@@ -568,7 +569,7 @@ const HOODS = [
     lead: "Spirit Valley, Denfeld and the neighborhoods around them. Book a local plow any storm, no contract.",
     localTitle: "Plowing <em>West Duluth</em>",
     local: `<p><b>Garage off the alley?</b> West Duluth's grid of streets and alleys means a lot of garages and parking pads out back. Outline exactly what you want cleared, including the apron, and drivers see it before they accept. The city plows alleys last, with a goal of <b>56 hours</b> after the snow stops.</p>
-<p><b>Street parking switches weekly.</b> Duluth's alternate side parking changes over every Sunday from 4 to 8 p.m., and in a snow emergency cars have to come off the emergency routes. A cleared pad out back takes you out of that game. ${L("guides/duluth-winter-parking", "See this week's side")}.</p>
+<p><b>Street parking switches weekly.</b> Duluth's alternate side parking changes over every Sunday from 4 to 8 p.m., and in a ${L("guides/duluth-snow-emergency", "snow emergency")} you have to move again. A cleared pad out back takes you out of that game. ${L("guides/duluth-winter-parking", "See this week's side")}.</p>
 <p><b>Spirit Valley, Denfeld, Morgan Park and beyond.</b> Requests from the west end also reach operators working ${L("snow-plowing-proctor-mn", "Proctor")}, right up the hill.</p>
 <p><b>Buried at the curb?</b> If the plow beat you to it, book a ${L("car-dig-out-duluth", "car dig-out")} on its own or with your driveway.</p>`,
     faq: [["Do you cover Morgan Park, Gary and Fond du Lac?", "Yes. DRIFT covers the whole city of Duluth. Type in your address and your map opens on your house."],
