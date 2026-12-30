@@ -13,6 +13,15 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="DRIFT" />
+    <script>
+      // The Home Screen icon opens the manifest's start page, not the page it was added from.
+      // The owner dashboard has its own, so its icon opens the dashboard. Keep this below those tags.
+      if (/[?&](admin|ops)(=|&|$)/.test(location.search)) (function (d) {
+        d.querySelector('link[rel="manifest"]').href = "/owner.webmanifest";
+        d.querySelector('link[rel="apple-touch-icon"]').href = "/owner-icon-180.png";
+        d.querySelector('meta[name="apple-mobile-web-app-title"]').content = "DRIFT Owner";
+      })(document);
+    </script>
 
     <!-- Brand fonts (self-hosted, shared with the city pages so they're cached once) -->
     <link rel="preload" href="/fonts/big-shoulders-display-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin />
