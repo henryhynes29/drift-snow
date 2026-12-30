@@ -5402,6 +5402,8 @@ function ProfileSheet({ onClose, driver, intro }) {
     if (rigInput.current) rigInput.current.value = "";
   };
   const save = async () => {
+    // A number on file can be changed, not erased. (The intro hides the box once we have one.)
+    if (!(intro && state.profile.phone) && !okPhone(phone)) { dispatch({ type: "TOAST", msg: "Enter your 10-digit phone number" }); return; }
     setBusy(true);
     const patch = { name: name.trim(), phone: phone.trim(), ...(driver ? { truck: hand ? handLabel(tools) : truck.trim(), tools } : {}) };
     if (isLive(state)) {
@@ -5440,7 +5442,7 @@ function ProfileSheet({ onClose, driver, intro }) {
       {/* The first-time "what customers see" prompt skips private details once we have a phone number. */}
       {!(intro && state.profile.phone) && <>
         <label style={label}>Phone{driver ? " · private" : ""}</label>
-        <input value={phone} onChange={(e) => setPhone(fmtPhone(e.target.value))} style={input} inputMode="tel" autoComplete="tel" placeholder="(218) 555-0123" />
+        <input value={phone} onChange={(e) => setPhone(typePhone(e.target.value))} style={input} inputMode="tel" autoComplete="tel-national" aria-label="Phone" placeholder="(218) 555-0123" />
         {driver && <p style={{ font: `400 12.5px/1.4 ${FB}`, color: C.mistDim, margin: "6px 0 0" }}>{PHONE_PRIVATE}</p>}
         <label style={label}>Email{driver ? " · private" : ""}</label>
         <div style={{ ...input, color: C.mist }}>{state.profile.email || "—"}</div>
