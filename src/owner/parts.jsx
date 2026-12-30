@@ -414,10 +414,36 @@ export function TotalsPanel() {
     <Stat label="All bookings" value={d.jobs.total} sub={`${d.jobs.last7} in the last 7 days`} /><Stat label="Open now" value={d.jobs.open} sub="Not counting scheduled" /><Stat label="Done" value={d.jobs.completed} /><Stat label="Canceled or expired" value={d.jobs.cancelled} /><Stat label="Problems" value={d.jobs.failedPayments + d.jobs.disputes + (d.jobs.openIssues || 0)} sub={`${d.jobs.openIssues || 0} reported · ${d.jobs.failedPayments} failed charges · ${d.jobs.disputes} disputes`} tone={d.jobs.openIssues ? "warn" : ""} /></Stats>}</Loaded>;
 }
 const Mini = ({ rows }) => <div className="o-mini">{rows.map(([l, v]) => <div key={l}><b>{v}</b>{l}</div>)}</div>;
+// Share kit: the picture, link and post for each side. Each spot gets its own label, so sign-ups show who shared what, where.
+const SITE = "https://www.driftplowing.com";
+const SHARE = {
+  customers: { label: "Get customers", path: "/", img: "/share-customer.png", alt: "Customer share picture: Order a plow from your phone",
+    post: (l) => `Need your driveway plowed? You can order a plow from your phone.\n\nOutline your driveway on the map, see your price and book. A local driver takes the job, you track them live, and you pay when it's done. No contract. A 2-car driveway runs about $69.\n\nDrivers pick their own jobs, so book early when snow's coming.\n\nDuluth, Superior, Hermantown, Proctor, Esko and Cloquet:\n${l}` },
+  drivers: { label: "Get drivers", path: "/drive.html", img: "/share-driver.png", alt: "Driver share picture: Got a plow? Get paid.",
+    post: (l) => `Got a plow? Get paid for the next driveway.\n\nDRIFT needs more drivers around Duluth and Superior before the next storm. You see the job, the map and your pay before you accept. A typical 2-car driveway pays about $53 plus tips.\n\nTake the jobs you want and skip the rest. No monthly fee. Snowblowers and shovels welcome too. Plow drivers need their own insurance that covers plowing for pay.\n\nSee open jobs:\n${l}` },
+};
+const SPOTS = [["facebook", "Facebook"], ["nextdoor", "Nextdoor"], ["text", "Text"], ["other", "Other"]];
+const slugOf = (t, max) => t.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, max).replace(/^-|-$/g, "");
+// "drivers-facebook" reads as "Drivers · Facebook". Older links keep the name they were made with.
+const sourceName = (s) => { const m = /^(customers|drivers)-(.+)$/.exec(s || ""); if (!m) return s; const w = (SPOTS.find(([k]) => k === m[2]) || [])[1] || m[2].replace(/-/g, " "); return `${m[1] === "drivers" ? "Drivers" : "Customers"} · ${w[0].toUpperCase()}${w.slice(1)}`; };
+function ShareKit() {
+  const ui = useUi(), [who, setWho] = useState("customers"), [spot, setSpot] = useState("facebook"), [name, setName] = useState("");
+  const k = SHARE[who], tag = spot === "other" ? slugOf(name, 28) : spot, ref = tag && `${who}-${tag}`, link = ref ? `${SITE}${k.path}?ref=${ref}` : "";
+  const copy = async (t, what) => { const ok = await copyText(t); ui.say(ok ? `${what} copied.` : "Couldn't copy. Press and hold the text to copy it.", !ok); };
+  return <Section title="Share DRIFT" note="Pick who you want and where you're posting. The picture shows up by itself when you paste the link."><Card>
+    <Seg label="Who do you want?" value={who} onChange={setWho} options={Object.entries(SHARE).map(([v, x]) => [v, x.label])} />
+    <img src={k.img} alt={k.alt} width="1200" height="630" style={{ display: "block", width: "100%", maxWidth: 560, height: "auto", borderRadius: 12, border: "1px solid var(--line)", margin: "14px 0" }} />
+    <Seg label="Where are you posting?" value={spot} onChange={setSpot} options={SPOTS} />
+    {spot === "other" && <label className="o-label">Name the place<input className="o-in" value={name} onChange={(e) => setName(e.target.value)} placeholder="Hermantown moms group" /></label>}
+    {link && <><p style={{ margin: "14px 0 2px", fontWeight: 700 }}>{sourceName(ref)}</p><p style={{ margin: 0, overflowWrap: "anywhere", userSelect: "all", color: "var(--mid)" }}>{link}</p>
+      <p style={{ margin: "14px 0 0", whiteSpace: "pre-line", overflowWrap: "anywhere", userSelect: "text" }}>{k.post(link)}</p></>}
+    <div className="o-actions"><Btn kind="main" icon="doc" disabled={!link} onClick={() => copy(k.post(link), "Post")}>Copy post</Btn><Btn icon="link" disabled={!link} onClick={() => copy(link, "Link")}>Copy link</Btn><a className="o-btn" href={k.img} download={k.img.slice(1)}><Icon name="download" s={18} />Save picture</a></div>
+  </Card></Section>;
+}
 export function LinksPanel() {
-  const ui = useUi(), r = useLoad("sources"), [name, setName] = useState(""), slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, ""), link = slug ? `https://driftplowing.com/?ref=${slug}` : "";
-  return <div className="o-page"><Section title="Make a tracking link" note="Use a different one for each Facebook group, ad or flyer, so you can see which ones bring people in."><Card><label className="o-label" style={{ marginTop: 0 }}>Where will you post it?<input className="o-in" value={name} onChange={(e) => setName(e.target.value)} placeholder="Hermantown moms group" /></label>{link && <p style={{ margin: "12px 0", fontWeight: 600, overflowWrap: "anywhere", userSelect: "all" }}>{link}</p>}<div style={{ marginTop: 12 }}><Btn full kind="main" icon="link" disabled={!link} onClick={async () => { const ok = await copyText(link); ui.say(ok ? "Link copied." : "Couldn't copy. Press and hold the link to copy it.", !ok); }}>Copy link</Btn></div></Card></Section>
-    <Section title="Where sign-ups come from"><Loaded r={r} what="sign-up sources">{({ sources }) => sources.length ? <div className="o-grid">{sources.map((s) => <Card key={s.source}><div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}><b style={{ overflowWrap: "anywhere" }}>{s.source}</b><b>{money(s.revenue)}</b></div><Mini rows={[["Sign-ups", s.signups], ["Last 7 days", s.last7], ["Customers", s.customers], ["Drivers", s.drivers], ["Got plowed", s.bookedCustomers]]} /></Card>)}</div> : <Empty>Nothing yet.</Empty>}</Loaded></Section></div>;
+  const r = useLoad("sources");
+  return <div className="o-page"><ShareKit />
+    <Section title="Where sign-ups come from"><Loaded r={r} what="sign-up sources">{({ sources }) => sources.length ? <div className="o-grid">{sources.map((s) => <Card key={s.source}><div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}><b style={{ overflowWrap: "anywhere" }}>{sourceName(s.source)}</b><b>{money(s.revenue)}</b></div><Mini rows={[["Sign-ups", s.signups], ["Last 7 days", s.last7], ["Customers", s.customers], ["Drivers", s.drivers], ["Got plowed", s.bookedCustomers]]} /></Card>)}</div> : <Empty>Nothing yet.</Empty>}</Loaded></Section></div>;
 }
 export function PatternsPanel() {
   const o = useOwner(), nav = useNav();
