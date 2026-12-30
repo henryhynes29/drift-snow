@@ -14,13 +14,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="DRIFT" />
     <script>
-      // The Home Screen icon opens the manifest's start page, not the page it was added from.
-      // The owner dashboard has its own, so its icon opens the dashboard. Keep this below those tags.
-      if (/[?&](admin|ops)(=|&|$)/.test(location.search)) (function (d) {
-        d.querySelector('link[rel="manifest"]').href = "/owner.webmanifest";
-        d.querySelector('link[rel="apple-touch-icon"]').href = "/owner-icon-180.png";
-        d.querySelector('meta[name="apple-mobile-web-app-title"]').content = "DRIFT Owner";
-      })(document);
+      // The owner dashboard lives at /owner (its own page, so its Home Screen icon opens it).
+      // vercel.json sends old ?admin=1 links there; this covers anywhere that doesn't run.
+      if (location.pathname === "/" && /[?&](admin|ops)(=|&|$)/.test(location.search)) location.replace("/owner" + location.search + location.hash);
     </script>
 
     <!-- Brand fonts (self-hosted, shared with the city pages so they're cached once) -->
