@@ -5,7 +5,7 @@ import { HAZARD_WORDS } from "./words.js";
 import { Btn, Card, Empty, Facts, Pill, Search, Section, Seg, Sheet, money, plural, useUi } from "../owner/core.jsx";
 import { useCrm } from "./store.jsx";
 import { Lot } from "./map.jsx";
-import { InvoiceRows, date } from "./pages.jsx";
+import { InvoiceRows, PhotoPair, date, first, time } from "./pages.jsx";
 import { PLANS, matches, planPrice, readList, rowFlags, visitPrice } from "./logic.js";
 import { SAMPLE_LIST, SHOP } from "./sample.js";
 
@@ -37,7 +37,7 @@ export function Customers() {
 export function CustomerSheet({ id, onClose }) {
   const s = useCrm(), ui = useUi(), c = s.byId[id], [edit, setEdit] = useState(false);
   if (!c) return null;
-  const bills = s.invoices.filter((v) => v.customer === id), upd = (patch, msg) => { s.dispatch({ type: "customer", id, patch }); if (msg) ui.say(msg); };
+  const visits = s.visits.filter((t) => t.customer === id), bills = s.invoices.filter((v) => v.customer === id), upd = (patch, msg) => { s.dispatch({ type: "customer", id, patch }); if (msg) ui.say(msg); };
   if (edit) return <EditSheet c={c} onClose={() => setEdit(false)} />;
   return <Sheet title={c.name} sub={`${c.addr}, ${c.town}`} onClose={onClose}>
     <div className="c-acts">{[["phone", "Call", c.phone && `tel:${c.phone}`], ["chat", "Text", c.phone && `sms:${c.phone}`], ["mail", "Email", c.email && `mailto:${c.email}`], ["map", "Directions", `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${c.addr}, ${c.town}`)}&travelmode=driving`]].map(([i, l, h]) =>
@@ -47,6 +47,8 @@ export function CustomerSheet({ id, onClose }) {
     <h3>Driveway{c.sqft ? `, ${c.sqft.toLocaleString()} sq ft` : ""}</h3>{!c.sqft ? <Card><Empty>Not outlined yet. They can still go on a route at the price you set.</Empty></Card> : c.mapImg ? <img className="o-img" src={c.mapImg} alt={`Driveway at ${c.addr}`} /> : <Lot shape={c.shape} outline={c.outline || true} hazards={c.hazards} label={`Driveway at ${c.addr}`} />}
     {c.hazards.length > 0 && <ol className="c-haz">{c.hazards.map((h) => <li key={h}>{h}</li>)}</ol>}
     {c.notes && <><h3>Notes for the driver</h3><Card>{c.notes}</Card></>}
+    {c.driverNotes?.length > 0 && <><h3>From your drivers</h3><Card className="list">{c.driverNotes.map((o) => <div className="o-person" key={o.id}><div><b>{o.text}</b><small>{first(s.crewById[o.who])}, {date(o.at)}</small></div></div>)}</Card></>}
+    {visits.length > 0 && <><h3>Visits this season</h3>{visits.map((t) => <Card key={t.id} className="c-visit"><b>{date(t.at)}, {time(t.at)}</b><p className="c-dim">{s.crewById[t.who].name}, {t.mins} min</p><PhotoPair photos={t.photos} /></Card>)}</>}
     <h3>Invoices</h3><Card className="list">{bills.length ? <InvoiceRows list={bills} showName={false} /> : <Empty>None yet.</Empty>}</Card>
     <div className="o-actions"><Btn icon="edit" onClick={() => setEdit(true)}>Edit</Btn>{c.status === "active" ? <Btn onClick={() => upd({ status: "paused" }, "Paused. They won't go on a route.")}>Pause</Btn> : c.status === "paused" && <Btn onClick={() => upd({ status: "active" }, "Active again.")}>Make active</Btn>}</div>
   </Sheet>;
@@ -76,8 +78,8 @@ function EditSheet({ c, onClose }) {
     <label className="o-label">Notes for the driver<textarea className="o-in" rows={3} value={v.notes} onChange={set("notes")} /></label>
     <div className="o-actions"><Btn onClick={onClose}>Cancel</Btn><Btn kind="main" disabled={!ok} onClick={save}>{c ? "Save" : "Add customer"}</Btn></div></Sheet>;
 }
-// Address lookup needs the server, so new people get a made-up spot near the shop for now.
-const spot = (n) => ({ lat: SHOP.lat + 0.004 * Math.sin(n * 2.4) + 0.006, lng: SHOP.lng + 0.012 * Math.cos(n * 2.4) + 0.012 });
+// A rough spot near the shop until the map looks up the address (see locate in store.jsx).
+const spot = (n) => ({ approx: true, lat: SHOP.lat + 0.004 * Math.sin(n * 2.4) + 0.006, lng: SHOP.lng + 0.012 * Math.cos(n * 2.4) + 0.012 });
 
 // ---------- import ----------
 export function ImportPage() {
@@ -100,7 +102,7 @@ export function ImportPage() {
       <div className="c-fields">{[["name", "Name"], ["addr", "Address"], ["town", "Town", "Duluth"], ["phone", "Phone"], ["email", "Email"], ["price", "Price a visit", String(s.settings.min)], ["notes", "Notes"]].map(([k, l, p]) => <label key={k} className={`c-f-${k}`}>{l}<input className="o-in" value={r[k]} placeholder={p} inputMode={k === "price" ? "decimal" : undefined} onChange={(e) => edit(r.key, k === "addr" && !r.addr ? { addr: e.target.value, on: true } : { [k]: k === "price" ? e.target.value.replace(/[^\d.]/g, "") && Number(e.target.value.replace(/[^\d.]/g, "")) : e.target.value })} /></label>)}</div></Card>; })}</div></Section>
     <Btn full kind="main" disabled={!going.length} onClick={save}>Add {plural(going.length, "customer")}</Btn></div>;
   return <div className="o-page"><Section title="Bring your route over" note="Paste it however you have it: a spreadsheet, a text message, notes from your phone. We'll sort out the names, addresses, phones and prices."><Card>
-    <textarea className="o-in" rows={9} aria-label="Paste your route" value={text} onChange={(e) => setText(e.target.value)} placeholder={"Marlene 118 Sample Hill Rd $52 218-555-0110\nPete, 204 Sample Hill Rd, Duluth, $49"} />
+    <textarea className="o-in" rows={9} aria-label="Paste your route" value={text} onChange={(e) => setText(e.target.value)} placeholder={"Marlene 2100 E 4th St $52 218-555-0110\nPete, 2400 E 5th St, Duluth, $49"} />
     {err && <p className="o-warn" role="alert" style={{ margin: "10px 0 0" }}>{err}</p>}
     <div className="o-actions"><Btn kind="main" disabled={!text.trim()} onClick={() => read(text)}>Read my list</Btn><Btn icon="doc" onClick={() => file.current.click()}>Choose a file</Btn></div>
     <input ref={file} type="file" hidden accept=".csv,.tsv,.txt,.vcf,.xlsx,.xls,.pdf,.docx,image/*" onChange={pick} /></Card></Section>

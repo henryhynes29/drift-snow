@@ -5,6 +5,7 @@ import { Btn, Card, Facts, money } from "../owner/core.jsx";
 import { MAP_ENABLED } from "../mapConfig.js";
 import { useCrm } from "./store.jsx";
 import { Lot, areaSqft } from "./map.jsx";
+import { grid } from "./geo.js";
 import { HAZARD_WORDS } from "./words.js";
 import { PLANS, planPrice, visitPrice } from "./logic.js";
 
@@ -41,6 +42,6 @@ function Outline({ price, onDone }) {
     {!closed ? <><button type="button" className="c-go" disabled={pts.length < 3 || sqft < 60} onClick={() => setClosed(true)}>{pts.length < 3 ? `Tap ${3 - pts.length} more corner${pts.length === 2 ? "" : "s"}` : "That's my driveway"}</button>{pts.length > 0 && <button type="button" className="c-skip" onClick={() => setPts(pts.slice(0, -1))}>Undo last tap</button>}</>
       : ask === null ? <div className="o-actions"><Btn icon="cone" onClick={() => setAsk(true)}>Yes, mark it</Btn><Btn icon="check" onClick={() => setAsk(false)}>No, all clear</Btn></div>
       : ask && <div className="o-seg c-wrap" role="group" aria-label="Hazards">{HAZARD_WORDS.map((h) => <button type="button" key={h} aria-pressed={haz.includes(h)} onClick={() => setHaz(haz.includes(h) ? haz.filter((y) => y !== h) : [...haz, h])}>{h}</button>)}</div>}
-    {done && <button type="button" className="c-go" onClick={() => onDone({ addr: "140 Sample Hill Rd", town: "Duluth", lat: 46.8241, lng: -92.1085, sqft, outline: pts, hazards: haz })}>See my plans</button>}
+    {done && <button type="button" className="c-go" onClick={() => onDone({ addr: "2300 E 4th St", town: "Duluth", ...grid(23, 4), sqft, outline: pts, hazards: haz })}>See my plans</button>}
     {closed && <button type="button" className="c-skip" onClick={() => { setPts([]); setClosed(false); setAsk(null); setHaz([]); }}>Redraw</button>}</>;
 }

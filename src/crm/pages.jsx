@@ -13,14 +13,14 @@ const mi = (m) => `${m < 10 ? m.toFixed(1) : Math.round(m)} mi`;
 export const STATUS = { todo: ["Up next", ""], here: ["Plowing now", "info"], done: ["Done", "good"], skipped: ["Skipped", "warn"] };
 
 // ---------- the map, with everyone's stops and trucks ----------
-export function StormMap({ height = 300, who, bare }) {
+export function StormMap({ height = 300, who, bare, onStop }) {
   const s = useCrm(), ui = useUi();
   const planned = s.routes.length ? null : s.plan();
   const list = (s.routes.length ? s.routes : planned.map((r) => ({ who: r.who, person: s.crewById[r.who], stops: r.stops.map((c) => ({ id: c.id, c, status: "todo" })) }))).filter((r) => !who || r.who === who);
   const color = (id) => TRUCK_LINES[s.crew.findIndex((c) => c.id === id) % TRUCK_LINES.length];
   const markers = [{ ...s.shop, kind: "shop" }, ...list.flatMap((r) => r.stops.map((x, i) => ({ lat: x.c.lat, lng: x.c.lng, label: x.c.drift ? "D" : String(i + 1), color: x.status === "todo" && x.c.drift ? PIN.drift : PIN[x.status],
-    about: `Stop ${i + 1}, ${x.c.addr}`, onClick: () => (x.c.drift ? ui.say(`DRIFT job, ${money(x.c.pay)} to ${s.settings.company}`) : s.openCustomer(x.id)) }))),
-    ...(s.routes.length ? list.map((r) => ({ lat: r.at.lat + 0.0012, lng: r.at.lng, kind: "truck", name: first(r.person), color: color(r.who) })) : [])];
+    about: `Stop ${i + 1}, ${x.c.addr}`, onClick: () => (x.c.drift ? ui.say(`DRIFT job, ${money(x.c.pay)} to ${s.settings.company}`) : onStop ? onStop(x.id) : s.openCustomer(x.id)) }))),
+    ...(s.routes.length ? list.map((r) => ({ lat: r.at.lat, lng: r.at.lng, kind: "truck", name: first(r.person), color: color(r.who) })) : [])];
   const lines = list.map((r) => ({ color: color(r.who), pts: [s.shop, ...r.stops.map((x) => x.c)] }));
   const map = <RouteMap markers={markers} lines={lines} height={height} />;
   if (bare) return map;
@@ -30,6 +30,7 @@ export function StormMap({ height = 300, who, bare }) {
 // ---------- home ----------
 export function useNeeds() {
   const s = useCrm(), out = [];
+  for (const p of s.reports) out.push({ id: p.id, icon: "warning", tone: "bad", title: `${first(s.crewById[p.who])}: ${p.kind}`, sub: [p.stop, p.text, time(p.at)].filter(Boolean).join(". "), go: "Open", act: () => s.openReport(p.id) });
   for (const r of s.routes) for (const x of r.stops) if (x.status === "skipped") out.push({ id: `k${x.id}`, icon: "skipnext", tone: "warn", title: `${first(r.person)} skipped ${x.c.drift ? "a DRIFT job" : x.c.name}`, sub: `${x.reason}. Not billed.`, go: "Put back", act: () => s.dispatch({ type: "stop", who: r.who, id: x.id, patch: { status: "todo", reason: "", at: null } }) });
   for (const v of s.invoices) if (v.status === "sent" && daysSince(v.at) > 21) out.push({ id: v.id, icon: "receipt", tone: "bad", title: `${s.byId[v.customer].name} owes ${money(v.amount)}`, sub: `Invoice ${v.no}, sent ${daysSince(v.at)} days ago`, go: "Open", act: () => s.openCustomer(v.customer) });
   for (const h of s.shifts) if (h.flag && !h.ok) out.push({ id: h.id, icon: "timer", tone: "warn", title: `${first(s.crewById[h.who])} never clocked out`, sub: `${date(h.start)}, in at ${time(h.start)}`, go: "Fix", act: () => s.go("crew") });
@@ -90,13 +91,14 @@ function Running() {
   return <div className="o-page">
     <Section title="Trucks"><div className="o-grid">{s.routes.map((y) => <button type="button" key={y.who} className={`c-truckcard${y.who === r.who ? " on" : ""}`} aria-pressed={y.who === r.who} onClick={() => setWho(y.who)}>
       <span><b>{y.person.name}</b><small>{y.next ? `${y.next.status === "here" ? "At" : "Next"}: ${y.next.c.addr}` : "Route finished"}</small></span><strong>{y.done}<i>/{y.stops.length}</i></strong><span className="o-meter"><i style={{ width: `${(y.done / (y.stops.length || 1)) * 100}%` }} /></span></button>)}</div></Section>
-    <div className="b-two" style={{ gap: 14 }}><StormMap height={380} who={r.who} />
+    <div className="b-two" style={{ gap: 14 }}><StormMap height={380} who={r.who} onStop={setOpen} />
       <Section title={`${first(r.person)}'s stops`} right={<Btn small icon="play" onClick={() => s.go("driver", r.who)}>See {first(r.person)}'s screen</Btn>}><Card className="list">{r.stops.map((y, i) => <button type="button" key={y.id} className="o-row tap" onClick={() => setOpen(y.id)}>
         <span className={`c-num ${y.status}${y.c.drift ? " drift" : ""}`}>{y.status === "done" ? <Icon name="check" s={16} strokeWidth={2.4} /> : i + 1}</span>
         <span className="o-main"><b>{y.c.addr}</b><small>{y.c.drift ? `DRIFT job, ${money(y.c.pay)}` : y.c.name}{y.at ? `, ${time(y.at)}` : ""}{y.reason ? `, ${y.reason.toLowerCase()}` : ""}</small></span>{y.status !== "todo" && <Pill v={STATUS[y.status]} />}</button>)}</Card></Section></div>
     <Btn full kind="danger" onClick={end}>End storm</Btn>
     {x && <Sheet small title={x.c.addr} sub={x.c.drift ? "DRIFT job" : x.c.name} onClose={() => setOpen(null)}>
-      <Card><Facts rows={[["Status", <Pill v={STATUS[x.status]} />], x.at && ["Time", time(x.at)], x.before && ["Before photo", time(x.before)], x.after && ["After photo", time(x.after)], x.reason && ["Reason", x.reason], ["Billing", x.c.drift ? `${money(x.c.pay)} to ${s.settings.company}, through DRIFT` : x.c.plan === "seasonal" ? "Included in the season price" : x.status === "skipped" ? "Not billed" : money(x.c.price)]]} /></Card>
+      <Card><Facts rows={[["Status", <Pill v={STATUS[x.status]} />], x.at && ["Time", time(x.at)], x.began && x.at && ["Took", `${Math.max(1, Math.round((x.at - x.began) / 6e4))} min`], x.reason && ["Reason", x.reason], ["Billing", x.c.drift ? `${money(x.c.pay)} to ${s.settings.company}, through DRIFT` : x.c.plan === "seasonal" ? "Included in the season price" : x.status === "skipped" ? "Not billed" : money(x.c.price)]]} /></Card>
+      <PhotoPair photos={x.photos} />
       {x.status === "todo" && <div className="o-actions"><Btn onClick={() => s.dispatch({ type: "move", who: r.who, id: x.id, by: -1 })} disabled={r.stops[r.stops.indexOf(x) - 1]?.status !== "todo"}>Move up</Btn><Btn onClick={() => s.dispatch({ type: "move", who: r.who, id: x.id, by: 1 })} disabled={r.stops[r.stops.indexOf(x) + 1]?.status !== "todo"}>Move down</Btn></div>}
       {x.status === "todo" && !x.c.drift && s.routes.filter((y) => y.who !== r.who).map((y) => <Btn key={y.who} full style={{ marginTop: 10 }} onClick={() => { s.dispatch({ type: "give", from: r.who, to: y.who, id: x.id }); setOpen(null); ui.say(`Moved to ${first(y.person)}'s route.`); }}>Give to {first(y.person)}</Btn>)}
       {!x.c.drift && <Btn full icon="user" style={{ marginTop: 10 }} onClick={() => { setOpen(null); s.openCustomer(x.id); }}>Open customer</Btn>}
@@ -107,7 +109,19 @@ function Running() {
 export function MapPage() {
   const s = useCrm();
   return <div className="o-page"><StormMap height={460} /><Section title="Crew"><Card className="list">{s.crew.map((c) => { const r = s.routes.find((x) => x.who === c.id), on = s.onNow(c.id);
-    return <Row key={c.id} icon="truck" tone={on ? "good" : ""} title={c.name} sub={[on ? `Clocked in at ${time(on.start)}` : "Off the clock", r && (r.next ? `${r.next.status === "here" ? "at" : "headed to"} ${r.next.c.addr}` : "route finished"), c.truck].filter(Boolean).join(". ")} right={r && `${r.done}/${r.stops.length}`} onClick={() => s.go("driver", c.id)} />; })}</Card></Section></div>;
+    return <Row key={c.id} icon="truck" tone={on ? "good" : ""} title={c.name} sub={[on ? `Clocked in at ${time(on.start)}` : "Off the clock", r && (r.next ? `${r.next.status === "here" ? "at" : "headed to"} ${r.next.c.addr}` : "route finished"), c.truck].filter(Boolean).join(", ")} right={r && `${r.done}/${r.stops.length}`} onClick={() => s.go("driver", c.id)} />; })}</Card></Section></div>;
+}
+
+// Before and after, side by side.
+export function PhotoPair({ photos }) {
+  const [big, setBig] = useState(null), l = [["before", "Before"], ["after", "After"]].flatMap(([k, t]) => photos[k].map((p) => ({ ...p, t })));
+  if (!l.length) return null;
+  return <div className="c-pair">{l.map((p) => <button type="button" key={p.url + p.t} onClick={() => setBig(p)}><img src={p.url} alt={`${p.t}, ${time(p.at)}`} /><small>{p.t}, {time(p.at)}</small></button>)}{big && <Sheet title={big.t} sub={`${date(big.at)}, ${time(big.at)}`} onClose={() => setBig(null)} z={70}><img className="o-img" src={big.url} alt={big.t} /></Sheet>}</div>;
+}
+export function ReportSheet({ id, onClose }) {
+  const s = useCrm(), p = s.reports.find((x) => x.id === id); if (!p) return null;
+  const w = s.crewById[p.who];
+  return <Sheet title={p.kind} sub={`${w.name}, ${time(p.at)}${p.stop ? `, at ${p.stop}` : ""}`} onClose={onClose}>{p.text && <Card>{p.text}</Card>}{p.photos.length > 0 && <div className="c-pair">{p.photos.map((x) => <img key={x.url} src={x.url} alt="From the driver" />)}</div>}<div className="o-actions"><a className="o-btn" href={`tel:${w.phone.replace(/[^\d]/g, "")}`}><Icon name="phone" s={18} />Call {first(w)}</a><Btn kind="main" onClick={() => { s.dispatch({ type: "reportdone", id }); onClose(); }}>Handled</Btn></div></Sheet>;
 }
 
 // ---------- invoices ----------
@@ -162,6 +176,8 @@ export function Prices() {
       <Num label="Call-out fee" value={x.callout} onChange={(callout) => set({ callout })} /><Num label="Per square foot" value={x.rate} step={0.005} onChange={(rate) => set({ rate })} /><Num label="Lowest price for a visit" value={x.min} onChange={(min) => set({ min })} /><Num label="A season costs the same as" pre="" post="visits" value={x.seasonVisits} onChange={(seasonVisits) => set({ seasonVisits })} /></Card></Section>
     <Section title="What that comes to" note="Prices you set by hand on a customer don't change."><Card><Facts rows={[["Small, 400 sq ft", 400], ["Two cars, 650 sq ft", 650], ["Long, 1,000 sq ft", 1000], ["Rural, 1,600 sq ft", 1600]].map(([l, n]) => { const p = visitPrice(n, x); return [l, `${money(p)} a visit, ${money(planPrice("seasonal", p, x))} a season`]; })} /></Card></Section></div>
     <Section title="Plans customers can pick"><Card>{Object.entries(PLANS).map(([k, p]) => <Check key={k} on={x.plans[k]} title={p.label} sub={p.about} onChange={(v) => { const plans = { ...x.plans, [k]: v }; if (Object.values(plans).some(Boolean)) set({ plans }); }} />)}</Card></Section>
+    <Section title="For your drivers" note="Photos save with the time on each visit, so you can prove the work."><Card>{[["before", "Before photo"], ["after", "After photo"]].map(([k, l]) => <div className="c-set" key={k}><b>{l}</b><Seg label={l} value={x.photos[k]} onChange={(v) => set({ photos: { ...x.photos, [k]: v } })} options={[["must", "Required"], ["ok", "Optional"], ["off", "Off"]]} /></div>)}
+      <Check on={x.driverContact} onChange={(driverContact) => set({ driverContact })} title="Drivers can call and text customers" sub="Adds Call and an On my way text to each stop." /></Card></Section>
     <Section title="How it runs"><Card><Check on={x.useDepth} onChange={(useDepth) => set({ useDepth })} title="Use snow depth per customer" sub="Each customer only goes on the route once there's enough snow for them." /><Check on={x.autoInvoice} onChange={(autoInvoice) => set({ autoInvoice })} title="Invoice when a stop is finished" sub="Skipped stops are never billed." /><Check on={x.driftJobs} onChange={(driftJobs) => set({ driftJobs })} title="Offer DRIFT jobs along the route" sub={`Drivers can take or pass on each one. The pay goes to ${x.company}.`} /></Card></Section></div>;
 }
 export { time, date, first, mi };

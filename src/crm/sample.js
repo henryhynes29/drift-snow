@@ -1,51 +1,53 @@
 // The made-up company the screens run on until the real database is connected.
 // Every person, phone number and email here is invented (555-01xx numbers and example.com never reach anyone).
 import { visitPrice } from "./logic.js";
+import { grid } from "./geo.js";
 
 export const SETTINGS = {
   company: "Sample Plow Co.", callout: 20, rate: 0.045, min: 45, seasonVisits: 12,
-  plans: { visit: true, weekly: true, biweekly: true, seasonal: true }, useDepth: true, autoInvoice: true, driftJobs: true,
+  plans: { visit: true, weekly: true, biweekly: true, seasonal: true }, useDepth: true, autoInvoice: true, driftJobs: true, photos: { before: "must", after: "must" }, driverContact: true,
 };
-export const SHOP = { lat: 46.8172, lng: -92.1312 };
+export const SHOP = { lat: 46.8060, lng: -92.1290 };
 export const CREW = [
-  { id: "sam", name: "Sam Rivers", role: "Employee", rate: 26, phone: "(218) 555-0181", truck: "F-250, V-plow" },
-  { id: "dana", name: "Dana Kowal", role: "Employee", rate: 26, phone: "(218) 555-0182", truck: "Silverado, straight blade" },
-  { id: "chris", name: "Chris Lund", role: "Contractor", rate: 34, phone: "(218) 555-0183", truck: "Own truck" },
+  { id: "sam", name: "Sam Rivers", role: "Employee", rate: 26, phone: "(218) 555-0181", truck: "2017 F-250, 8 ft V-plow" },
+  { id: "dana", name: "Dana Kowal", role: "Employee", rate: 26, phone: "(218) 555-0182", truck: "2015 Silverado 2500, 7.5 ft straight blade" },
+  { id: "chris", name: "Chris Lund", role: "Contractor", rate: 34, phone: "(218) 555-0183", truck: "Own truck, 2012 Ram 2500" },
 ];
 
 const D = 864e5, ago = (n) => Date.now() - n * D;
-// name, address, town, lat, lng, sq ft, plan, plow at (inches), last plowed (days ago), hazards, notes, status
+// Round block numbers on real streets, so nobody's actual house is on the list.
+// name, address, town, spot, sq ft, plan, plow at (inches), last plowed (days ago), hazards, notes, status
 const ROWS = [
-  ["Marlene Voss", "118 Sample Hill Rd", "Duluth", 46.8236, -92.1098, 720, "visit", 2, 5, ["Curb / edge"], "Gate code is on the garage. Park on the street."],
-  ["Pete Aldrin", "204 Sample Hill Rd", "Duluth", 46.8249, -92.1071, 640, "visit", 2, 5, [], ""],
-  ["Joyce Tamminen", "31 Example Ct", "Duluth", 46.8301, -92.0962, 980, "seasonal", 2, 5, ["Well cap", "Garden / landscaping"], "Please don't pile on the east side."],
-  ["Ray Costa", "77 Example Ct", "Duluth", 46.8313, -92.0931, 560, "weekly", null, 8, [], ""],
-  ["Lindqvist family", "412 Test Pine Ln", "Duluth", 46.8412, -92.0815, 1240, "seasonal", 2, 5, ["Septic area"], "Long driveway. Watch the ditch on the left."],
-  ["Nora Whitfield", "426 Test Pine Ln", "Duluth", 46.8421, -92.0798, 690, "visit", 4, 12, [], ""],
-  ["Gus Halvorson", "530 Test Pine Ln", "Duluth", 46.8447, -92.0761, 810, "visit", 2, 5, ["Post / mailbox"], "Mailbox leans into the drive."],
-  ["Tina Marsh", "15 Mockup Ave", "Duluth", 46.8356, -92.0688, 600, "biweekly", null, 15, [], ""],
-  ["Owen Baptiste", "62 Mockup Ave", "Duluth", 46.8338, -92.0652, 730, "visit", 2, 5, ["Raised concrete / ledge"], "Ledge at the garage door is about 2 inches."],
-  ["Helen Strand", "90 Mockup Ave", "Duluth", 46.8322, -92.0619, 520, "visit", 2, 5, [], "Text before you come. She works nights."],
-  ["Dale Ferris", "1201 Demo Shore Dr", "Duluth", 46.8386, -92.0204, 1050, "seasonal", 2, 5, ["Drain / grate"], ""],
-  ["Priya Raman", "1244 Demo Shore Dr", "Duluth", 46.8401, -92.0151, 660, "visit", 6, 12, [], ""],
-  ["Bill Nyquist", "1310 Demo Shore Dr", "Duluth", 46.8419, -92.0098, 700, "weekly", null, 3, [], ""],
-  ["Carol Eastman", "1366 Demo Shore Dr", "Duluth", 46.8431, -92.0057, 640, "visit", 2, 5, [], ""],
-  ["Marcus Bell", "508 Placeholder St", "Duluth", 46.8217, -92.0526, 880, "visit", 2, 5, ["Curb / edge", "Garden / landscaping"], "Brick edge both sides."],
-  ["Anne Sorvari", "544 Placeholder St", "Duluth", 46.8229, -92.0493, 610, "visit", 2, 5, [], ""],
-  ["Jim Okafor", "3 Fictional Way", "Duluth", 46.7789, -92.1472, 750, "visit", 2, 5, [], "Two cars. Usually moved by 6."],
-  ["Sheila Dunn", "19 Fictional Way", "Duluth", 46.7776, -92.1503, 680, "biweekly", null, 6, [], ""],
-  ["Kurt Hansen", "48 Fictional Way", "Duluth", 46.7758, -92.1541, 930, "seasonal", 2, 5, ["Post / mailbox"], ""],
-  ["Beth Laine", "2200 Pretend Rd", "Hermantown", 46.8079, -92.1836, 1480, "visit", 2, 5, ["Septic area", "Well cap"], "Septic is flagged with orange stakes."],
-  ["Tom Rask", "2314 Pretend Rd", "Hermantown", 46.8094, -92.1897, 1320, "seasonal", 4, 5, [], ""],
-  ["Denise Holm", "2390 Pretend Rd", "Hermantown", 46.8112, -92.1941, 1100, "visit", 2, 5, [], ""],
-  ["Vic Moreau", "71 Made Up Ln", "Hermantown", 46.8201, -92.1712, 960, "visit", 2, 5, [], "Dog in the yard. Friendly."],
-  ["Grace Pelto", "85 Made Up Ln", "Hermantown", 46.8214, -92.1688, 840, "weekly", null, 9, [], ""],
-  ["Alan Reed", "9 Invented Cir", "Duluth", 46.8265, -92.1187, 700, "visit", 2, null, [], "", "quoted"],
-  ["Rosa Medina", "27 Invented Cir", "Duluth", 46.8274, -92.1165, 820, "seasonal", 2, null, [], "", "quoted"],
-  ["Frank Tully", "66 Invented Cir", "Duluth", 46.8283, -92.1141, 590, "visit", 2, 40, [], "Away until March.", "paused"],
+  ["Marlene Voss", "2100 E 4th St", "Duluth", grid(21, 4), 720, "visit", 2, 5, ["Curb / edge"], "Park on the street. Garage code is with the office."],
+  ["Pete Aldrin", "2400 E 5th St", "Duluth", grid(24, 5), 640, "visit", 2, 5, [], ""],
+  ["Joyce Tamminen", "2900 E 1st St", "Duluth", grid(29, 1), 980, "seasonal", 2, 5, ["Well cap", "Garden / landscaping"], "Please don't pile on the east side."],
+  ["Ray Costa", "3200 E Superior St", "Duluth", grid(32, 0), 560, "weekly", null, 8, [], "Steep apron. Start from the top."],
+  ["Lindqvist family", "3700 E 3rd St", "Duluth", grid(37, 3), 1240, "seasonal", 2, 5, ["Curb / edge"], "Long driveway. Basketball hoop on the left."],
+  ["Nora Whitfield", "4000 Gladstone St", "Duluth", grid(40, 5), 690, "visit", 4, 12, [], ""],
+  ["Gus Halvorson", "4300 Robinson St", "Duluth", grid(43, 2), 810, "visit", 2, 5, ["Post / mailbox"], "Mailbox leans into the drive."],
+  ["Tina Marsh", "4500 Dodge St", "Duluth", grid(45, 6), 600, "biweekly", null, 15, [], ""],
+  ["Owen Baptiste", "4700 Pitt St", "Duluth", grid(47, 7), 730, "visit", 2, 5, ["Raised concrete / ledge"], "Ledge at the garage door is about 2 inches."],
+  ["Helen Strand", "5100 Oneida St", "Duluth", grid(51, 8), 520, "visit", 2, 5, [], "She works nights. Go easy on the backup alarm."],
+  ["Dale Ferris", "5400 Juniata St", "Duluth", grid(54, 9), 1050, "seasonal", 2, 5, ["Drain / grate"], "Drain is dead center, ten feet from the garage."],
+  ["Carol Eastman", "2200 Woodland Ave", "Duluth", { lat: 46.8285, lng: -92.0800 }, 640, "visit", 2, 5, [], "Backs onto Woodland. Watch for traffic."],
+  ["Priya Raman", "300 W Arrowhead Rd", "Duluth", { lat: 46.8262, lng: -92.0905 }, 660, "visit", 6, 12, [], ""],
+  ["Marcus Bell", "1600 Kenwood Ave", "Duluth", { lat: 46.8190, lng: -92.1070 }, 880, "visit", 2, 5, ["Curb / edge", "Garden / landscaping"], "Brick edge both sides."],
+  ["Anne Sorvari", "2500 Rice Lake Rd", "Duluth", { lat: 46.8340, lng: -92.1350 }, 610, "visit", 2, 5, [], ""],
+  ["Jim Okafor", "2100 Piedmont Ave", "Duluth", { lat: 46.7770, lng: -92.1320 }, 750, "visit", 2, 5, [], "Two cars. Usually moved by 6."],
+  ["Kurt Hansen", "2700 Piedmont Ave", "Duluth", { lat: 46.7785, lng: -92.1480 }, 930, "seasonal", 2, 5, ["Post / mailbox"], ""],
+  ["Sheila Dunn", "1200 Haines Rd", "Duluth", { lat: 46.7900, lng: -92.1710 }, 680, "biweekly", null, 6, [], ""],
+  ["Beth Laine", "4100 Maple Grove Rd", "Hermantown", { lat: 46.8010, lng: -92.1800 }, 1480, "visit", 2, 5, ["Septic area", "Well cap"], "Septic is flagged with orange stakes."],
+  ["Tom Rask", "4600 Maple Grove Rd", "Hermantown", { lat: 46.8010, lng: -92.2050 }, 1320, "seasonal", 4, 5, [], ""],
+  ["Denise Holm", "3900 Stebner Rd", "Hermantown", { lat: 46.8090, lng: -92.1920 }, 1100, "visit", 2, 5, [], ""],
+  ["Vic Moreau", "4000 Haines Rd", "Hermantown", { lat: 46.8140, lng: -92.1710 }, 960, "visit", 2, 5, [], "Dog in the yard. Friendly."],
+  ["Grace Pelto", "4300 W Arrowhead Rd", "Hermantown", { lat: 46.8262, lng: -92.1840 }, 840, "weekly", null, 9, [], ""],
+  ["Bill Nyquist", "5700 London Rd", "Duluth", grid(57, -1.6), 700, "weekly", null, 3, [], ""],
+  ["Alan Reed", "1900 Kenwood Ave", "Duluth", { lat: 46.8240, lng: -92.1078 }, 700, "visit", 2, null, [], "", "quoted"],
+  ["Rosa Medina", "3300 E 2nd St", "Duluth", grid(33, 2), 820, "seasonal", 2, null, [], "", "quoted"],
+  ["Frank Tully", "1000 E 7th St", "Duluth", grid(10, 7), 590, "visit", 2, 40, [], "Away until March.", "paused"],
 ];
-export const CUSTOMERS = ROWS.map(([name, addr, town, lat, lng, sqft, plan, depth, last, hazards, notes, status = "active"], i) => ({
-  id: `c${i + 1}`, name, addr, town, lat, lng, sqft, plan, depth, hazards, notes, status, last: last == null ? null : ago(last),
+export const CUSTOMERS = ROWS.map(([name, addr, town, at, sqft, plan, depth, last, hazards, notes, status = "active"], i) => ({
+  id: `c${i + 1}`, name, addr, town, ...at, approx: true, sqft, plan, depth, hazards, notes, status, last: last == null ? null : ago(last),
   phone: `(218) 555-01${String(i + 10).padStart(2, "0")}`, email: `${name.toLowerCase().replace(/ family/, "").replace(/[^a-z]+/g, ".")}@example.com`,
   price: visitPrice(sqft, SETTINGS), custom: false, shape: i % 3, since: ago(20 + i * 3), quotedAt: status === "quoted" ? ago(i === 24 ? 1 : 4) : null,
 }));
@@ -55,8 +57,8 @@ const P = (id) => CUSTOMERS.find((c) => c.id === id).price;
 export const INVOICES = [
   inv(1, "c3", 28, P("c3") * 12, "paid", "Season, 2026-27"), inv(2, "c5", 28, P("c5") * 12, "paid", "Season, 2026-27"), inv(3, "c11", 26, P("c11") * 12, "sent", "Season, 2026-27"),
   inv(4, "c1", 5, P("c1"), "paid", "Plowed Dec 25"), inv(5, "c2", 5, P("c2"), "sent", "Plowed Dec 25"), inv(6, "c7", 5, P("c7"), "paid", "Plowed Dec 25"),
-  inv(7, "c9", 5, P("c9"), "sent", "Plowed Dec 25"), inv(8, "c15", 5, P("c15"), "paid", "Plowed Dec 25"), inv(9, "c20", 34, P("c20"), "sent", "Plowed Nov 26"),
-  inv(10, "c22", 5, P("c22"), "paid", "Plowed Dec 25"), inv(11, "c4", 8, P("c4"), "paid", "Weekly visit"), inv(12, "c17", 5, P("c17"), "sent", "Plowed Dec 25"),
+  inv(7, "c9", 5, P("c9"), "sent", "Plowed Dec 25"), inv(8, "c14", 5, P("c14"), "paid", "Plowed Dec 25"), inv(9, "c19", 34, P("c19"), "sent", "Plowed Nov 26"),
+  inv(10, "c21", 5, P("c21"), "paid", "Plowed Dec 25"), inv(11, "c4", 8, P("c4"), "paid", "Weekly visit"), inv(12, "c16", 5, P("c16"), "sent", "Plowed Dec 25"),
 ].map((v) => (/^Plowed/.test(v.what) ? { ...v, what: `Plowed ${new Date(v.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` } : v));
 
 const shift = (id, who, daysBack, h1, m1, hours, extra) => {
@@ -69,15 +71,15 @@ export const SHIFTS = [
 ];
 // Open jobs on DRIFT close to the route. Pay is what DRIFT pays out: 80% of the offer plus the $10 call-out.
 export const DRIFT_JOBS = [
-  { id: "d1", addr: "Near Sample Hill Rd", town: "Duluth", lat: 46.8262, lng: -92.1031, sqft: 650, pay: 58 },
-  { id: "d2", addr: "Near Mockup Ave", town: "Duluth", lat: 46.8331, lng: -92.0711, sqft: 700, pay: 62 },
-  { id: "d3", addr: "Near Pretend Rd", town: "Hermantown", lat: 46.8103, lng: -92.1789, sqft: 900, pay: 70 },
-  { id: "d4", addr: "Near Demo Shore Dr", town: "Duluth", lat: 46.8372, lng: -92.0255, sqft: 640, pay: 58 },
+  { id: "d1", addr: "Near 44th Ave E and Regent St", town: "Duluth", ...grid(44.3, 3.4), sqft: 650, pay: 58 },
+  { id: "d2", addr: "Near 26th Ave E and 3rd St", town: "Duluth", ...grid(26.4, 3), sqft: 700, pay: 62 },
+  { id: "d3", addr: "Near Stebner and Maple Grove", town: "Hermantown", lat: 46.8035, lng: -92.1905, sqft: 900, pay: 70 },
+  { id: "d4", addr: "Near Kenwood and Arrowhead", town: "Duluth", lat: 46.8255, lng: -92.1040, sqft: 640, pay: 58 },
 ].map((j) => ({ ...j, drift: true, name: "DRIFT job", hazards: [], notes: "", shape: 1 }));
 
 export const SAMPLE_LIST = `Route sheet, Tuesday
-1. Ed Marlow 14 Notreal St $55 218-555-0191 watch the hydrant
-2. Kim Sato, 29 Notreal St, Duluth, kim.sato@example.com, 218-555-0192, $60
-3. Marlene Voss 118 Sample Hill Road $52
-4. The Bergs - 300 Imaginary Ave Proctor - $75 - long driveway
+1. Ed Marlow 3500 E 4th St $55 218-555-0191 watch the hydrant
+2. Kim Sato, 4900 Cooke St, Duluth, kim.sato@example.com, 218-555-0192, $60
+3. Marlene Voss 2100 E 4th Street $52
+4. The Bergs - 300 5th St Proctor - $75 - long driveway
 5. Lou (blue house by the church) $50`;
