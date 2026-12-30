@@ -856,6 +856,7 @@ export default function Landing({ onStart, onLegal }) {
   // FAQ copy matches the JSON-LD in index.html (rich results) — keep them in sync.
   const FAQ = [
     ["Do I need a contract or subscription?", "No. DRIFT is pay-per-storm — you're only charged when a plow actually clears your driveway. No contracts, no monthly fees, no commitment."],
+    ["Do I need to download an app?", "No. DRIFT works right in your phone's browser, so there's nothing to download from an app store. You can add it to your Home Screen if you want it to open like an app."],
     ["How much does it cost to plow a driveway in Duluth?", `You outline your driveway once and we recommend a price from its size, slope and the snow depth. You can offer more or less. Most single-car driveways come in around ${estimateRange(SIZES[0].sqft).text} and most two-car driveways around ${estimateRange(SIZES[1].sqft).text} per storm, including the $10 call-out fee that goes to your driver and the $5 DRIFT booking fee. Offer more for a faster pickup mid-storm. You're only charged when it's done.`],
     ["How fast can someone come plow?", "Book whenever you need it. Your offer goes out to local drivers right away, and once one accepts you can watch them head over live. Arrival depends on who's out and how busy the storm is — raising your offer helps during big storms."],
     ["What areas do you serve?", "Duluth, Hermantown, Cloquet, Esko, Proctor, and Superior, Wisconsin — the greater Twin Ports and Northland."],

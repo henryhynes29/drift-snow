@@ -500,7 +500,9 @@ Key facts:
 - Pricing: the customer's price comes from mapping their driveway. They pay their offer plus a $10 call-out fee (goes to the driver) and a $5 booking fee. The card is held, then charged only when the job is done.
 - Drivers are independent local plow operators, not DRIFT employees. They keep 80% of the offer, the full $10 call-out and 100% of tips, and are paid weekly.
 - Customers can book now or schedule a day and 2-hour window up to 6 days ahead.
-- Website: ${SITE}/ · Support: driftplowing@gmail.com
+- No app store download needed: customers book in their phone's browser and can add DRIFT to their Home Screen.
+- Also known as DRIFT Plowing. Operated by Drift Plowing LLC, Duluth, Minnesota.
+- Website: ${SITE}/ · Phone: (218) 800-9932 · Support: driftplowing@gmail.com
 
 ## Service areas
 ${grp(["city", "hood"]).map(line).join("\n")}
