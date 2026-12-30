@@ -2721,7 +2721,7 @@ function RiderHome({ go, plows = [], onTrack }) {
                 <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12, marginTop: 18 }}>
                   <div>
                     <div style={{ font: `500 13px ${FB}`, color: C.mist }}>{offer != null && mainOffer !== qRec.suggested ? "Your price" : "Total price"}</div>
-                    <div style={{ font: `800 58px/.92 ${FD}`, color: C.ice, letterSpacing: "-.005em", marginTop: 4 }} aria-live="polite">${animPrice}</div>
+                    <div style={{ font: `800 58px/.92 ${FD}`, color: C.ice, letterSpacing: "-.005em", marginTop: 4 }} aria-live="polite">{tooBig ? "Quote" : `$${animPrice}`}</div>
                   </div>
                   {!NO_DEPTH.includes(jobType) && (
                     <button onClick={() => setDepthOpen(v => !v)} aria-expanded={depthOpen} aria-label={`Snow depth: ${depthById(depth).label}. Change`} style={{ display: "flex", alignItems: "center", gap: 7,
@@ -2837,7 +2837,7 @@ function RiderHome({ go, plows = [], onTrack }) {
                 )}
 
                 {/* two quiet links: change the offer, or see what it's made of */}
-                {!needsHazards && (
+                {!needsHazards && !tooBig && (
                   <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "0 22px", marginTop: 8 }}>
                     {[[hasShovel ? "Change my offers" : "Change my offer", adjust, () => { setAdjust(v => !v); setShowBreak(false); }],
                       ["What's in this price?", showBreak, () => { setShowBreak(v => !v); setAdjust(false); }]].map(([label, on, tap]) => (
@@ -2847,7 +2847,7 @@ function RiderHome({ go, plows = [], onTrack }) {
                     ))}
                   </div>
                 )}
-                {adjust && !needsHazards && (
+                {adjust && !needsHazards && !tooBig && (
                   <div style={{ marginTop: 6, animation: "fadeIn .2s ease" }}>
                     {/* the plow and the shoveling each have their own offer */}
                     <OfferStepper label={extras.length ? "Offer for the plow" : "Offer to your driver"} value={mainOffer} max={mainMax} suggested={qRec.suggested}
@@ -2867,7 +2867,7 @@ function RiderHome({ go, plows = [], onTrack }) {
 
                   </div>
                 )}
-                {showBreak && !needsHazards && (
+                {showBreak && !needsHazards && !tooBig && (
                   <div style={{ marginTop: 6, animation: "fadeIn .2s ease" }}>
                     <div style={{ padding: "12px 14px", borderRadius: 14, background: C.night2 }}>
                       <Row label={extras.length ? "Plow" : "Your offer to the driver"} value={`$${mainOffer}`} />
