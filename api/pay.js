@@ -18,7 +18,7 @@ import { isHandCrew, canDo, handCrewReady, handLabel } from "./_crew.js";
 import {
   stripe, admin, HttpError, cents, requireUser, getJob, updateJob, getProfile,
   updateProfile, readJson, send, driverPayoutsReady, payDriverForJob, markAuthorized, announceJob,
-  onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, approvedHandCrew, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast, testMode, PREVIEW,
+  thing, doneAsk, onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, approvedHandCrew, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast, testMode, PREVIEW,
 } from "./_lib.js";
 import { randomUUID } from "node:crypto";
 import { readExtras, splitMoney, extraLabel, EXTRA_JOB, partsOpenAt } from "./_extras.js";
@@ -514,7 +514,7 @@ const ACTIONS = {
     const uid = user.id;
     const { data: open } = await admin.from("jobs").select("id, status, customer_id, driver_id")
       .or(`customer_id.eq.${uid},driver_id.eq.${uid}`).in("status", ["requested", "scheduled", "accepted", "enroute", "plowing"]);
-    if ((open || []).length) throw new HttpError(409, "You have a plow booked or in progress. Finish or cancel it first, then delete your account.");
+    if ((open || []).length) throw new HttpError(409, "You have a booking open or in progress. Finish or cancel it first, then delete your account.");
     const profile = await getProfile(uid);
     if (profile?.stripe_customer_id && stripe) {
       try { await stripe.customers.del(profile.stripe_customer_id); }   // removes saved cards
@@ -577,7 +577,7 @@ const ACTIONS = {
     await releaseHold(job);
     if (job.status === "scheduled" && job.driver_id) {
       await pushTo([job.driver_id], { title: "A scheduled job was cancelled",
-        body: `${job.address || "A customer"} cancelled their ${fmtWindow(job.scheduled_for, job.window_end)} plow. It's off your route.`,
+        body: `${job.address || "A customer"} cancelled their ${fmtWindow(job.scheduled_for, job.window_end)} ${thing(job)}. It's off your route.`,
         tag: `job-${job.id}`, url: "/?route=1" });
     }
     return { job: await updateJob(job.id, {
@@ -614,7 +614,7 @@ const ACTIONS = {
     await touchDriver(user.id);
     // The payoff alert: opens the before/after photos, rating and tip. Kept for 12 hours
     // so a phone that was off overnight still gets it. (pushTo never throws.)
-    const doneTitle = { driveway: "Your driveway is plowed", sidewalk: "Your sidewalk is clear", digout: "Your car is dug out",
+    const doneTitle = { driveway: "Your driveway is plowed", sidewalk: "Your shoveling is done", digout: "Your car is dug out",
       jumpstart: "Your jump-start is done" }[done.job_type] || "Your job is done";
     await pushTo([done.customer_id], { title: doneTitle,
       body: `See the before and after photos${done.address ? ` for ${done.address}` : ""}.`,
@@ -634,7 +634,7 @@ const ACTIONS = {
       : "Turn on location for DRIFT so we can check you in at the property.");
     const done = await updateJob(job.id, { arrived_at: new Date().toISOString(), arrived_lat: num(lat), arrived_lng: num(lng) });
     await touchDriver(user.id);
-    await pushTo([job.customer_id], { title: "Your driver is here", body: `${job.address || "Your property"} — plowing starts after a quick before photo.`,
+    await pushTo([job.customer_id], { title: "Your driver is here", body: `${job.address || "Your property"} — work starts after a quick before photo.`,
       tag: `job-${job.id}`, url: `/?job=${job.id}` });
     return { job: done };
   },
@@ -689,7 +689,7 @@ const ACTIONS = {
     const { error: ie } = await admin.from("job_issues").insert({ job_id: job.id, reporter_id: user.id, kind: "other", note: `${what}${text ? `: ${text}` : "."}`, released: false });
     if (ie) await logServerError("cant-finish: save note", ie, { jobId: job.id, userId: user.id });   // it still shows under "Needs you"
     await touchDriver(user.id);
-    if (ask) await pushTo([job.customer_id], { title: "Was your driveway plowed?", sticky: true,
+    if (ask) await pushTo([job.customer_id], { title: doneAsk(job), sticky: true,
       body: `Your driver says ${job.address || "your property"} is done. Tap to confirm or report a problem. No answer in ${AUTO_CHARGE_H} hours and it's charged.`,
       tag: `confirm-${job.id}`, url: `/?confirm=${job.id}` }, { ttl: 7200, urgency: "high" });
     if (!isDone) await pushTo([job.customer_id], { title: "Your driver ran into a problem", body: "DRIFT is looking at it now. You haven't been charged.", tag: `job-${job.id}`, url: `/?job=${job.id}` }, { ttl: 6 * 3600 });
@@ -729,7 +729,7 @@ const ACTIONS = {
     if (outcome === "charge") {
       const done = await finishJob({ ...job, disputed_at: null }, "owner", {}, { allowDisputed: true });
       if (!done) throw new HttpError(409, "This job was already settled");
-      await pushTo([job.customer_id], { title: "Your plow job was reviewed", body: `DRIFT confirmed ${job.address || "the job"} was done, so it was charged.`, tag: `job-${job.id}`, url: `/?job=${job.id}` });
+      await pushTo([job.customer_id], { title: "Your booking was reviewed", body: `DRIFT confirmed ${job.address || "the job"} was done, so it was charged.`, tag: `job-${job.id}`, url: `/?job=${job.id}` });
       if (job.driver_id) await pushTo([job.driver_id], { title: "Job reviewed: you're paid", body: `${job.address || "Your job"} was confirmed done.`, tag: `job-${job.id}` });
       return { job: done };
     }
@@ -867,8 +867,8 @@ const ACTIONS = {
     if (!got) throw new HttpError(409, "Another driver just took this one");
     if (noShow) await recordBackout(job, job.driver_id, true, "no_checkin");
     const first = (me.name || "A driver").split(" ")[0];
-    await pushTo([job.customer_id], { title: `${first} will plow ${fmtWindow(job.scheduled_for, job.window_end)}`,
-      body: `Your scheduled plow has a driver. We'll let you know when they're on the way.`, tag: `job-${job.id}`, url: `/?job=${job.id}` });
+    await pushTo([job.customer_id], { title: `${first} will ${job.job_type === "driveway" ? "plow" : "come"} ${fmtWindow(job.scheduled_for, job.window_end)}`,
+      body: `Your scheduled ${thing(job)} has a driver. We'll let you know when they're on the way.`, tag: `job-${job.id}`, url: `/?job=${job.id}` });
     return { job: got };
   },
 
@@ -884,7 +884,7 @@ const ACTIONS = {
     if (!got) throw new HttpError(409, "This job isn't on your route");
     await recordBackout(job, user.id, late, "backed_out");
     await pushTo([job.customer_id], { title: "Finding you a new driver",
-      body: `Your ${fmtWindow(job.scheduled_for, job.window_end)} driver had to cancel. Your plow is back open to every driver.`,
+      body: `Your ${fmtWindow(job.scheduled_for, job.window_end)} driver had to cancel. Your ${thing(job)} is back open to every driver.`,
       tag: `job-${job.id}`, url: `/?job=${job.id}` });
     // Dropped late: every driver hears about it, online or not, and so do you.
     if (Date.now() >= start - 2 * H) {
@@ -1342,7 +1342,7 @@ async function voidJob(job, why) {
   if (stripe && job.payment_status === "authorized") await releaseHold(job);
   const done = await updateJob(job.id, { status: "cancelled", completed_by: "void", payout_hold_reason: why || null,
     payment_status: job.payment_status === "not_required" ? "not_required" : "canceled" });
-  await pushTo([job.customer_id], { title: "You weren't charged", body: `${job.address || "Your plow job"} was closed without a charge.`, tag: `job-${job.id}`, url: "/" });
+  await pushTo([job.customer_id], { title: "You weren't charged", body: `${job.address || "Your booking"} was closed without a charge.`, tag: `job-${job.id}`, url: "/" });
   return done;
 }
 
@@ -1532,7 +1532,7 @@ async function tick() {
     if (!got) continue;
     await recordBackout(j, j.driver_id, true, "no_checkin");
     await pushTo([j.driver_id], { title: "You missed check-in", body: `Your ${fmtWindow(j.scheduled_for, j.window_end)} job at ${j.address || "a customer's"} went to other drivers. This counts as a late cancel.`, tag: "checkin", url: "/?route=1" });
-    await pushTo([j.customer_id], { title: "Finding you a new driver", body: `Your driver didn't confirm, so your ${fmtWindow(j.scheduled_for, j.window_end)} plow is open to every driver nearby.`, tag: `job-${j.id}`, url: `/?job=${j.id}` });
+    await pushTo([j.customer_id], { title: "Finding you a new driver", body: `Your driver didn't confirm, so your ${fmtWindow(j.scheduled_for, j.window_end)} ${thing(j)} is open to every driver nearby.`, tag: `job-${j.id}`, url: `/?job=${j.id}` });
     await announceOpenScheduled(got, "the scheduled driver didn't check in");
     out.released += 1;
   }
@@ -1551,7 +1551,7 @@ async function tick() {
     try {
       if (stripe && j.payment_status === "authorized") await releaseHold(j);
       await updateJob(j.id, { status: "expired", payment_status: j.payment_status === "not_required" ? "not_required" : "canceled" });
-      await pushTo([j.customer_id], { title: "Sorry — no driver made it", body: `Your ${fmtWindow(j.scheduled_for, j.window_end)} plow wasn't done, so you weren't charged. Book again anytime.`, tag: `job-${j.id}`, url: "/" });
+      await pushTo([j.customer_id], { title: "Sorry — no driver made it", body: `Your ${fmtWindow(j.scheduled_for, j.window_end)} ${thing(j)} wasn't done, so you weren't charged. Book again anytime.`, tag: `job-${j.id}`, url: "/" });
       out.expired += 1;
     } catch (e) { console.error("[tick] expire", j.id, e.message); }
   }
@@ -1625,7 +1625,7 @@ async function onDemandNudgeTick(now) {
           const { data: got } = await admin.from("jobs").update({ nudged_2_at: iso(now) })
             .eq("id", j.id).eq("nudged_2_at", j.nudged_2_at).eq("status", "requested").is("driver_id", null).select("id").maybeSingle();
           if (got) {
-            await pushTo([j.customer_id], { title: "Still need this plowed?", body: "Your request is still open. It stays open until a driver takes it. If you don't need it anymore, tap to cancel. You won't be charged.", tag: `job-${j.id}`, url: `/?job=${j.id}` });
+            await pushTo([j.customer_id], { title: j.job_type === "driveway" ? "Still need this plowed?" : `Still need your ${thing(j)}?`, body: "Your request is still open. It stays open until a driver takes it. If you don't need it anymore, tap to cancel. You won't be charged.", tag: `job-${j.id}`, url: `/?job=${j.id}` });
             out.checkedIn += 1;
           }
         }
@@ -1717,7 +1717,7 @@ async function proofTick(now) {
         const { data: got } = await admin.from("jobs").update({ confirm_asked_at: new Date(now).toISOString() })
           .eq("id", j.id).is("confirm_asked_at", null).select().maybeSingle();
         if (!got) continue;
-        await pushTo([j.customer_id], { title: "Was your driveway plowed?", sticky: true,
+        await pushTo([j.customer_id], { title: doneAsk(j), sticky: true,
           body: `Your driver checked in at ${j.address || "your property"} but didn't mark it done. Tap to confirm or report a problem. No answer in ${AUTO_CHARGE_H} hours and it's charged.`,
           tag: `confirm-${j.id}`, url: `/?confirm=${j.id}` }, { ttl: 7200, urgency: "high" });
         if (j.driver_id) await pushTo([j.driver_id], { title: "Finish your job in DRIFT", body: `${j.address || "Your last job"} isn't marked complete. Your payout waits on the after photo.`, tag: `job-${j.id}`, url: "/?go=drive" });
@@ -1732,7 +1732,7 @@ async function proofTick(now) {
         }
         const done = await finishJob(j, "auto");
         if (!done) continue;   // the driver finished it, the customer answered, or it was disputed meanwhile
-        await pushTo([j.customer_id], { title: `Charged $${Number(j.price)} for your plow`, body: "We didn't hear back, so the job was marked done. Something wrong? Report it from your receipt.", tag: `job-${j.id}`, url: `/?job=${j.id}` });
+        await pushTo([j.customer_id], { title: `Charged $${Number(j.price)} for your ${thing(j)}`, body: "We didn't hear back, so the job was marked done. Something wrong? Report it from your receipt.", tag: `job-${j.id}`, url: `/?job=${j.id}` });
         if (j.driver_id) await pushTo([j.driver_id], { title: "Job closed", body: done.payout_status === "held" ? "The customer was charged. Your payout is held until DRIFT reviews it (no after photo)." : "The customer was charged and your payout is on the way.", tag: `job-${j.id}` });
         out.autoCharged += 1;
       }

@@ -441,6 +441,10 @@ export async function openJobsBlast() {
 
 
 // ---------- scheduled plows ----------
+// What to call a booking in customer alerts. Only driveways are "plowed". Same words as thing() in src/App.jsx.
+const THING = { sidewalk: "shoveling", digout: "car dig-out", jumpstart: "jump-start" };
+export const thing = (j) => THING[j?.job_type] || "plow";
+export const doneAsk = (j) => (THING[j?.job_type] ? `Was your ${thing(j)} done?` : "Was your driveway plowed?");
 export const JOB_KIND = { driveway: "Driveway plow", sidewalk: "Shoveling", digout: "Car dig-out", jumpstart: "Jump-start" };
 // "Tue 5–7 AM" in Duluth time
 export function fmtWindow(startIso, endIso) {
