@@ -130,6 +130,9 @@ export async function refundJob(jobId, amount, fromDriver, note) {
   return pay("refund", { jobId, amount, fromDriver: !!fromDriver, note });
 }
 
+// Owner: take the driver off a job and put it back up for everyone.
+export const unassignDriver = (jobId, driverId, note) => pay("unassign", { jobId, driverId, note });
+
 // Customer: report a problem with a finished job (within 48 hours, with photos already uploaded).
 // opts: { redo: bool (ask for a free redo), urgent: bool (safety report) }
 export async function reportJobProblem(jobId, kind, note, photos, opts = {}) {

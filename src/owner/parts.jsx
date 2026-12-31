@@ -4,7 +4,7 @@ import { C } from "../theme.js";
 import Icon from "../Icon.jsx";
 import ZoomImage from "../ZoomImage.jsx";
 import { MAP_ENABLED, plowMapUrl, shovelMapUrl, SHOVEL_COLOR } from "../mapConfig.js";
-import { releasePayout, resolveDispute, refundJob } from "../lib/payments.js";
+import { releasePayout, resolveDispute, refundJob, unassignDriver } from "../lib/payments.js";
 import { api, money, when, day, ago, minsSince, plural, street, JOB_KIND, METHOD, ISSUE, CAN_CANCEL, digits, stageOf, statusOf, canRefund, payoutSetUp, useLoad, useOwner, useUi,
   Btn, Pill, Status, Payment, Payout, Doc, Seg, Section, Card, Row, Stat, Stats, Facts, Empty, Loaded, Search, Sheet, copyText } from "./core.jsx";
 const LiveMap = lazy(() => import("../PropertyMap.jsx").then((m) => ({ default: m.LiveMap })));
@@ -79,6 +79,21 @@ function JobSheet({ v, onClose, z }) {
     } catch (e) { fail(ui, "Couldn't cancel")(e); }
     setBusy(false);
   };
+  // Something happened to the driver: take them off and send the job back out.
+  const unassign = async () => {
+    const who = j.driver, started = j.status === "plowing", a = await ui.confirm({ title: `Take ${who} off this job?`, danger: true, yes: "Take them off", no: "Keep them on",
+      body: <>{street(j.address)} · {money(j.price)}<br /><br />The job goes back out to every driver nearby{started ? ", and the next driver starts fresh and gets the full pay" : ""}. The customer keeps their spot, is told you're finding a new driver and isn't charged.<br /><br />{who} gets an alert that they're off it{s === "active" ? " and goes offline, unless they have another job going" : ""}. It doesn't count against them.</>,
+      input: { label: "What happened? (optional, only you see this)", placeholder: "Truck broke down" } });
+    if (!a) return;
+    setBusy(true);
+    try {
+      const r = await unassignDriver(j.id, j.driverId, a.text);
+      ui.say(`${who} is off this job. ${r.told ? `${plural(r.told, "other driver phone")} alerted.` : "It's open again, but no driver phones got an alert."}`);
+    } catch (e) { fail(ui, "Couldn't take them off")(e); }
+    // Always re-read from the server: a saved "no driver" here would hide the next driver.
+    await o.refresh("jobs", "live", "scheduled", "watch", "drivers");
+    setBusy(false);
+  };
   return <Sheet title={street(j.address)} sub={(j.address || "").split(",").slice(1).join(",").trim() || undefined} onClose={onClose} z={z}>
     <div className="o-pills"><Status j={j} />{j.payment && s !== "unfinished" && <Payment v={j.payment} />}</div>
     {step != null && <ol className="o-steps" aria-label="Progress">{["Booked", "Driver", "Plowing", "Done"].map((l, i) => <li key={l} className={i <= step ? "on" : ""} aria-current={i === step ? "step" : undefined}>{l}</li>)}</ol>}
@@ -109,6 +124,7 @@ function JobSheet({ v, onClose, z }) {
       {s === "waiting" && <Btn icon="bell" kind="main" onClick={() => nav.open("message", { audience: "online_drivers", preset: 0 })}>Alert drivers</Btn>}
       {s === "scheduled" && !j.driver && <Btn icon="bell" kind="main" onClick={() => nav.open("message", { audience: "drivers" })}>Message all drivers</Btn>}
       {canRefund(j) && <Btn icon="undo" onClick={() => nav.open("refund", j)}>Refund</Btn>}
+      {j.driver && j.driverId && ["active", "scheduled"].includes(s) && <Btn icon="undo" busy={busy} onClick={unassign}>Take driver off</Btn>}
       {CAN_CANCEL.includes(j.status) && <Btn kind="danger" busy={busy} onClick={cancel}>Cancel job</Btn>}
     </div>
   </Sheet>;

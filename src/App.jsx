@@ -3586,9 +3586,10 @@ function RiderTracking({ go }) {
   // Subscribe to the driver's REAL location when Supabase is on and the job has a
   // known driver id. Until jobs are persisted with a driver_id this stays dormant
   // and we fall back to the simulated route below.
-  const [liveLL, setLiveLL] = useState(null);
+  const [liveLL, setLiveLL] = useState(null), truckOf = useRef(null);
   useEffect(() => {
     const driverId = o.driverId || o.driver?.id;
+    if (truckOf.current !== driverId) { truckOf.current = driverId; setLiveLL(null); }   // never show the last driver's truck
     if (!supabaseEnabled || !driverId) return;
     const unsub = subscribeToDriverLocation(driverId, (row) => {
       if (row && typeof row.lng === "number" && typeof row.lat === "number") {
@@ -3618,6 +3619,7 @@ function RiderTracking({ go }) {
       paymentStatus: row.payment_status, expiresAt: row.expires_at ? new Date(row.expires_at).getTime() : o.expiresAt,
       exclusiveUntil: row.exclusive_until ? new Date(row.exclusive_until).getTime() : null,
       preferredDriverIds: row.preferred_driver_ids || [] };
+    if (!row.driver_id) { patch.driver = null; patch.scheduledFor = row.scheduled_for ? patch.scheduledFor : null; }   // no driver (or not anymore)
     // (partial = the details didn't load last time, so try again)
     if (row.driver_id && (!o.driver || o.driver.id !== row.driver_id || o.driver.partial)) {
       const isNew = o.driver?.id !== row.driver_id;
@@ -8429,9 +8431,31 @@ function DriverActiveJob() {
       } else if (row?.disputed_at && !o.disputedAt) {
         dispatch({ type: "ORDER_STATE", patch: { disputedAt: Date.now() } });
         dispatch({ type: "TOAST", msg: "The customer reported a problem — DRIFT will follow up" });
-      }
+      } else if (row && row.driver_id !== state.userId) look();   // could be an old update arriving late, so read the job fresh
     });
-    return unsub;
+    // DRIFT can take a driver off a job. Once it's someone else's this phone can't see it at all,
+    // so also look every 20 seconds. (Nothing found has to happen twice: one could be a hiccup.)
+    let gone = false, missed = 0;
+    const check = async (row) => {
+      if (gone || !row || row.driver_id === state.userId || ["completed", "cancelled"].includes(row.status) || !isGoing(latest.current) || finishPending(o.jobId)) return;
+      gone = true;
+      dropFinish(o.jobId);
+      const { data: mine } = await listMyQueue(state.userId).catch(() => ({ data: [] }));
+      const next = (mine || []).find((r) => r.id !== o.jobId && !finishPending(r.id));
+      if (latest.current.jobId !== o.jobId) return;
+      dispatch({ type: "CLEAR_ORDER", jobId: o.jobId });
+      if (next) dispatch({ type: "SET_ORDER", order: rowToOrder(next, state.driver) });
+      dispatch({ type: "TOAST", msg: next ? "DRIFT took you off that job. Here's your next one" : "DRIFT took you off that job. It doesn't count against you" });
+    };
+    const look = () => fetchJob(o.jobId).then(({ data, error }) => {
+      if (error) return;
+      missed = data ? 0 : missed + 1;
+      if (data) check(data); else if (missed >= 2) check({ driver_id: null });
+    }).catch(() => {});
+    const iv = setInterval(look, 20000);
+    const back = () => { if (document.visibilityState === "visible") look(); };
+    document.addEventListener("visibilitychange", back);
+    return () => { gone = true; unsub(); clearInterval(iv); document.removeEventListener("visibilitychange", back); };
   }, [LIVE, o.jobId]);
 
   useEffect(() => {

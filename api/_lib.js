@@ -331,7 +331,8 @@ export async function pushTo(userIds, message, { ttl = 300, urgency = "high" } =
 // favorite drivers are alerted; once it ends (or if there are no favorites),
 // every other online driver is. Each group is alerted once. Never throws.
 const withExtras = (job) => readExtras(job.quote, job.offer).map((x) => ` + ${extraLabel(x).toLowerCase()}`).join("");
-export async function announceJob(job) {
+// not = a driver to leave out (the one who was just taken off this job).
+export async function announceJob(job, { not = null } = {}) {
   try {
     if (!admin || !VAPID_PUBLIC || !VAPID_PRIVATE || !job || job.status !== "requested") return 0;
     if (await quiet(job)) return 0;
@@ -368,7 +369,7 @@ export async function announceJob(job) {
     // Everyone whose home zone covers this job — online OR offline. Online
     // drivers get the live "new request"; opted-in offline drivers get a softer
     // "job near you" so they know to open the app. First-dibs drivers already heard.
-    const inZoneAll = (await driversFor(job, { online: false })).filter((d) => !favs.includes(d.id));
+    const inZoneAll = (await driversFor(job, { online: false })).filter((d) => !favs.includes(d.id) && d.id !== not);
     const onlineIds = inZoneAll.filter((d) => d.is_online).map((d) => d.id);
     const offlineIds = inZoneAll.filter((d) => !d.is_online && d.area_alerts !== false).map((d) => d.id);
     let n = 0;
@@ -463,7 +464,7 @@ export function fmtTime(iso) {
 // A scheduled plow was posted (card held): let drivers know so they can add it to
 // their route. One collapsing notification per driver (same tag), so a busy night
 // doesn't buzz their phone for every single booking.
-export async function announceScheduled(job) {
+export async function announceScheduled(job, { not = null } = {}) {
   try {
     if (!admin || !job || job.status !== "scheduled" || await quiet(job)) return 0;
     const { data: open } = await admin.from("jobs").select("id")
@@ -471,7 +472,7 @@ export async function announceScheduled(job) {
       .in("payment_status", ["authorized", "not_required"]);
     const n = (open || []).length;
     const drivers = await driversFor(job, { online: false });
-    return await pushTo(drivers.map((d) => d.id), {
+    return await pushTo(drivers.map((d) => d.id).filter((id) => id !== not), {
       title: `New scheduled ${HAND_JOBS.includes(job.job_type) ? "snow job" : "plow"} · $${Math.round(Number(job.driver_pay || 0))} · ${fmtWindow(job.scheduled_for, job.window_end)}`,
       body: n > 1 ? `${n} scheduled jobs open — add them to your route before the storm.` : `${job.address || "Nearby"} — add it to your route.`,
       tag: "sched-board", url: "/?route=1", sticky: false }, { ttl: 6 * 3600, urgency: "normal" });

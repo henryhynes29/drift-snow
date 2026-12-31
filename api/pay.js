@@ -26,7 +26,7 @@ import { snowCheck, autoPlowCheck, askDrivers, askedFor } from "./_weather.js";
 
 const OPEN = ["requested", "scheduled"];
 const NO_STRIPE_OK = ["announce", "tick", "sched-claim", "sched-backout", "sched-checkin", "sched-start", "market", "preview-jobs", "report-issue", "release-job",
-  "arrive", "confirm-done", "dispute", "stay-online", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted", "message-sent", "cant-finish", "storm-checkin", "my-payouts"];
+  "arrive", "confirm-done", "dispute", "stay-online", "unassign", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted", "message-sent", "cant-finish", "storm-checkin", "my-payouts"];
 const H = 3600e3, MIN = 60e3;
 const FREE_BACKOUT_HOURS = 3;     // drivers can drop a scheduled job for free until 3 hrs before
 const CHECKIN_DEADLINE_MIN = 45;  // ...and must check in by 45 min before the window
@@ -741,6 +741,61 @@ const ACTIONS = {
     throw new HttpError(400, "Pick charge or release");
   },
 
+  // Owner: take the driver off a job (hurt, broke down, can't be reached) and put it back up for
+  // everyone, even if they already started. The card hold stays, nobody is charged, and it
+  // doesn't count against the driver. driverId = who the owner saw on it, so an out-of-date
+  // dashboard can't take off someone else.
+  async unassign(user, { jobId, driverId, note }) {
+    if (!(await ownerIds()).includes(user.id)) throw new HttpError(403, "Owners only");
+    const job = await getJob(jobId), now = Date.now(), at = new Date(now).toISOString(), was = job.driver_id;
+    const live = ACTIVE.includes(job.status);
+    if (!live && job.status !== "scheduled") throw new HttpError(409, job.status === "requested" ? "This job is already open to drivers" : "This job is already closed");
+    if (!was) throw new HttpError(409, "No driver is on this job");
+    if (driverId && driverId !== was) throw new HttpError(409, "A different driver has this job now. Refresh and look again.");
+    if (job.completed_by) throw new HttpError(409, "This job is being finished right now");
+    if (job.disputed_at) throw new HttpError(409, "The customer reported this job. Settle it under Needs you first.");
+    if (job.quote?.handoff?.done) throw new HttpError(409, "The driver says this one is done. Settle it under Needs you first.");
+    if (!["authorized", "not_required"].includes(job.payment_status)) throw new HttpError(409, "The card isn't held on this job, so drivers couldn't take it. Cancel it and have the customer book again.");
+    const sched = backOnSchedule(job, now);
+    if (!sched && openUntil(job) <= now + H) throw new HttpError(409, "This was booked almost a week ago, so the card hold is running out. Cancel it and have the customer book again.");
+    const { handoff, ...quote } = job.quote || {};
+    const patch = { driver_id: null, accepted_at: null, claimed_at: null, checked_in_at: null, reminders_sent: 0, released_at: at,
+      arrived_at: null, arrived_lat: null, arrived_lng: null, confirm_asked_at: null, preferred_driver_ids: null, exclusive_until: null, announced_at: null,
+      photos: { before: [], after: [] }, quote,   // the next driver takes their own photos
+      ...reopenFields(job, now) };
+    const { data: got, error } = await admin.from("jobs").update(patch).eq("id", job.id).eq("driver_id", was).eq("status", job.status)
+      .is("completed_by", null).is("disputed_at", null).select().maybeSingle();
+    if (error) throw new HttpError(500, error.message);
+    if (!got) throw new HttpError(409, "This job just changed. Refresh and look again.");
+
+    // The job is open again. Everything below is best effort and can't undo that.
+    const quietly = async (what, fn) => { try { return await fn(); } catch (e) { await logServerError(`unassign: ${what}`, e, { jobId: job.id, userId: was }); return null; } };
+    // Keep the first driver's photos, but renamed so they never count as the next driver's proof.
+    await quietly("set photos aside", async () => {
+      const box = admin.storage.from("job-photos"), { data: files } = await box.list(job.id, { limit: 100 });
+      for (const f of files || []) if (/^(before|after)-/.test(f.name || "")) await box.move(`${job.id}/${f.name}`, `${job.id}/earlier-${f.name}`);
+    });
+    // Off the job = offline too (unless they have another one going), so it doesn't ring them again.
+    const offline = live && await quietly("go offline", async () => {
+      const { count, error: ce } = await admin.from("jobs").select("id", { count: "exact", head: true }).eq("driver_id", was).in("status", ACTIVE);
+      if (ce || count) return false;
+      const { data } = await admin.from("profiles").update({ is_online: false }).eq("id", was).eq("is_online", true).select("id");
+      return !!data?.length;
+    });
+    const text = String(note || "").trim().slice(0, 200);
+    await quietly("keep a record", async () => {
+      const { error: ie } = await admin.from("job_issues").insert({ job_id: job.id, reporter_id: user.id, kind: "other", released: true, status: "resolved", resolved_at: at,
+        note: `Owner took ${(await getProfile(was))?.name || "the driver"} off this job${job.status === "plowing" ? " after they started" : ""}${text ? `: ${text}` : "."}` });
+      if (ie) throw new Error(ie.message);
+    });
+    await pushTo([was], { title: "You're off this job", body: `DRIFT took ${job.address || "a job"} off your list. You don't need to finish it, and it doesn't count against you.${offline ? " You're offline until you turn it back on." : ""}`,
+      tag: `job-${job.id}`, url: "/?go=drive" });
+    await pushTo([job.customer_id], { title: "Finding you a new driver", body: `Your driver can't ${job.status === "plowing" ? "finish" : "make it"}, so your ${sched ? `${fmtWindow(job.scheduled_for, job.window_end)} ` : ""}${thing(job)} is back open to every driver nearby. You haven't been charged.`,
+      tag: `job-${job.id}`, url: `/?job=${job.id}` });
+    const told = await announceReopened(got, was);
+    return { job: got, scheduled: sched, offline: !!offline, told: told || 0 };
+  },
+
   // Owner: release a payout that was held (e.g. finished without photos).
   async "release-payout"(user, { jobId }) {
     if (!(await ownerIds()).includes(user.id)) throw new HttpError(403, "Owners only");
@@ -1389,10 +1444,28 @@ async function payOwedJobs(driverId, accountId) {
 // Runs the scheduler at most once every 90 seconds, no matter who asks.
 // A driver gives back a live job (before plowing starts): it goes back to every
 // driver and stays open; the customer's card hold stays in place.
+// Used here and when the owner takes a driver off a job (unassign).
+// A scheduled job with over an hour left goes back on the schedule. Anything else opens up right
+// now as a normal job: left as "scheduled for" a time that's over, no timer would look after it.
+const backOnSchedule = (job, now) => !!job.scheduled_for && new Date(job.window_end || 0).getTime() > now + H;
+function reopenFields(job, now) {
+  const at = new Date(now).toISOString();
+  return backOnSchedule(job, now)
+    ? { status: "scheduled", claimed_at: null, checked_in_at: null, reminders_sent: 0, released_at: at,
+        announced_all_at: now >= new Date(job.scheduled_for).getTime() - OPEN_TO_ALL_MIN * MIN ? at : null }
+    // no "raise your offer" nudges: they had a driver
+    : { status: "requested", announced_all_at: null, scheduled_for: null, window_end: null, nudged_1_at: at, nudged_2_at: at,
+        expires_at: new Date(Math.max(now + 20 * MIN, openUntil(job))).toISOString() };
+}
+// Tell every driver but the one who just left it.
+async function announceReopened(job, not) {
+  if (job.status !== "scheduled") return await announceJob(job, { not });
+  return Date.now() >= new Date(job.scheduled_for).getTime() - 2 * H
+    ? await announceOpenScheduled(job, "it needs a new driver", { online: false, not }) : await announceScheduled(job, { not });
+}
 async function releaseLiveJob(job, driverId) {
   if (!["accepted", "enroute"].includes(job.status)) throw new HttpError(409, job.status === "plowing" ? "You've already started — finish it or report the problem without giving it back" : "This job can't be given back");
-  const { data: got } = await admin.from("jobs").update({ driver_id: null, status: "requested", accepted_at: null,
-    expires_at: new Date(Math.max(Date.now() + 20 * MIN, job.scheduled_for ? new Date(job.window_end || 0).getTime() : openUntil(job))).toISOString(), announced_at: null, announced_all_at: null,
+  const { data: got } = await admin.from("jobs").update({ driver_id: null, accepted_at: null, announced_at: null, ...reopenFields(job, Date.now()),
     preferred_driver_ids: null, exclusive_until: null, arrived_at: null, arrived_lat: null, arrived_lng: null, confirm_asked_at: null })
     .eq("id", job.id).eq("driver_id", driverId).in("status", ["accepted", "enroute"]).select().maybeSingle();
   if (!got) throw new HttpError(409, "This job isn't yours anymore");
@@ -1413,7 +1486,7 @@ async function releaseLiveJob(job, driverId) {
   } catch (e) { console.error("[backout watch]", e.message); }
   await pushTo([job.customer_id], { title: "Finding you a new driver",
     body: "Your driver couldn't finish this one. Your request is back open to every driver nearby.", tag: `job-${job.id}`, url: `/?job=${job.id}` });
-  await announceJob(got);
+  await announceReopened(got, driverId);
   return got;
 }
 
