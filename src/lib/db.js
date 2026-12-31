@@ -633,7 +633,8 @@ export async function customerHeartbeat(userId, { installed, notifs } = {}) {
   if (!supabaseEnabled || !isUuid(userId)) return { data: null };
   const patch = { last_seen_at: new Date().toISOString() };
   // Track adoption: is DRIFT on their home screen, and are notifications on?
-  if (typeof installed === "boolean") patch.app_installed = installed;
+  // Only ever set to true: opening DRIFT in a normal browser tab doesn't mean they removed the app.
+  if (installed === true) patch.app_installed = true;
   if (typeof notifs === "boolean") patch.notifs_on = notifs;
   return supabase.from("profiles").update(patch).eq("id", userId)
     .then(() => ({ data: true }), () => ({ data: null }));
