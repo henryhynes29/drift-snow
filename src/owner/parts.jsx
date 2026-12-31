@@ -482,6 +482,23 @@ function ShareKit() {
     <div className="o-actions"><Btn kind="main" icon="doc" disabled={!link} onClick={() => copy(k.post(link), "Post")}>Copy post</Btn><Btn icon="link" disabled={!link} onClick={() => copy(link, "Link")}>Copy link</Btn><a className="o-btn" href={k.img} download={k.img.slice(1)}><Icon name="download" s={18} />Save picture</a></div>
   </Card></Section>;
 }
+// Who wants DRIFT in a town it isn't in yet. Plows first: they decide where it can open.
+export function TownsPanel() {
+  const r = useLoad("town-signups"), [pick, setPick] = useState(null), key = (t) => t.toLowerCase().replace(/[^a-z]/g, "");
+  return <Loaded r={r} what="town sign-ups">{(d) => {
+    const by = new Map();
+    for (const p of d.people) { const k = key(p.town), t = by.get(k) || { k, name: p.town, plows: 0, people: [] }; t.people.push(p); if (p.plow) t.plows++; by.set(k, t); }
+    const towns = [...by.values()].sort((a, b) => b.plows - a.plows || b.people.length - a.people.length), plows = d.people.filter((p) => p.plow).length;
+    if (!towns.length) return <div className="o-page"><Card><Empty>Nobody yet. Sign-ups from your new town pages show up here.</Empty></Card></div>;
+    return <div className="o-page" style={{ gap: 14 }}>
+      <Stats><Stat label="Have a plow" value={plows} tone="good" /><Stat label="Want plowing" value={d.people.length - plows} /></Stats>
+      {towns.map((t) => <Card key={t.k}>
+        <Row title={t.name} sub={`${plural(t.plows, "plow")} · ${plural(t.people.length - t.plows, "customer")}`} right={pick === t.k ? "Hide" : "See who"} onClick={() => setPick(pick === t.k ? null : t.k)} />
+        {pick === t.k && [...t.people].sort((a, b) => b.plow - a.plow).map((p) => <Row key={p.id} title={`${p.name}${p.plow ? " · has a plow" : ""}`} sub={<>{p.phone && <a href={`tel:${digits(p.phone)}`}>{p.phone}</a>}{p.phone && p.email ? " · " : ""}{p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}</>} right={day(p.at)} />)}
+      </Card>)}
+    </div>;
+  }}</Loaded>;
+}
 export function LinksPanel() {
   const r = useLoad("sources");
   return <div className="o-page"><ShareKit />

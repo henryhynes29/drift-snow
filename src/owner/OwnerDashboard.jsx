@@ -6,7 +6,7 @@ import { C, FD } from "../theme.js";
 import Icon from "../Icon.jsx";
 import { api, OwnerProvider, OwnerStyles, UiProvider, useOwner, useUi, useLoad, Btn, Card, Row, Seg, Section, plural, money } from "./core.jsx";
 import { SheetHost, useNav, NeedsList, JobsPanel, MapPanel, DriversNow, CustomersNow, TodayStats, DriversPanel, CustomersPanel, PayoutsPanel,
-  MessagePanel, SnowPanel, LinksPanel, PatternsPanel, ErrorsPanel } from "./parts.jsx";
+  MessagePanel, SnowPanel, LinksPanel, TownsPanel, PatternsPanel, ErrorsPanel } from "./parts.jsx";
 import { AnalyticsPanel, EarningsPanel } from "./analytics.jsx";
 import { TaxPanel } from "./tax.jsx";
 import { VersionsPanel, VersionsHome, useVersions } from "./versions.jsx";
@@ -25,10 +25,11 @@ const PAGES = {
   money: ["Money", Money, "cash", "Pay drivers and see earnings"], map: ["Live map", LiveMapPage, "map", "Jobs and drivers right now"], messages: ["Messages", Messages, "bell", "Alerts to drivers or customers"],
   analytics: ["Analytics", AnalyticsPanel, "signal", "Any period, compared"], funnel: ["Booking steps", () => <AnalyticsPanel start="visitors" />, "target", "Where people stop before booking"], links: ["Share and track", LinksPanel, "share", "Post pictures, links and where sign-ups come from"],
   taxes: ["Taxes", TaxPanel, "receipt", "Driver pay, Stripe fees and profit"], patterns: ["Watch list", PatternsPanel, "shield", "Possible off-app deals"], errors: ["App errors", ErrorsPanel, "lifebuoy", "Crashes and failed charges"],
+  towns: ["New towns", TownsPanel, "map", "Who wants DRIFT where they live"],
   versions: ["New versions", VersionsPanel, "mobile", "Try changes before they go live"],
 };
-const SIDE = [["Run the day", ["needs", "jobs", "map", "messages"]], ["People and pay", ["people", "money", "taxes", "patterns"]], ["Grow and fix", ["versions", "analytics", "funnel", "links", "errors"]]];
-const MENU = [["Run the day", ["needs", "map", "messages", "taxes", "patterns"]], ["Grow and fix", ["versions", "analytics", "funnel", "links", "errors"]]];
+const SIDE = [["Run the day", ["needs", "jobs", "map", "messages"]], ["People and pay", ["people", "money", "taxes", "patterns"]], ["Grow and fix", ["versions", "analytics", "funnel", "links", "towns", "errors"]]];
+const MENU = [["Run the day", ["needs", "map", "messages", "taxes", "patterns"]], ["Grow and fix", ["versions", "analytics", "funnel", "links", "towns", "errors"]]];
 const DOCK = [["home", "Home"], ["jobs", "Jobs"], ["people", "People"], ["money", "Money"], ["menu", "Menu"]];
 const FIND = Object.entries(PAGES).map(([k, [l, , i, about]]) => [k, l, about, i]);
 const isTab = (p) => DOCK.some(([k]) => k === p);

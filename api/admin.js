@@ -325,6 +325,11 @@ const ACTIONS = {
   },
 
   // ---------- problems reported on jobs ----------
+  // People who want DRIFT in a town it isn't in yet (api/driver-signup.js).
+  async "town-signups"() {
+    const rows = await all("driver_applications", "id, name, phone, email, area, equipment, experience, created_at", (q) => q.like("experience", "town-waitlist%").order("created_at", { ascending: false }));
+    return { people: rows.map((r) => ({ id: r.id, name: r.name, phone: r.phone || null, email: r.email, town: r.area, plow: r.equipment === "Has a plow", at: r.created_at })) };
+  },
   async issues({ all: everything } = {}) {
     let rows = await all("job_issues", "id, job_id, reporter_id, kind, note, released, status, created_at, resolved_at, photos, redo, urgent",
       (q) => (everything ? q : q.eq("status", "open")).order("urgent", { ascending: false }).order("created_at", { ascending: false }).limit(100));

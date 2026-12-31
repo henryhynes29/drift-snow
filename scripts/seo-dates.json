@@ -230,5 +230,41 @@
  "snowblower-jobs-duluth-mn": {
   "hash": "e87990e967740635",
   "date": "2026-12-30"
+ },
+ "snow-plowing-two-harbors-mn": {
+  "hash": "230562b7d1ed921e",
+  "date": "2026-12-31"
+ },
+ "snow-plowing-virginia-eveleth-mn": {
+  "hash": "ee5ae2f40a12dac2",
+  "date": "2026-12-31"
+ },
+ "snow-plowing-hibbing-mn": {
+  "hash": "3ff49bacd93e9c6e",
+  "date": "2026-12-31"
+ },
+ "snow-plowing-grand-rapids-mn": {
+  "hash": "6d8b361717df968b",
+  "date": "2026-12-31"
+ },
+ "snow-plowing-ashland-wi": {
+  "hash": "a62b55267a4e707a",
+  "date": "2026-12-31"
+ },
+ "snow-plowing-minneapolis-mn": {
+  "hash": "0a5b95c1ce0cfb81",
+  "date": "2026-12-31"
+ },
+ "snow-plowing-st-paul-mn": {
+  "hash": "fa0ca2134551c727",
+  "date": "2026-12-31"
+ },
+ "twin-cities-suburbs-winter-parking": {
+  "hash": "73d2a2f5c8f0729a",
+  "date": "2026-12-31"
+ },
+ "bring-drift-to-my-town": {
+  "hash": "71709ef52280d32e",
+  "date": "2026-12-31"
  }
 }

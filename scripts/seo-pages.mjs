@@ -11,9 +11,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PAGES as BASE_PAGES, SITE, UPDATED } from "./seo-content.mjs";
 import { LEARN_PAGES } from "./seo-learn.mjs";
+import { SOON, PRICE_LINE } from "./seo-soon.mjs";
 import { DOCS, LEGAL_UPDATED, EMAIL } from "../src/legal.js";
 import { JOB_PHOTOS } from "./job-photos.mjs";
-const PAGES = [...BASE_PAGES, ...LEARN_PAGES];
+const PAGES = [...BASE_PAGES, ...LEARN_PAGES, ...SOON.map((p) => ({ h1: `Snow plowing in <em>${p.place}</em>`, h1Plain: `Snow plowing in ${p.place}`, geoRegion: `US-${p.region}`, ...p }))];
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PUB = join(ROOT, "public");
@@ -150,6 +151,8 @@ footer a{display:block;color:rgba(244,241,234,.74);text-decoration:none;margin:8
 @media (max-width:860px){.hgrid.two,.money .wrap,.local,.room{grid-template-columns:minmax(0,1fr)}.money .wrap,.local{gap:36px}.side{position:static}.tocbox{display:none}.steps{grid-template-columns:1fr 1fr;row-gap:14px}.fgrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fgrid a{overflow-wrap:anywhere}.press .wrap{grid-template-columns:1fr 1fr;gap:18px 22px}.press .seen{grid-column:1/-1;font-size:22px}.press .seen br{display:none}.room{padding:44px 28px;align-items:start;gap:28px}
 .navbtn{display:none}nav .wrap{padding-bottom:8px}.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 16px 10px;padding:4px;border-radius:14px;background:#ECE6D9;border:1px solid var(--line)}.tabs a{display:grid;place-items:center;min-height:44px;border-radius:10px;font-weight:600;font-size:14.5px;text-decoration:none}.tabs a[aria-current]{background:#fff;box-shadow:0 1px 4px rgba(22,32,27,.14)}}
 @media (max-width:560px){section{padding:50px 0}.hero{padding:18px 0 40px}.ctas .btn{width:100%}.steps{grid-template-columns:1fr;row-gap:22px}.steps li{display:grid;grid-template-columns:46px 1fr;padding:16px 0 0}.steps b.n{grid-row:1/3;margin:0;font-size:42px}.steps p{grid-column:2}.list a{grid-template-columns:minmax(0,1fr) auto}.list .d{grid-column:1/-1;grid-row:2}h1{font-size:clamp(46px,14vw,66px)}.press .wrap{grid-template-columns:1fr}.road{margin-top:26px}.final{padding-bottom:64px}.paper{padding:24px 20px 18px}.prose table{font-size:14.5px}}
+.soon{padding:26px 24px;box-shadow:0 20px 50px rgba(22,32,27,.12);scroll-margin-top:90px}.soon h2{font-size:28px;margin:0 0 14px}.soon fieldset{border:0;padding:0;margin:0 0 14px;display:grid;grid-template-columns:1fr 1fr;gap:8px}.soon legend{font-size:14px;color:var(--mist);margin-bottom:8px;padding:0}.soon fieldset label{position:relative;display:block}.soon fieldset input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}.soon fieldset span{display:grid;place-items:center;min-height:48px;padding:0 8px;text-align:center;border:1.5px solid var(--lineHard);border-radius:12px;font-weight:600;font-size:15px}.soon fieldset input:checked+span{border-color:var(--amber);background:rgba(47,110,87,.08);color:var(--amber)}.soon fieldset input:focus-visible+span{outline:2px solid var(--amber);outline-offset:3px}
+.soon .f{display:block;font-size:14px;font-weight:600;margin:0 0 12px}.soon .f input{display:block;width:100%;min-height:48px;margin-top:6px;padding:0 13px;border:1px solid var(--lineHard);border-radius:12px;background:#fff;color:var(--ice);font:400 16px var(--fb)}.soon .btn{width:100%;font-family:var(--fb);cursor:pointer}.soon .btn:disabled{opacity:.6}.soon .hp{position:absolute;left:-9999px}.soon .msg{color:#A23A1E;font-weight:600;font-size:14.5px;margin:0 0 10px}.soon .msg:empty{display:none}.soon .note{font-size:13px;color:var(--mist);margin:12px 0 0}.soon .done{margin:0;color:var(--mist)}
 .bar{display:none}@media (max-width:860px){.bar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:block;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(247,244,237,.94);border-top:1px solid var(--line);transform:translateY(110%);visibility:hidden;transition:transform .2s,visibility .2s}.bar.on{transform:none;visibility:visible}.bar .btn{width:100%;min-height:50px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}html{scroll-behavior:auto}}
 `;
@@ -198,6 +201,8 @@ function jsonLd(page, crumbs, all) {
       jobLocation: page.jobPosting.towns.map(([town, region]) => ({ "@type": "Place", address: { "@type": "PostalAddress", addressLocality: town, addressRegion: region, addressCountry: "US" } })),
     });
   }
+  // Not open there, so never marked up as a service in that town.
+  else if (page.kind === "soon") ld.push({ "@context": "https://schema.org", "@type": "WebPage", name: page.h1Plain, description: page.description, url: url(page.slug), dateModified: ISO });
   else if (page.kind !== "faq") ld.push({
     "@context": "https://schema.org", "@type": "Service", name: page.serviceName || page.h1Plain, serviceType: page.serviceType || "Snow removal",
     description: page.description, url: url(page.slug),
@@ -247,7 +252,7 @@ ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x)}</script
 <nav aria-label="Main"><div class="wrap">
   <a class="logo" href="/">${LOGO}DRIFT</a>
   <div class="navlinks"><a href="/#how">How it works</a><a href="/snow-plowing-cost-duluth/">Pricing</a><a href="/#area">Service area</a><a href="/faq/">FAQ</a><a href="/learn/">Learn</a><a class="earn" href="${DRIVE}">Earn with DRIFT</a></div>
-  <div class="navend"><a class="signin" href="/?signin=1">Sign in</a>${isDriver(page) ? `<a class="navbtn" href="${driveFor(page)}">${page.crew === "hand" ? "Sign up" : "Start driving"}</a>` : `<a class="navbtn" href="${APP}">See my price</a>`}</div>
+  <div class="navend"><a class="signin" href="/?signin=1">Sign in</a>${isDriver(page) ? `<a class="navbtn" href="${driveFor(page)}">${page.crew === "hand" ? "Sign up" : "Start driving"}</a>` : page.kind === "soon" ? `<a class="navbtn" href="#signup">Tell me when</a>` : `<a class="navbtn" href="${APP}">See my price</a>`}</div>
 </div><div class="tabs"><a href="/"${isDriver(page) ? "" : ' aria-current="true"'}>Get a plow</a><a href="${DRIVE}"${isDriver(page) ? ' aria-current="true"' : ""}>Earn with DRIFT</a></div></nav>`;
 }
 
@@ -271,6 +276,46 @@ function hero(page, crumbs) {
   ${receipt ? priceSlip(page) : ""}
 </div></header>`;
 }
+// ---- towns DRIFT isn't in yet: the sign-up form (saved by api/driver-signup.js) ----
+const soonForm = (page) => `<form class="card soon" id="signup" novalidate>
+  <h2>${page.askTown ? "Where should we go?" : `Want it in ${esc(page.place)}?`}</h2>
+  <fieldset><legend>I'm signing up because</legend>
+    <label><input type="radio" name="who" value="customer" checked /><span>I need plowing</span></label>
+    <label><input type="radio" name="who" value="plow" /><span>I have a plow</span></label></fieldset>
+  ${page.askTown ? `<label class="f">Your town and state<input name="town" autocomplete="address-level2" maxlength="60" required /></label>` : ""}
+  <label class="f">Your name<input name="name" autocomplete="name" maxlength="80" required /></label>
+  <label class="f">Email<input name="email" type="email" inputmode="email" autocomplete="email" maxlength="120" /></label>
+  <label class="f">Cell phone<input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="24" /></label>
+  <p class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off" /></label></p>
+  <p class="msg" role="alert"></p>
+  <button class="btn" type="submit">Tell me when</button>
+  <p class="note">Email or phone, whichever you like. We'll only contact you about DRIFT coming to your area. <a href="/privacy/">Privacy</a></p>
+</form>`;
+const soonScript = (page) => `<script>(function(){var f=document.getElementById("signup"),m=f.querySelector(".msg"),b=f.querySelector("button"),v=function(n){return f.elements[n]?f.elements[n].value.trim():""};
+function no(t,n){m.textContent=t;if(n&&f.elements[n])f.elements[n].focus()}
+f.addEventListener("submit",function(e){e.preventDefault();m.textContent="";var town=${page.askTown ? 'v("town")' : JSON.stringify(page.short)},em=v("email"),ph=v("phone");
+if(!town)return no("Add your town and state.","town");if(!v("name"))return no("Add your name.","name");if(!em&&!ph)return no("Add an email or a phone number so we can reach you.","email");
+if(em&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(em))return no("That email doesn't look right.","email");if(ph&&ph.replace(/\\D/g,"").length<10)return no("That phone number looks short.","phone");
+var src="";try{src=localStorage.getItem("drift.ref")||""}catch(x){}
+b.disabled=true;b.textContent="Sending\\u2026";
+fetch("/api/driver-signup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind:"town",town:town,who:f.elements.who.value,name:v("name"),email:em,phone:ph,website:v("website"),source:src})}).then(function(r){return r.json().catch(function(){return{}}).then(function(d){if(!r.ok)throw new Error(d.error||"")})}).then(function(){
+var plow=f.elements.who.value==="plow";f.innerHTML='<h2 tabindex="-1">You\\u2019re on the list.</h2><p class="done"></p>';f.querySelector(".done").textContent=plow?"Drivers with plows are what gets a town opened. We'll reach out if we're coming your way.":"We'll let you know if DRIFT opens near you. Know someone with a plow? Send them this page.";f.firstChild.focus()
+}).catch(function(x){b.disabled=false;b.textContent="Tell me when";no(x.message||"That didn't go through. Check your signal and try again, or email driftplowing@gmail.com.")})})})()</script>`;
+const soonHero = (page, crumbs) => `<header class="hero">${TOPO}<div class="wrap hgrid two"><div>
+  <div class="crumbs">${crumbs.map(([n, h]) => (h ? `<a href="${h}">${esc(n)}</a>` : `<span>${esc(n)}</span>`)).join(" &nbsp;/&nbsp; ")}</div>
+  <h1>${page.h1}</h1>
+  <div class="callout" style="max-width:560px;margin:0 0 20px"><p><b>${page.hub ? "DRIFT is only around Duluth and Superior today." : `DRIFT isn't in ${esc(page.place)} yet.`}</b> ${page.hub ? "Tell us where you want it next." : "Sign up and you'll help decide if we come."}</p></div>
+  <p class="lead">DRIFT is an app that connects you with local people who have plows. You outline your driveway, name your price, and pay only after it's cleared. No contract.</p>
+  </div>${soonForm(page)}</div></header>`;
+const soonPrice = () => `<section class="money"><div class="wrap"><div><h2>What would it <em>cost?</em></h2></div><div><p class="sub" style="margin-bottom:0">${esc(PRICE_LINE)} <a href="/snow-plowing-cost-duluth/" style="color:var(--amber);font-weight:600">See Duluth prices</a>.</p></div></div></section>`;
+const soonNear = (page, all) => `<section style="padding-top:20px"><div class="wrap">
+  <h3 style="margin-bottom:14px">${page.hub ? "Towns asking for DRIFT" : "Other towns we're looking at"}</h3>
+  <div class="chips">${by(all, "soon").filter((p) => p.slug !== page.slug).sort((a, b) => (page.also || []).includes(b.slug) - (page.also || []).includes(a.slug)).map((p) => `<a class="chip" href="/${p.slug}/">${esc(p.short)}</a>`).join("")}</div>
+  <h3 style="margin:28px 0 14px">Open now</h3>
+  <div class="chips">${by(all, "city").map((c) => `<a class="chip" href="/${c.slug}/">${esc(c.short)}</a>`).join("")}</div>
+  ${page.sources?.length ? `<p class="sources" style="margin-top:22px">Sources: ${page.sources.map(([n, h]) => `<a href="${h}" rel="nofollow noopener" target="_blank">${esc(n)}</a>`).join(" · ")}. Checked December 31, 2026. Rules change, so check with your city.</p>` : ""}
+</div></section>`;
+
 // The homepage receipt, used as the price list.
 const priceSlip = (page) => `<div class="paper" id="prices">
     <div class="top">${esc(page.pricesKicker || "Typical price per storm, fees included")}</div>
@@ -394,7 +439,8 @@ function nearSection(page, all) {
 }
 
 function finalSection(page) {
-  const [a, b, p, cta, href] = page.final ? [...page.final, driveFor(page)]
+  const [a, b, p, cta, href] = page.kind === "soon" ? ["Want it here?", "Say so.", "It takes about 20 seconds. If you have a plow, you count the most.", "Sign up", "#signup"]
+    : page.final ? [...page.final, driveFor(page)]
     : page.crew === "hand"
     ? ["Your shovel.", "Your call.", "See open jobs and what they pay first. Sign-up takes about 2 minutes.", "Sign up to shovel", driveFor(page)]
     : isDriver(page)
@@ -412,7 +458,7 @@ function footer(all) {
       <p style="margin:8px 0 0;max-width:300px">The app that connects you with independent local plow operators in the Twin Ports. <a href="mailto:driftplowing@gmail.com" style="display:inline;text-decoration:underline">driftplowing@gmail.com</a></p>
       <p style="margin:14px 0 0"><a href="/about/" style="display:inline;margin-right:14px">About</a><a href="/contact/" style="display:inline;margin-right:14px">Contact</a><a href="/faq/" style="display:inline;margin-right:14px">FAQ</a><a href="/learn/" style="display:inline">Learning center</a></p>
       <p style="margin:10px 0 0;font-size:13px"><a href="/terms/" style="display:inline;margin-right:14px">Terms</a><a href="/privacy/" style="display:inline">Privacy</a></p></div>
-    <div><p class="fh">Areas</p>${cities.map((c) => `<a href="/${c.slug}/">${esc(c.short)}</a>`).join("")}</div>
+    <div><p class="fh">Areas</p>${cities.map((c) => `<a href="/${c.slug}/">${esc(c.short)}</a>`).join("")}<a href="/bring-drift-to-my-town/">Bring DRIFT to my town</a></div>
     <div><p class="fh">Services</p><a href="/snow-plowing-duluth-mn/">Driveway plowing</a>${services.map((s) => `<a href="/${s.slug}/">${esc(s.cardTitle)}</a>`).join("")}<a href="/plow-jobs-duluth-mn/">Plow jobs</a><a href="/plow-jobs-superior-wi/">Plow jobs in Superior</a><a href="/snowblower-jobs-duluth-mn/">Snowblower jobs</a><a href="/snow-shoveling-jobs-duluth-mn/">Shoveling jobs</a><a href="/drive.html">Earn with DRIFT</a></div>
     <div><p class="fh">Learn</p>${learn.slice(0, 16).map((g) => `<a href="/${g.slug}/">${esc(g.short)}</a>`).join("")}<a href="/learn/">All guides →</a></div>
   </div>
@@ -434,6 +480,8 @@ const sourceScript = (page) => `<script>(function(){try{var r=(new URLSearchPara
 
 function layout(page, all) {
   const crumbs = page.crumbs || [["Home", "/"], [page.short || page.h1Plain, null]];
+  if (page.kind === "soon") return [head(page, jsonLd(page, crumbs, all)), soonHero(page, crumbs), pressStrip(), localSection(page, all), soonPrice(), faqSection(page), soonNear(page, all), finalSection(page),
+    footer(all).replace("</body>", `${soonScript(page)}\n${sourceScript(page)}\n</body>`)].join("\n\n");
   const parts = [head(page, jsonLd(page, crumbs, all)), hero(page, crumbs), pressStrip()];
   if (page.kind === "faq") parts.push(faqHub(page));
   else if (page.kind === "hub") parts.push(hubSection(page, all));
@@ -517,6 +565,9 @@ ${grp(["city", "hood"]).map(line).join("\n")}
 
 ## Services
 ${grp(["service"]).map(line).join("\n")}
+
+## Not available yet (interest list only, no bookings)
+${grp(["soon"]).map(line).join("\n")}
 
 ## Guides and local rules
 ${grp(["guide", "article"]).map(line).join("\n")}
