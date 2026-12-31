@@ -756,16 +756,13 @@ const ACTIONS = {
     if (job.disputed_at) throw new HttpError(409, "The customer reported this job. Settle it under Needs you first.");
     if (job.quote?.handoff?.done) throw new HttpError(409, "The driver says this one is done. Settle it under Needs you first.");
     if (!["authorized", "not_required"].includes(job.payment_status)) throw new HttpError(409, "The card isn't held on this job, so drivers couldn't take it. Cancel it and have the customer book again.");
-    // A scheduled job with an hour or more left goes back on the schedule. Anything else opens up right now.
-    const sched = !!job.scheduled_for && new Date(job.window_end || 0).getTime() > now + H, start = sched ? new Date(job.scheduled_for).getTime() : 0;
+    const sched = backOnSchedule(job, now);
     if (!sched && openUntil(job) <= now + H) throw new HttpError(409, "This was booked almost a week ago, so the card hold is running out. Cancel it and have the customer book again.");
     const { handoff, ...quote } = job.quote || {};
     const patch = { driver_id: null, accepted_at: null, claimed_at: null, checked_in_at: null, reminders_sent: 0, released_at: at,
       arrived_at: null, arrived_lat: null, arrived_lng: null, confirm_asked_at: null, preferred_driver_ids: null, exclusive_until: null, announced_at: null,
       photos: { before: [], after: [] }, quote,   // the next driver takes their own photos
-      ...(sched ? { status: "scheduled", announced_all_at: now >= start - OPEN_TO_ALL_MIN * MIN ? at : null }
-        // no "raise your offer" nudges: they had a driver
-        : { status: "requested", announced_all_at: null, scheduled_for: null, window_end: null, expires_at: new Date(openUntil(job)).toISOString(), nudged_1_at: at, nudged_2_at: at }) };
+      ...reopenFields(job, now) };
     const { data: got, error } = await admin.from("jobs").update(patch).eq("id", job.id).eq("driver_id", was).eq("status", job.status)
       .is("completed_by", null).is("disputed_at", null).select().maybeSingle();
     if (error) throw new HttpError(500, error.message);
@@ -795,8 +792,7 @@ const ACTIONS = {
       tag: `job-${job.id}`, url: "/?go=drive" });
     await pushTo([job.customer_id], { title: "Finding you a new driver", body: `Your driver can't ${job.status === "plowing" ? "finish" : "make it"}, so your ${sched ? `${fmtWindow(job.scheduled_for, job.window_end)} ` : ""}${thing(job)} is back open to every driver nearby. You haven't been charged.`,
       tag: `job-${job.id}`, url: `/?job=${job.id}` });
-    const told = !sched ? await announceJob(got, { not: was })
-      : now >= start - 2 * H ? await announceOpenScheduled(got, "it needs a new driver", { online: false, not: was }) : await announceScheduled(got, { not: was });
+    const told = await announceReopened(got, was);
     return { job: got, scheduled: sched, offline: !!offline, told: told || 0 };
   },
 
@@ -1448,10 +1444,28 @@ async function payOwedJobs(driverId, accountId) {
 // Runs the scheduler at most once every 90 seconds, no matter who asks.
 // A driver gives back a live job (before plowing starts): it goes back to every
 // driver and stays open; the customer's card hold stays in place.
+// Used here and when the owner takes a driver off a job (unassign).
+// A scheduled job with over an hour left goes back on the schedule. Anything else opens up right
+// now as a normal job: left as "scheduled for" a time that's over, no timer would look after it.
+const backOnSchedule = (job, now) => !!job.scheduled_for && new Date(job.window_end || 0).getTime() > now + H;
+function reopenFields(job, now) {
+  const at = new Date(now).toISOString();
+  return backOnSchedule(job, now)
+    ? { status: "scheduled", claimed_at: null, checked_in_at: null, reminders_sent: 0, released_at: at,
+        announced_all_at: now >= new Date(job.scheduled_for).getTime() - OPEN_TO_ALL_MIN * MIN ? at : null }
+    // no "raise your offer" nudges: they had a driver
+    : { status: "requested", announced_all_at: null, scheduled_for: null, window_end: null, nudged_1_at: at, nudged_2_at: at,
+        expires_at: new Date(Math.max(now + 20 * MIN, openUntil(job))).toISOString() };
+}
+// Tell every driver but the one who just left it.
+async function announceReopened(job, not) {
+  if (job.status !== "scheduled") return await announceJob(job, { not });
+  return Date.now() >= new Date(job.scheduled_for).getTime() - 2 * H
+    ? await announceOpenScheduled(job, "it needs a new driver", { online: false, not }) : await announceScheduled(job, { not });
+}
 async function releaseLiveJob(job, driverId) {
   if (!["accepted", "enroute"].includes(job.status)) throw new HttpError(409, job.status === "plowing" ? "You've already started — finish it or report the problem without giving it back" : "This job can't be given back");
-  const { data: got } = await admin.from("jobs").update({ driver_id: null, status: "requested", accepted_at: null,
-    expires_at: new Date(Math.max(Date.now() + 20 * MIN, job.scheduled_for ? new Date(job.window_end || 0).getTime() : openUntil(job))).toISOString(), announced_at: null, announced_all_at: null,
+  const { data: got } = await admin.from("jobs").update({ driver_id: null, accepted_at: null, announced_at: null, ...reopenFields(job, Date.now()),
     preferred_driver_ids: null, exclusive_until: null, arrived_at: null, arrived_lat: null, arrived_lng: null, confirm_asked_at: null })
     .eq("id", job.id).eq("driver_id", driverId).in("status", ["accepted", "enroute"]).select().maybeSingle();
   if (!got) throw new HttpError(409, "This job isn't yours anymore");
@@ -1472,7 +1486,7 @@ async function releaseLiveJob(job, driverId) {
   } catch (e) { console.error("[backout watch]", e.message); }
   await pushTo([job.customer_id], { title: "Finding you a new driver",
     body: "Your driver couldn't finish this one. Your request is back open to every driver nearby.", tag: `job-${job.id}`, url: `/?job=${job.id}` });
-  await announceJob(got);
+  await announceReopened(got, driverId);
   return got;
 }
 
