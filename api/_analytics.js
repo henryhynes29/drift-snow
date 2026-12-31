@@ -1,6 +1,7 @@
 // Owner analytics for any period, with an optional second period to compare against.
 // READ ONLY: this file only ever selects. Days are Duluth days (America/Chicago).
-import { admin, HttpError } from "./_lib.js";
+import { admin, HttpError, testMode } from "./_lib.js";
+import { PRICE_COLS, priceStats, customerStats } from "./_customers.js";
 
 const num = (v) => Number(v || 0), r2 = (v) => Math.round(v * 100) / 100, DAY = 864e5;
 const fee = (d) => (d > 0 ? d * 0.029 + 0.3 : 0);
@@ -24,8 +25,10 @@ export async function analytics({ from, to, compareFrom, compareTo } = {}) {
   const now = local(Date.now()), today = now.day;
   for (const d of [from, to, compareFrom, compareTo]) if (d && !isDay(d)) throw new HttpError(400, "Pick a real date");
   if (!!compareFrom !== !!compareTo) throw new HttpError(400, "Pick both comparison dates");
+  // Test accounts are left out of the Customers numbers (and test bookings, once test-mode.sql is in).
+  const test = await testMode(), testers = new Set(test.users);
   const [P, J] = await Promise.all([read("profiles", "id, name, email, is_driver, ref_source, created_at", "id"),
-    read("jobs", "id, status, job_type, address, price, driver_pay, tip, refunded_amount, driver_clawback, payment_status, customer_id, driver_id, scheduled_for, created_at, accepted_at, completed_at, cancelled_at", "id")]);
+    read("jobs", "id, status, job_type, address, price, driver_pay, tip, refunded_amount, driver_clawback, payment_status, customer_id, driver_id, scheduled_for, created_at, accepted_at, completed_at, cancelled_at, " + PRICE_COLS + (test.ready ? ", is_test" : ""), "id")]);
   const people = P.rows.map((p) => ({ ...p, at: local(p.created_at) }));
   // Money counts on the day the job was finished (or canceled with a charge), bookings on the day they were made.
   const jobs = J.rows.map((j) => ({ ...j, at: local(j.created_at), paidAt: local(j.completed_at || j.cancelled_at || j.created_at) }));
@@ -95,12 +98,15 @@ export async function analytics({ from, to, compareFrom, compareTo } = {}) {
     const perCustomer = {}; for (const j of jobs) if (j.status === "completed" && (j.paidAt.day < b || inside(j.paidAt.day, j.paidAt.time))) perCustomer[j.customer_id] = (perCustomer[j.customer_id] || 0) + 1;
     const served = new Set(done.map((j) => j.customer_id));
     const hours = Array(24).fill(0); for (const j of booked) hours[j.at.hour] += 1;
+    const real = (j) => !j.is_test && !testers.has(j.customer_id), upTo = (x) => x.day < b || inside(x.day, x.time);
     const st = (f) => booked.filter(f).length;
     return { from: a, to: b, days: n, unit,
       money: { gross: r2(m.gross), tips: r2(m.tips), driverPay: r2(m.driverPay), cut: r2(cutTotal), fees: r2(m.fees), profit: r2(cutTotal - m.fees), refunds: r2(m.refunds), jobs: paid.length, average: paid.length ? r2(m.gross / paid.length) : null },
       jobs: { booked: booked.length, done: done.length, bookedDone: st((j) => j.status === "completed"), canceled: st((j) => j.status === "cancelled"), expired: st((j) => j.status === "expired"), open: st((j) => ["requested", "scheduled", "accepted", "enroute", "plowing"].includes(j.status)),
         wait: waits.length ? Math.round(waits[Math.floor(waits.length / 2)]) : null },
       people: { customers: signups.filter((p) => !p.is_driver).length, drivers: signups.filter((p) => p.is_driver).length, served: served.size, repeat: [...served].filter((c) => perCustomer[c] > 1).length, activeCustomers: activeC.size, activeDrivers: activeD.size, onlineDrivers: online.size, workingDrivers: new Set(done.map((j) => j.driver_id).filter(Boolean)).size },
+      prices: priceStats(done.filter(real), booked.filter(real)),
+      customers: customerStats(people.filter((p) => !testers.has(p.id) && upTo(p.at)), jobs.filter((j) => real(j) && upTo(j.at)).map((j) => ({ ...j, settled: upTo(j.paidAt) }))),
       funnel: size(total), visitsTracked: !!visitsSince && b >= visitsSince, visitsPartly: !!visitsSince && a < visitsSince && b >= visitsSince,
       sources: Object.entries(bySource).map(([source, s]) => ({ source, ...size(s), gross: num(money[source]) })).sort((x, y) => y.visited - x.visited || y.booked - x.booked),
       towns: group(done, town, (j) => num(j.price)), kinds: group(done, (j) => j.job_type || "driveway", (j) => num(j.price)),

@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Icon from "../Icon.jsx";
 import { money, plural, useLoad, useOwner, JOB_KIND, Btn, Seg, Section, Card, Row, Stat, Stats, Empty, Loaded, Sheet } from "./core.jsx";
-import { TotalsPanel } from "./parts.jsx";
+import { TotalsPanel, useNav } from "./parts.jsx";
 
 // ---------- days (always Duluth days, as YYYY-MM-DD) ----------
 const DAY = 864e5, noon = (d) => new Date(`${d}T12:00:00Z`).getTime(), iso = (t) => new Date(t).toISOString().slice(0, 10);
@@ -104,10 +104,10 @@ const Mini = ({ rows }) => <div className="o-mini">{rows.map(([l, v]) => <div ke
 const Ranked = ({ list, name, sub, empty }) => { const top = Math.max(1, ...list.map((x) => x.jobs)); return <Card>{list.length ? list.map((x) => <div key={x.key} style={{ padding: "9px 0" }}><div className="o-rank"><b>{name(x)}</b><span>{sub(x)}</span></div><div className="o-meter"><i style={{ width: `${(x.jobs / top) * 100}%` }} /></div></div>) : <Empty>{empty}</Empty>}</Card>; };
 const hr = (h) => (h % 12 || 12) + (h < 12 ? " AM" : " PM");
 
-const TABS = [["overview", "Overview"], ["jobs", "Jobs"], ["visitors", "Visitors"], ["drivers", "Drivers"], ["totals", "Totals now"]];
+const TABS = [["overview", "Overview"], ["customers", "Customers"], ["jobs", "Jobs"], ["visitors", "Visitors"], ["drivers", "Drivers"], ["totals", "Totals now"]];
 export function AnalyticsPanel({ start }) {
   const r = useAnalytics(), [tab, setTab] = useState(TABS.some(([k]) => k === start) ? start : "overview");
-  return <div className="o-page" style={{ gap: 14 }}><Seg label="Analytics" value={tab} onChange={setTab} options={TABS} />{tab === "totals" ? <><p className="o-note" style={{ margin: 0 }}>Everything on DRIFT as of right now.</p><TotalsPanel /></> : <><PeriodBar /><Loaded r={r} what="analytics">{(d) => <div className="o-page" style={{ gap: 14 }}><Note d={d} />{tab === "overview" ? <Overview d={d} /> : tab === "jobs" ? <Jobs d={d} /> : tab === "visitors" ? <Visitors d={d} /> : <Drivers d={d} />}</div>}</Loaded></>}</div>;
+  return <div className="o-page" style={{ gap: 14 }}><Seg label="Analytics" value={tab} onChange={setTab} options={TABS} />{tab === "totals" ? <><p className="o-note" style={{ margin: 0 }}>Everything on DRIFT as of right now.</p><TotalsPanel /></> : <><PeriodBar /><Loaded r={r} what="analytics">{(d) => <div className="o-page" style={{ gap: 14 }}><Note d={d} />{tab === "overview" ? <Overview d={d} /> : tab === "customers" ? <Customers d={d} /> : tab === "jobs" ? <Jobs d={d} /> : tab === "visitors" ? <Visitors d={d} /> : <Drivers d={d} />}</div>}</Loaded></>}</div>;
 }
 function Overview({ d }) { const a = d.now, b = d.before; return <><Section title="Money"><MoneyNumbers d={d} /></Section>
   <Section title="Growth"><Stats><Num label="Jobs done" now={a.jobs.done} before={G(b, (x) => x.jobs.done)} /><Num label="Bookings" now={a.jobs.booked} before={G(b, (x) => x.jobs.booked)} /><Num label="New customers" now={a.people.customers} before={G(b, (x) => x.people.customers)} /><Num label="New drivers" now={a.people.drivers} before={G(b, (x) => x.people.drivers)} /></Stats></Section>
@@ -123,3 +123,44 @@ function Visitors({ d }) { const a = d.now, b = d.before, f = a.funnel, top = Ma
   <Section title="By link">{a.sources.length ? <div className="o-grid">{a.sources.map((s) => <Card key={s.source}><div className="o-rank"><b>{s.source}</b><span>{money(s.gross)} paid</span></div><Mini rows={[["Visited", s.visited], ["Started map", s.started], ["Mapped", s.mapped], ["Accounts", s.signedUp], ["Booked", s.booked], ["Plowed", s.completed]]} /></Card>)}</div> : <Card><Empty>Nothing in this period.</Empty></Card>}</Section></>; }
 function Drivers({ d }) { const a = d.now, b = d.before, vb = b && b.visitsTracked && !b.visitsPartly ? b : null; return <><Stats><Num label="Drivers who did a job" now={a.people.workingDrivers} before={G(b, (x) => x.people.workingDrivers)} /><Num label="Drivers who went online" now={a.people.onlineDrivers} before={G(vb, (x) => x.people.onlineDrivers)} /><Num label="New drivers" now={a.people.drivers} before={G(b, (x) => x.people.drivers)} /><Num label="Average pay per job" now={a.jobs.done && a.money.jobs ? a.money.driverPay / a.money.jobs : null} before={G(b, (x) => (x.money.jobs ? x.money.driverPay / x.money.jobs : null))} fmt={money} note="Before tips" /></Stats>
   <Section title="Who did the work"><Ranked list={a.topDrivers} name={(x) => x.name} sub={(x) => `${plural(x.jobs, "job")} · ${money(x.total)} earned`} empty="No finished jobs in this period." /></Section><div className="o-grid"><Trend title="Drivers online, by day" now={a} before={vb} field="online" /><Trend title="New drivers" now={a} before={b} field="drivers" /></div></>; }
+
+// ---------- customers: suggested price against what they paid, and who comes back ----------
+const few = (n) => n > 0 && n < 10 && <p className="o-note" style={{ margin: "10px 0 0" }}>Only {plural(n, "job")} so far, so one booking can swing this a lot.</p>;
+// Two dots on one line: DRIFT's suggested price and what people paid.
+function PriceLine({ p }) {
+  const lo = Math.min(p.suggested, p.paid), hi = Math.max(p.suggested, p.paid), pad = Math.max(10, (hi - lo) * 0.6), x = (v) => ((v - lo + pad) / (hi - lo + pad * 2)) * 100, diff = Math.round((p.paid - p.suggested) * 100) / 100, pc = Math.abs(Math.round((diff / p.suggested) * 100));
+  return <Card><div className="c-two"><div><span className="o-statl"><i className="c-dot hollow" />Suggested</span><strong className="o-big">{money(p.suggested)}</strong></div><div><span className="o-statl"><i className="c-dot" />They paid</span><strong className="o-big">{money(p.paid)}</strong></div></div>
+    <div className="c-line" role="img" aria-label={`Suggested ${money(p.suggested)}, paid ${money(p.paid)}`}><u style={{ left: `${x(lo)}%`, width: `${x(hi) - x(lo)}%` }} /><i className="c-dot hollow" style={{ left: `${x(p.suggested)}%` }} /><i className="c-dot" style={{ left: `${x(p.paid)}%` }} /></div>
+    <b>{diff ? `${money(Math.abs(diff))} ${diff < 0 ? "under" : "over"} the suggested price${pc ? ` (${pc}%)` : ""}` : "Right at the suggested price"}</b>{few(p.jobs)}</Card>;
+}
+// Drag a price, see how bookings at or above it did next to the ones below it.
+function PriceSlider({ p }) {
+  const [at, setAt] = useState(100), half = (l) => { const w = l.map((x) => x.wait).filter((x) => x != null).sort((a, b) => a - b); return { n: l.length, done: l.filter((x) => x.done).length, wait: w.length ? w[Math.floor(w.length / 2)] : null }; };
+  const up = half(p.points.filter((x) => x.p >= at)), down = half(p.points.filter((x) => x.p < at));
+  const Side = ({ title, v }) => <div><span className="o-statl">{title}</span><strong className="o-big">{v.n ? `${pct(v.done, v.n)}%` : "—"}</strong><small>{v.n ? <>got plowed<br />{v.done} of {plural(v.n, "booking")}<br />{v.wait == null ? "No wait times" : `Usual wait ${mins(v.wait)}`}</> : "No bookings here"}</small></div>;
+  return <Card><label className="c-slide"><b>{at === 100 ? "The suggested price" : `${Math.abs(at - 100)}% ${at < 100 ? "under" : "over"} suggested`}</b>{p.suggested != null && <span>About {money(Math.round((p.suggested * at) / 100))} on an average job</span>}
+    <input type="range" min="50" max="150" step="5" value={at} onChange={(e) => setAt(Number(e.target.value))} aria-valuetext={`${at}% of the suggested price`} /></label>
+    <div className="o-axis" aria-hidden="true"><span>Half</span><span>Suggested</span><span>1.5 times</span></div>
+    <div className="c-two" style={{ marginTop: 16 }}><Side title="This price or more" v={up} /><Side title="Below it" v={down} /></div>{few(p.points.length)}</Card>;
+}
+const Split = ({ rows, unit }) => { const t = rows.reduce((s, [, v]) => s + v, 0); return <Card>{rows.map(([l, v]) => <div key={l} style={{ padding: "9px 0" }}><div className="o-rank"><b>{l}</b><span>{plural(v, unit)}{t ? ` · ${pct(v, t)}%` : ""}</span></div><div className="o-meter"><i style={{ width: `${t ? (v / t) * 100 : 0}%` }} /></div></div>)}</Card>; };
+function Customers({ d }) {
+  const nav = useNav(), a = d.now, b = d.before, p = a.prices, c = a.customers, share = (x) => pct(x.prices.same + x.prices.above, x.prices.jobs), back = (x) => pct(x.customers.two + x.customers.more, x.customers.served);
+  return <><CustomerStyles />
+    <Section title="Suggested price and what they paid" note="Average finished plow, with the call-out and booking fees. Add-ons and discounts are left out.">{p.jobs ? <PriceLine p={p} /> : <Card><Empty>No finished plows with a saved price in this period.</Empty></Card>}
+      {p.missing > 0 && <p className="o-note" style={{ margin: "8px 0 0" }}>{plural(p.missing, "job")} left out: no suggested price was saved.</p>}</Section>
+    {p.jobs > 0 && <><Section title="What they did with the price"><Split unit="job" rows={[["Paid less", p.below], ["Paid the suggested price", p.same], ["Paid more", p.above]]} /></Section>
+      <Stats><Num label="Paid suggested or more" now={share(a)} before={G(b, share)} fmt={pf} points /><Num label="Average they paid" now={p.paid} before={G(b, (x) => x.prices.paid)} fmt={money} /><Num label="Raised while waiting" now={p.raised} before={G(b, (x) => x.prices.raised)} good={0} note={p.raised ? `By ${money(p.raisedBy)} on average` : null} /><Num label="Used a discount" now={p.discounted} before={G(b, (x) => x.prices.discounted)} good={0} note={p.discounted ? `${money(p.discount)} off on average` : null} /></Stats></>}
+    {p.points.length > 0 && <Section title="Does paying more get you plowed?" note="Drag to a price. Counts every plow booking that's over, including canceled and expired ones."><PriceSlider p={p} /></Section>}
+    {p.sizes.length > 0 && <Section title="By driveway size"><Card>{p.sizes.map((s) => <div key={s.label} style={{ padding: "9px 0" }}><div className="o-rank"><b>{s.label}</b><span>{plural(s.jobs, "job")}</span></div><div className="o-rank"><span style={{ color: "var(--mid)", fontSize: 14 }}>Suggested {money(s.suggested)}</span><span><b>Paid {money(s.paid)}</b></span></div></div>)}</Card></Section>}
+    <Section title="Your customers so far" note={`Everyone up to ${d1(a.to)}, not just this period.`}><Stats><Num label="Spent per customer" now={c.spent} before={G(b, (x) => x.customers.spent)} fmt={money} note="Plowed at least once, after refunds" /><Num label="Came back" now={back(a)} before={G(b, back)} fmt={pf} points note={`${c.two + c.more} of ${plural(c.served, "customer")}`} /><Num label="Jobs per customer" now={c.jobsEach} before={G(b, (x) => x.customers.jobsEach)} /><Num label="Sign-up to first booking" now={c.daysToBook} before={G(b, (x) => x.customers.daysToBook)} fmt={(v) => (v < 1 ? "Same day" : plural(v, "day"))} good={0} note="The usual customer" /></Stats></Section>
+    <Section title="How far they've gotten"><Split unit="customer" rows={[["Never booked", c.never], ["Booked, never plowed", c.tried], ["Plowed once", c.one], ["Plowed twice", c.two], ["Plowed 3 or more times", c.more]]} /></Section>
+    <Section title="Biggest customers"><Card className="list">{c.top.length ? c.top.map((x) => <Row key={x.id} title={x.name} sub={`${plural(x.jobs, "job")} done`} right={money(x.spent)} onClick={() => nav.open("customer", { id: x.id, name: x.name })} />) : <Empty>Nobody has paid yet.</Empty>}</Card></Section>
+    <p className="o-note" style={{ margin: 0 }}>Your test accounts aren't counted on this page.</p></>;
+}
+const CustomerStyles = () => <style>{`
+.c-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.c-two small{color:var(--mid);font-size:13px;line-height:1.45;display:block;margin-top:4px}
+.c-dot{display:inline-block;width:14px;height:14px;border-radius:99px;background:var(--main);border:3px solid var(--main);vertical-align:-2px;margin-right:7px}.c-dot.hollow{background:var(--card)}
+.c-line{position:relative;height:6px;border-radius:9px;background:color-mix(in srgb,var(--mid) 16%,transparent);margin:24px 8px 20px}.c-line u{position:absolute;top:0;height:6px;background:color-mix(in srgb,var(--main) 45%,transparent)}.c-line .c-dot{position:absolute;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px}
+.c-slide b{display:block;font-size:17px}.c-slide span{display:block;color:var(--mid);font-size:14px;min-height:1.45em}.c-slide input{display:block;width:100%;height:44px;margin:4px 0 0;accent-color:var(--main);cursor:pointer}
+`}</style>;
