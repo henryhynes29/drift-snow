@@ -5,7 +5,7 @@
 import { SIZES, estimateRange } from "../src/lib/estimate.js";
 const R = (i) => estimateRange(SIZES[i].sqft).text;
 
-const soon = (o) => ({
+export const soon = (o) => ({
   kind: "soon", cta: "Tell me when", crumbs: [["Home", "/"], ["New towns", "/bring-drift-to-my-town/"], [o.short, null]],
   description: `${o.desc} DRIFT isn't in ${o.place} yet.`,
   localTitle: `Snow rules in <em>${o.place}</em>`, ...o,
