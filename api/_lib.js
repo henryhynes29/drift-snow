@@ -188,11 +188,51 @@ export async function approvedHandCrew(ids) {
 // Plow drivers always stay in the list. Snowblower / shovel drivers only stay for jobs
 // they can do, and only once approved.
 export async function ableTo(drivers, job) {
+  const no = await crewBlocked(drivers.map((d) => d.id));
+  if (no.size) drivers = drivers.filter((d) => !no.has(d.id));
   const hand = drivers.filter((d) => isHandCrew(d.tools));
   if (!hand.length) return drivers;
   const fits = hand.filter((d) => canDo(d.tools, job?.job_type, job?.tool));
   const ok = await approvedHandCrew(fits.map((d) => d.id));
   return drivers.filter((d) => !isHandCrew(d.tools) || ok.has(d.id));
+}
+
+// ---------- plow companies with a crew (supabase/companies.sql) ----------
+// Until that file is run there are no companies, and everything below says so.
+let crewsOn = false, crewsLooked = 0;
+export async function crewsReady() {
+  if (crewsOn || !admin || Date.now() - crewsLooked < 30000) return crewsOn;
+  const { error } = await admin.from("companies").select("id").limit(1);
+  crewsLooked = Date.now(); crewsOn = !error;
+  return crewsOn;
+}
+// This person's crew: { company_id, role, cleared, company: {...} }, or null.
+export async function crewOf(userId) {
+  if (!(await crewsReady())) return null;
+  const { data, error } = await admin.from("company_members").select("*, company:companies(*)").eq("user_id", userId).maybeSingle();
+  if (error) throw new HttpError(500, error.message);
+  return data || null;
+}
+// Why someone in a crew can't take a job on their own, or null. (The database checks the same things.)
+export function crewStop(m) {
+  if (!m) return null;
+  if (!m.cleared) return "DRIFT is still checking your sign-up. You can take jobs once it's approved.";
+  if (m.company.status === "paused") return "Your company is paused. Contact DRIFT.";
+  if (m.company.status === "approved" && m.role === "driver" && !m.company.self_take) return "Your company hands out the jobs. They'll show up here when you get one.";
+  return null;
+}
+// Crew drivers who shouldn't hear about open jobs.
+async function crewBlocked(ids) {
+  if (!ids.length || !(await crewsReady())) return new Set();
+  const { data } = await admin.from("company_members").select("user_id, role, cleared, company:companies(status, self_take)");
+  const mine = new Set(ids);
+  return new Set((data || []).filter((m) => mine.has(m.user_id) && m.company && crewStop(m)).map((m) => m.user_id));
+}
+// Whose money is this job's pay? The company owner for crew jobs, otherwise the driver.
+export const payeeOf = (job) => job?.payee_id || job?.driver_id || null;
+// Narrow a jobs query to the ones this person gets paid for.
+export async function paidTo(q, userId) {
+  return { q: (await crewsReady()) ? q.or(`payee_id.eq.${userId},and(payee_id.is.null,driver_id.eq.${userId})`) : q.eq("driver_id", userId) };
 }
 const ZONE_COLS = "id, tools, home_lat, home_lng, home_radius_mi, service_cities, is_online, area_alerts";
 // Drivers to alert about a job, filtered to those whose home zone covers it.

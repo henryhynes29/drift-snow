@@ -265,17 +265,21 @@
   </div>
 </div></section>
 
-<section class="p-only"><div class="wrap">
+<section class="p-only" id="crew"><div class="wrap">
   <div class="fleet">
     <div>
       <div class="mono" style="color:var(--steel)">Run a plow company?</div>
-      <h2 style="margin-bottom:10px">Fill the gaps in your route</h2>
-      <p class="lead" style="margin:0">Your trucks are already out. Pick up paying driveways between your contract stops, on your terms.</p>
+      <h2 style="margin-bottom:10px">Put your whole crew to work</h2>
+      <p class="lead" style="margin:0 0 18px">Your trucks are already out. Fill the gaps between your own stops with paying driveways.</p>
+      <a class="btn" data-app href="/?drive=1&amp;crew=company">Sign up your company</a>
     </div>
     <ul>
-      <li>Each driver gets their own login and picks their own jobs</li>
-      <li>Get paid as your business: choose "My business" when you set up payouts</li>
-      <li>No contracts with DRIFT, no monthly fee, no minimums</li>
+      <li>Text your drivers one link. They add a license photo, we check it, and they're in.</li>
+      <li>Hand out jobs, or let your drivers pick</li>
+      <li>Truck breaks down? Move the job to another driver in one tap</li>
+      <li>One weekly payout to your company</li>
+      <li>Your own customers stay yours. We never ask for your list.</li>
+      <li>No monthly fee, no minimums, stop anytime</li>
       <li>Questions? <a href="mailto:driftplowing@gmail.com" style="color:var(--amber);font-weight:600">driftplowing@gmail.com</a></li>
     </ul>
   </div>
@@ -325,7 +329,7 @@
   function setCrew(k) {
     document.body.classList.toggle("hand", k === "hand");
     document.querySelectorAll("[data-crew]").forEach(function (b) { b.setAttribute("aria-selected", String(b.getAttribute("data-crew") === k)); });
-    document.querySelectorAll('a[href*="drive=1"]').forEach(function (a) { var u = new URL(a.href); u.searchParams.set("crew", k); a.href = u.pathname + u.search; });
+    document.querySelectorAll('a[href*="drive=1"]').forEach(function (a) { var u = new URL(a.href); if (u.searchParams.get("crew") === "company") return; u.searchParams.set("crew", k); a.href = u.pathname + u.search; });
   }
   document.querySelectorAll("[data-crew]").forEach(function (b) { b.addEventListener("click", function () { setCrew(b.getAttribute("data-crew")); }); });
 
@@ -335,7 +339,9 @@
     ref = ref.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40);
     document.querySelectorAll("a[data-app]").forEach(function (a) { a.href = a.getAttribute("href") + "&ref=" + encodeURIComponent(ref); });
   }
-  setCrew(new URLSearchParams(location.search).get("crew") === "hand" ? "hand" : "plow");
+  var want = new URLSearchParams(location.search).get("crew");
+  setCrew(want === "hand" ? "hand" : "plow");
+  if (want === "company") document.getElementById("crew").scrollIntoView();   // a link sent to a plow company
 
   // Calculator
   var $ = function (id) { return document.getElementById(id); };

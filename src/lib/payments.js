@@ -95,6 +95,9 @@ export const removeCard = (pm) => pay("card-remove", { pm });
 // Customer (payments off): tell online drivers about a new offer.
 export const announceJob = (jobId) => pay("announce", { jobId }).catch(() => null);
 // Driver routes (scheduled plows) — the server checks every rule (deadlines, limits).
+// Plow companies with a crew (api/_company.js). crew("mine"), crew("give", { jobId, memberId }) ...
+export const crew = (what, body) => pay(`crew-${what}`, body || {});
+export const crewInvite = (code) => fetch(`/api/pay?action=crew-invite${code ? `&code=${encodeURIComponent(code)}` : ""}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error("Couldn't check the link"))));
 export const crewSignup = () => pay("crew-signup");
 export const schedClaim = (jobId, plowOnly) => pay("sched-claim", { jobId, plowOnly: !!plowOnly });
 // Driver: take the plow and leave the shoveling / dig-out for someone else.

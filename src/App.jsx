@@ -17,7 +17,7 @@ import { PREVIEW, PREVIEW_NOTE } from "./lib/preview.js";
 import { recordLegalAcceptance, loadProperties, saveProperties, propertiesFromJobs, withPropertyIds, newPropertyId, myActivePlows, myUnfinishedBookings, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, driverCards, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadUnseenReceipt, myRating, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, holdSavedCard, pickCard, listCards, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
-  crewSignup, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, takePlowOnly, takePart, addExtras, tellAccepted, messageSent, reportJobProblem, messageDrift, deleteMyAccount, cantFinish, stormCheckin, fetchMyPayouts } from "./lib/payments.js";
+  crewSignup, crew, crewInvite, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, takePlowOnly, takePart, addExtras, tellAccepted, messageSent, reportJobProblem, messageDrift, deleteMyAccount, cantFinish, stormCheckin, fetchMyPayouts } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
 import { uploadDriverDoc, myDriverDocs, driverDocsOrNull, signedUrl, uploadIssuePhoto, uploadRigPhoto } from "./lib/photos.js";
 import { unlockRinger, startRing, stopRing, keepAwake, isStandalone, isIOS, canPromptInstall, promptInstall,
@@ -398,7 +398,7 @@ function quote(size) {
 
 // ---- Global store (shared between rider & driver) --------------------------
 const StoreCtx = createContext(null);
-const useStore = () => useContext(StoreCtx);
+export const useStore = () => useContext(StoreCtx);
 
 // Signed agreements (version + timestamp). Kept on the device and, with Supabase on,
 // written to the legal_acceptances table — that record is your proof of agreement.
@@ -460,15 +460,26 @@ const AUTO_PLOW_ON = false;
 const ADMIN_ROUTE = typeof window !== "undefined" && (/^\/owner\/?$/.test(window.location.pathname) || ["admin", "ops"].some((k) => new URLSearchParams(window.location.search).has(k)));
 
 // Came from the "Earn with DRIFT" page (/?drive=1): open straight into driver sign-up.
-// &crew=hand opens the snowblower / shovel tab. Remembered in case they leave to confirm an email.
-const DRIVE_INTENT = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("drive") === "1";
+// &crew=hand opens the snowblower / shovel tab, &crew=company the "I run a crew" one. Remembered in case they leave to confirm an email.
+const JOIN_KEY = "drift.join";   // a crew invite link (/?join=code), kept a week in case they leave to confirm an email
+const JOIN_PARAM = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("join") : null;
+if (JOIN_PARAM) { try { localStorage.setItem(JOIN_KEY, JSON.stringify({ code: JOIN_PARAM, at: Date.now() })); } catch { /* private mode */ } }
+let joinDropped = false;
+export const joinCode = () => {
+  if (joinDropped) return null;
+  try { const j = JSON.parse(localStorage.getItem(JOIN_KEY) || "null"); return j && Date.now() - j.at < 7 * 864e5 ? j.code : JOIN_PARAM; } catch { return JOIN_PARAM; }
+};
+export const forgetJoin = () => { joinDropped = true; try { localStorage.removeItem(JOIN_KEY); } catch { /* ignore */ } };
+const DRIVE_INTENT = typeof window !== "undefined" && (new URLSearchParams(window.location.search).get("drive") === "1" || !!JOIN_PARAM);
+const CREW_KINDS = ["plow", "hand", "company"];
 const CREW_START = (() => {
   if (typeof window === "undefined") return "plow";
   const q = new URLSearchParams(window.location.search).get("crew");
   try {
-    if (q) localStorage.setItem("drift.crew", q === "hand" ? "hand" : "plow");
-    return (q || localStorage.getItem("drift.crew")) === "hand" ? "hand" : "plow";
-  } catch { return q === "hand" ? "hand" : "plow"; }
+    if (q) localStorage.setItem("drift.crew", CREW_KINDS.includes(q) ? q : "plow");
+    const k = q || localStorage.getItem("drift.crew");
+    return CREW_KINDS.includes(k) ? k : "plow";
+  } catch { return CREW_KINDS.includes(q) ? q : "plow"; }
 })();
 let driveIntentPending = DRIVE_INTENT; // applied once, on the first account load
 // Straight to sign-in: /?signin=1 (anyone) or /?signin=driver (driver wording). Phones that
@@ -559,7 +570,12 @@ function acceptLegal(dispatch, rec, userId) {
 }
 
 // A snowblower / shovel driver whose license hasn't been approved yet: can look, can't take jobs.
-const crewHeld = (state) => isLive(state) && isHandCrew(state.driver?.tools) && state.driver.crewReady !== true;
+const crewHeld = (state) => isLive(state) && ((isHandCrew(state.driver?.tools) && state.driver.crewReady !== true) || crewWait(state) || crewGiven(state));
+// The plow company this driver belongs to or owns (api/_company.js "crew-mine"), or null.
+export const myCrew = (state) => (state.crew?.userId && state.crew.userId === state.userId && state.crew.company ? state.crew : null);
+const crewWait = (state) => { const c = myCrew(state); return !!c && !c.me.cleared; };                       // DRIFT still has to approve them
+const crewGiven = (state) => { const c = myCrew(state); return !!c && c.me.role === "driver" && c.me.cleared && c.company.status === "approved" && !c.company.selfTake; };   // their company hands out the jobs
+const paidByCrew = (state) => { const c = myCrew(state); return c && c.me.role === "driver" && (c.company.status === "approved" || !c.me.cleared) ? c.company.name : null; };
 // Snowblower / shovel drivers only see jobs they can do. Plow drivers see everything, as always.
 const fitsMe = (driver, o) => !isHandCrew(driver?.tools) || canDo(driver.tools, o.jobType, o.tool);
 
@@ -583,7 +599,7 @@ function shovelPart(o) {
 }
 
 // LIVE = real accounts + a real database. Otherwise the app runs its built-in demo.
-const isLive = (state) => supabaseEnabled && !!state?.userId;
+export const isLive = (state) => supabaseEnabled && !!state?.userId;
 
 // Orders the customer cancelled before the database confirmed them — if the
 // insert lands afterwards we cancel it right away so no driver can take it.
@@ -701,6 +717,7 @@ function reducer(s, a) {
     };
     case "ADD_PLOW": return { ...s, addPlow: a.v }; // a snowblower / shovel driver who got a plow truck
     case "QUEUE": return { ...s, queued: s.queued + 1 };
+    case "CREW": return { ...s, crew: a.crew };
     case "DRIVER_PATCH": return { ...s, driver: { ...s.driver, ...a.patch } };
     case "REFER_RIDER": {
       const r = s.riderReferral;
@@ -834,7 +851,7 @@ function reducer(s, a) {
 
 // ---- UI atoms --------------------------------------------------------------
 // Section label — small mono "dispatch readout" label (same voice as the landing page).
-function Eyebrow({ children, color }) {
+export function Eyebrow({ children, color }) {
   return <div style={{ font: `600 13px/1.3 ${FB}`, letterSpacing: "-.005em", color: color || C.mist }}>{children}</div>;
 }
 // A driver's written reviews. Reviewers are anonymous ("Customer").
@@ -965,7 +982,7 @@ function OnboardHero() {
   return <SnowScene height={190} word="DRIFT" tagline="ON DEMAND" style={{ marginBottom: S.lg, border: `1px solid ${C.line}` }} />;
 }
 
-function Btn({ children, onClick, kind = "primary", disabled, full, sm, style, id }) {
+export function Btn({ children, onClick, kind = "primary", disabled, full, sm, style, id }) {
   const [press, setPress] = useState(false);
   const base = {
     font: `700 ${sm ? 14 : 16}px/1 ${FB}`, letterSpacing: "-.01em",
@@ -992,7 +1009,7 @@ function Btn({ children, onClick, kind = "primary", disabled, full, sm, style, i
   );
 }
 
-function Card({ children, style, active, onClick, flat }) {
+export function Card({ children, style, active, onClick, flat }) {
   const [press, setPress] = useState(false);
   return (
     <div onClick={onClick}
@@ -1010,7 +1027,7 @@ function Card({ children, style, active, onClick, flat }) {
   );
 }
 
-function Chip({ children, color = C.mist, bg, solid }) {
+export function Chip({ children, color = C.mist, bg, solid }) {
   return <span style={{ font: `600 11.5px ${FB}`,
     color: solid ? C.night : color, background: solid ? color : (bg || color + "1C"),
     padding: "5px 10px", borderRadius: 20, whiteSpace: "nowrap",
@@ -1126,7 +1143,7 @@ function Segmented({ options, value, onChange, color = C.amber }) {
 }
 
 // bottom sheet wrapper with backdrop + drag handle
-function Sheet({ children, onClose, maxWidth = 440 }) {
+export function Sheet({ children, onClose, maxWidth = 440 }) {
   return (
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: C.scrim,
       backdropFilter: "blur(3px)", zIndex: 60, display: "flex", alignItems: "flex-end", justifyContent: "center",
@@ -1142,24 +1159,24 @@ function Sheet({ children, onClose, maxWidth = 440 }) {
 }
 
 // skeleton shimmer for loading states
-function Skeleton({ h = 16, w = "100%", r = 8, style }) {
+export function Skeleton({ h = 16, w = "100%", r = 8, style }) {
   return <div style={{ height: h, width: w, borderRadius: r,
     background: `linear-gradient(90deg, ${C.slate} 25%, ${C.slate2} 50%, ${C.slate} 75%)`,
     backgroundSize: "200% 100%", animation: "shimmer 1.4s infinite", ...style }} />;
 }
 
 // Headings: calm sentence case. The tall caps display font is saved for big moments (prices, ETA, "Plowed").
-const H = (size) => ({ font: `700 ${size}px/1.15 ${FB}`, letterSpacing: "-.022em" });
-const h2 = { ...H(28), margin: "10px 0 10px" };
-const sub = { font: `400 15px/1.5 ${FB}`, color: C.mist, margin: 0 };
+export const H = (size) => ({ font: `700 ${size}px/1.15 ${FB}`, letterSpacing: "-.022em" });
+export const h2 = { ...H(28), margin: "10px 0 10px" };
+export const sub = { font: `400 15px/1.5 ${FB}`, color: C.mist, margin: 0 };
 const legalLink = { background: "none", border: "none", padding: 0, cursor: "pointer", font: "inherit",
   color: C.plow, textDecoration: "underline", textUnderlineOffset: 2 };
-const miniBtn = { font: `600 13px ${FB}`, minHeight: 38, padding: "0 14px", borderRadius: 11, cursor: "pointer",
+export const miniBtn = { font: `600 13px ${FB}`, minHeight: 38, padding: "0 14px", borderRadius: 11, cursor: "pointer",
   background: C.slate, color: C.ice, border: `1px solid ${C.line}`, display: "inline-flex",
   alignItems: "center", justifyContent: "center", gap: 6, WebkitTapHighlightColor: "transparent" };
 
 // ---- Formatters & validation ----------------------------------------------
-const fmtPhone = (v) => {
+export const fmtPhone = (v) => {
   const d = v.replace(/\D/g, "").slice(0, 10);
   if (d.length <= 3) return d;
   if (d.length <= 6) return `(${d.slice(0,3)}) ${d.slice(3)}`;
@@ -1173,7 +1190,7 @@ const fmtExp = (v) => {
   const d = v.replace(/\D/g, "").slice(0, 4);
   return d.length <= 2 ? d : `${d.slice(0,2)}/${d.slice(2)}`;
 };
-const validators = {
+export const validators = {
   name: (v) => v.trim().length >= 2 || "Enter your full name",
   phone: (v) => v.replace(/\D/g, "").length === 10 || "Enter a 10-digit phone",
   email: (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) || "Enter a valid email",
@@ -1187,7 +1204,7 @@ const validators = {
 // Shown wherever a driver types their number. api/pay.js "driver-card" must never send it.
 const PHONE_PRIVATE = "Only DRIFT sees your number. Customers message you in the app.";
 
-function Field({ label, value, onChange, placeholder, validate, format, inputMode, icon, autoFocus, onValid }) {
+export function Field({ label, value, onChange, placeholder, validate, format, inputMode, icon, autoFocus, onValid }) {
   const [touched, setTouched] = useState(false);
   const [focus, setFocus] = useState(false);
   const res = validate ? validate(value) : true;
@@ -1223,7 +1240,7 @@ function Field({ label, value, onChange, placeholder, validate, format, inputMod
 }
 
 // ---- Animated view wrapper (fade+slide on mount) --------------------------
-function Fade({ children, k, style, dir = "up" }) {
+export function Fade({ children, k, style, dir = "up" }) {
   const off = dir === "up" ? "translateY(10px)" : dir === "right" ? "translateX(16px)" : "translateX(-16px)";
   const [on, setOn] = useState(false);
   useEffect(() => { const r = requestAnimationFrame(() => setOn(true)); return () => cancelAnimationFrame(r); }, [k]);
@@ -1236,7 +1253,7 @@ function Fade({ children, k, style, dir = "up" }) {
 }
 
 // ---- Stepper dots ----------------------------------------------------------
-function Steps({ n, i }) {
+export function Steps({ n, i }) {
   return (
     <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
       {Array.from({ length: n }).map((_, k) => (
@@ -4926,7 +4943,7 @@ function RiderProperties({ onBackToBook }) {
   );
 }
 
-function Toggle({ on }) {
+export function Toggle({ on }) {
   return <div style={{ width: 50, height: 30, borderRadius: 20, flexShrink: 0,
     background: on ? C.amber : C.line,
     position: "relative", transition: `background .28s ${EASE}`,
@@ -5439,10 +5456,10 @@ function PhotoViewer({ job, onClose }) {
 }
 
 // ---- iOS-style grouped list (Settings / Account screens) -------------------
-function ListGroup({ children, style }) {
+export function ListGroup({ children, style }) {
   return <div style={{ background: C.slate, border: `1px solid ${C.line}`, borderRadius: 16, overflow: "hidden", ...style }}>{children}</div>;
 }
-function ListRow({ icon, tint, title, sub, right, onClick, last }) {
+export function ListRow({ icon, tint, title, sub, right, onClick, last }) {
   const Tag = onClick ? "button" : "div";
   return (
     <Tag onClick={onClick} style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "13px 14px",
@@ -5970,12 +5987,12 @@ const TOOL_OPTIONS = [
 ];
 
 // ---- Driver documents (license, registration) — stored privately ----------
-const HAND_OPTIONS = [
+export const HAND_OPTIONS = [
   { id: HAND_TOOLS[0], icon: "broom", label: "Snowblower" },
   { id: HAND_TOOLS[1], icon: "broom", label: "Shovel" },
 ];
 const DOC_LABELS = { license: "Driver's license", registration: "Vehicle registration", insurance: "Insurance card (optional)" };
-function DocUpload({ kind, label, hint, onDone, status }) {
+export function DocUpload({ kind, label, hint, onDone, status }) {
   const { state, dispatch } = useStore();
   const ref = useRef(null);
   const [st, setSt] = useState(status || null); // null | uploading | done
@@ -6055,12 +6072,12 @@ const HAND_INSURANCE_NOTE = (
 );
 
 // Plow | Snowblower or shovel
-function CrewTabs({ value, onChange }) {
+function CrewTabs({ value, onChange, company }) {
   return (
     <div role="tablist" aria-label="What do you have?" style={{ display: "flex", gap: 4, padding: 4, borderRadius: 14, background: C.night2, border: `1px solid ${C.line}`, margin: "14px 0" }}>
-      {[["plow", "Plow truck"], ["hand", "Snowblower / shovel"]].map(([k, l]) => (
-        <button key={k} role="tab" aria-selected={value === k} onClick={() => onChange(k)} style={{ flex: k === "hand" ? 1.35 : 1, minHeight: 46, borderRadius: 11, border: "none",
-          cursor: "pointer", font: `600 14px ${FB}`, color: value === k ? C.ice : C.mist, background: value === k ? C.slate2 : "transparent",
+      {[["plow", "Plow truck"], ["hand", company ? "Blower / shovel" : "Snowblower / shovel"], ...(company ? [["company", "I run a crew"]] : [])].map(([k, l]) => (
+        <button key={k} role="tab" aria-selected={value === k} onClick={() => onChange(k)} style={{ flex: k === "hand" ? 1.35 : 1.1, minHeight: 46, borderRadius: 11, border: "none", padding: "0 4px",
+          cursor: "pointer", font: `600 ${company ? 13.5 : 14}px/1.15 ${FB}`, color: value === k ? C.ice : C.mist, background: value === k ? C.slate2 : "transparent",
           boxShadow: value === k ? E.low : "none", WebkitTapHighlightColor: "transparent" }}>{l}</button>
       ))}
     </div>
@@ -6181,10 +6198,49 @@ function HandSetup({ onBack }) {
   );
 }
 
+// Everything for plow companies lives in Crew.jsx and only loads when it's needed.
+const CrewLazy = React.lazy(() => import("./Crew.jsx"));
+function CrewScreen(props) { return <React.Suspense fallback={<div style={{ paddingTop: 24 }}><Skeleton h={120} r={18} /></div>}><CrewLazy {...props} /></React.Suspense>; }
+
+// Keeps up with the driver's crew: who they work for, whether they're approved, and (for owners) the whole crew.
+function useCrewSync() {
+  const { state, dispatch } = useStore(), uid = state.userId, on = isLive(state), inCrew = !!myCrew(state);
+  const load = () => (on ? crew("mine").then((r) => dispatch({ type: "CREW", crew: { ...r, userId: uid } })).catch(() => {}) : Promise.resolve());
+  useEffect(() => {
+    if (!on) return;
+    load();
+    const look = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", look);
+    const iv = inCrew ? setInterval(look, 30000) : null;
+    return () => { document.removeEventListener("visibilitychange", look); if (iv) clearInterval(iv); };
+  }, [on, uid, inCrew]);
+  // A job their company just gave them: open it, even though they never tapped Accept.
+  const free = on && inCrew && !state.order;
+  useEffect(() => {
+    if (!free) return;
+    let live = true;
+    const look = () => listMyQueue(uid).then(({ data }) => {
+      const next = live && (data || []).find((j) => !finishPending(j.id));
+      if (!next) return;
+      dispatch({ type: "SET_ORDER", order: { ...rowToOrder(next, state.driver), driver: state.driver } });
+      dispatch({ type: "TOAST", msg: "You've got a job" });
+    }).catch(() => {});
+    look();
+    const iv = setInterval(look, 15000), back = () => { if (document.visibilityState === "visible") look(); };
+    document.addEventListener("visibilitychange", back);
+    return () => { live = false; clearInterval(iv); document.removeEventListener("visibilitychange", back); };
+  }, [free, uid]);
+  return load;
+}
+
 function DriverOnboarding() {
   const { state, dispatch } = useStore();
   const adding = !!state.addPlow; // already earning with a snowblower or shovel, now adding a plow truck
-  const [crew, setCrew] = useState(adding ? "plow" : CREW_START);
+  const [crewsOn, setCrewsOn] = useState(false);   // can companies sign up yet?
+  const [picked, setCrew] = useState(adding ? "plow" : CREW_START);
+  const crew = picked === "company" && !crewsOn ? "plow" : picked, co = crew === "company";
+  const [joining, setJoining] = useState(() => (adding ? null : joinCode()));
+  useEffect(() => { if (supabaseEnabled) crewInvite().then((r) => setCrewsOn(!!r.ready)).catch(() => {}); }, []);
   const [step, setStep] = useState(adding ? 1 : 0); // 0 intro, 1 identity, 2 equipment, 3 contractor agreement, 4 payout
   const [browsing, setBrowsing] = useState(false); // look at open jobs before any paperwork
   const market = useMarket();
@@ -6240,12 +6296,14 @@ function DriverOnboarding() {
     );
   };
 
+  if (joining) return <div style={{ padding: `0 ${S.xl}px`, flex: 1 }}><CrewScreen k="join" code={joining} onSkip={() => { forgetJoin(); setJoining(null); }} /></div>;
   if (browsing) return (
     <div style={{ padding: `10px ${S.xl}px 0`, flex: 1 }}>
-      <JobsPreview crew={crew} onBack={() => setBrowsing(false)} onSetup={() => { setBrowsing(false); setStep(1); }} />
+      <JobsPreview crew={co ? "plow" : crew} onBack={() => setBrowsing(false)} onSetup={() => { setBrowsing(false); setStep(1); }} />
     </div>
   );
 
+  if (co && step > 0) return <div style={{ padding: `0 ${S.xl}px`, flex: 1 }}><CrewScreen k="setup" onBack={() => setStep(0)} /></div>;
   if (crew === "hand" && step > 0) return (
     <div style={{ padding: `0 ${S.xl}px`, flex: 1 }}><HandSetup onBack={() => setStep(0)} /></div>
   );
@@ -6261,7 +6319,7 @@ function DriverOnboarding() {
 
       {step === 0 && (
         <Fade k="di" style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", paddingBottom: 24 }}>
-          <CrewTabs value={crew} onChange={(k) => { setCrew(k); try { localStorage.setItem("drift.crew", k); } catch { /* private mode */ } }} />
+          <CrewTabs company={crewsOn} value={crew} onChange={(k) => { setCrew(k); try { localStorage.setItem("drift.crew", k); } catch { /* private mode */ } }} />
           <div style={{ position: "relative", height: 170, marginBottom: S.lg, borderRadius: 22, overflow: "hidden",
             background: isLight ? "radial-gradient(120% 100% at 50% 0%, #2B5446 0%, #1C3A30 74%)" : "radial-gradient(120% 100% at 50% 0%, #202026 0%, #141418 74%)",
             color: "#F5F5F7", border: `1px solid ${C.push}44` }}>
@@ -6271,17 +6329,18 @@ function DriverOnboarding() {
             </div>
           </div>
           <h1 style={{ ...H(38), margin: "0 0 10px", textAlign: "center" }}>
-            {crew === "hand" ? "Earn" : "Plow"} on your <span style={{ color: C.amber }}>own schedule</span></h1>
+            {co ? <>Put your <span style={{ color: C.amber }}>whole crew</span> to work</> : <>{crew === "hand" ? "Earn" : "Plow"} on your <span style={{ color: C.amber }}>own schedule</span></>}</h1>
           <p style={{ ...sub, maxWidth: 300, margin: "0 auto 16px", textAlign: "center", fontSize: 15 }}>
-            {crew === "hand" ? "Clear sidewalks and dig out cars near you. No plow truck needed." : "Turn on when the snow flies. Take the jobs you want. You're your own boss."}
+            {co ? "Fill the gaps in your route. Your customers stay yours." : crew === "hand" ? "Clear sidewalks and dig out cars near you. No plow truck needed." : "Turn on when the snow flies. Take the jobs you want. You're your own boss."}
           </p>
           {crew !== "hand" && market && (market.openNow || 0) + (market.openScheduled || 0) > 0 &&
             <div style={{ font: `500 12px ${FM}`, letterSpacing: ".08em", textTransform: "uppercase", color: C.mist, textAlign: "center", marginBottom: 8 }}>Right now in Duluth</div>}
           <DemandStrip m={crew === "hand" ? {} : market} style={{ marginBottom: 12 }} />
           <div style={{ display: "grid", gap: 10, marginBottom: S.xl }}>
-            {[["cash", "80% of every offer + $10 per job", "The call-out fee and all tips are yours"],
+            {(co ? [["send", "Text your drivers one link", "They add a license photo, we check it, they're in"], ["receipt", "Hand out jobs, or let them pick", "Truck breaks down? Move the job in one tap"],
+              ["cash", "One payout to your company", "80% of every offer, $10 per job and all tips"]] : [["cash", "80% of every offer + $10 per job", "The call-out fee and all tips are yours"],
               ["bolt", "Work when you want", "Go online during storms — take only the jobs you like"],
-              crew === "hand" ? ["bank", "Paid weekly", "Venmo, Cash App, Apple Cash or PayPal"] : ["bank", "Paid through Stripe", "Payouts to your bank via Stripe Connect"]].map(([i, t, d]) => (
+              crew === "hand" ? ["bank", "Paid weekly", "Venmo, Cash App, Apple Cash or PayPal"] : ["bank", "Paid through Stripe", "Payouts to your bank via Stripe Connect"]]).map(([i, t, d]) => (
               <div key={t} style={{ display: "flex", gap: 12, alignItems: "center", background: C.slate,
                 border: `1px solid ${C.line}`, borderRadius: 14, padding: 13 }}>
                 <span style={{ fontSize: 19 }}><Icon e={i} s={19} /></span>
@@ -6292,7 +6351,7 @@ function DriverOnboarding() {
           </div>
           <Btn full kind="good" onClick={() => setBrowsing(true)}>See open jobs and pay first</Btn>
           <div style={{ height: 8 }} />
-          <Btn full kind="dark" onClick={() => setStep(1)}>{crew === "hand" ? "Sign up · about 2 min" : "Start driver setup · about 3 min"}</Btn>
+          <Btn full kind="dark" onClick={() => setStep(1)}>{co ? "Sign up your company · about 2 min" : crew === "hand" ? "Sign up · about 2 min" : "Start driver setup · about 3 min"}</Btn>
           <button onClick={() => dispatch({ type: "ROLE", role: "rider" })}
             style={{ width: "100%", marginTop: S.md, background: "transparent", border: "none", cursor: "pointer",
               color: C.mist, font: `600 14px ${FB}`, padding: 12 }}>I need a plow instead →</button>
@@ -6864,7 +6923,8 @@ function jobMiles(jobId) { try { return Number(localStorage.getItem(milesKey(job
 // opens or comes back to the front, and every 45 seconds while they wait.
 function useCrewStatus() {
   const { state, dispatch } = useStore();
-  const on = isLive(state) && isHandCrew(state.driver.tools), ready = state.driver.crewReady === true;
+  const wait = crewWait(state);
+  const on = isLive(state) && (isHandCrew(state.driver.tools) || wait), ready = state.driver.crewReady === true && !wait;
   useEffect(() => {
     if (!on) return;
     let live = true;
@@ -6884,14 +6944,20 @@ function useCrewStatus() {
 // Shown instead of "Go online" until the license is approved.
 function CrewHoldCard({ onGoAccount }) {
   const { state } = useStore();
-  const { license, licenseNote } = state.driver;
+  const { license, licenseNote } = state.driver, crewNow = myCrew(state);
+  const note = (title, body) => (
+    <div role="status" style={{ marginBottom: 14, padding: "16px", borderRadius: 18, background: C.plow + "14", border: `1.5px solid ${C.plow}66` }}>
+      <div style={{ font: `700 17px ${FB}`, color: C.ice }}>{title}</div>
+      <p style={{ font: `400 14px/1.5 ${FB}`, color: C.mist, margin: "6px 0 0" }}>{body}</p></div>);
+  if (crewGiven(state)) return note(`${crewNow.company.name} hands out the jobs`, "When you get one, it opens here by itself. Turn on notifications so you don't miss it.");
+  if (crewWait(state) && license === "approved") return note(`We're checking ${crewNow.company.name}`, "Your license is approved. You can start as soon as the company is.");
   if (license === undefined) return <div style={{ marginBottom: 14 }}><Skeleton h={68} r={18} /></div>;
   const wait = license === "pending";
   return (
     <div role="status" style={{ marginBottom: 14, padding: "16px", borderRadius: 18, background: C.amber + "14", border: `1.5px solid ${C.amber}66` }}>
       <div style={{ display: "flex", alignItems: "center", gap: 9, font: `700 17px ${FB}`, color: C.ice }}>
         <span style={{ color: C.amber, display: "flex" }}><Icon e={wait ? "hourglass" : "warning"} s={18} /></span>
-        {wait ? "We're checking your license" : license === "rejected" ? "We need a new license photo" : "Add your license"}</div>
+        {wait ? "We're checking your license" : license === "rejected" ? "We need a new license photo" : crewNow?.me.role === "owner" ? "Want to plow too? Add your license" : "Add your license"}</div>
       <p style={{ font: `400 14px/1.5 ${FB}`, color: C.mist, margin: "8px 0 0" }}>
         {wait ? "You can go online as soon as it's approved. Turn on notifications below and we'll let you know."
           : license === "rejected" ? (licenseNote || "The last one didn't work. Send a clear photo of the front.") : "DRIFT checks it before your first job."}</p>
@@ -6903,25 +6969,34 @@ function CrewHoldCard({ onGoAccount }) {
 function DriverApp() {
   const { state } = useStore();
   useCrewStatus();
+  const reloadCrew = useCrewSync(), crewNow = myCrew(state), boss = crewNow?.me.role === "owner";
+  const [joining, setJoining] = useState(joinCode);
+  useEffect(() => { if (joining && crewNow) { forgetJoin(); setJoining(null); } }, [joining, !!crewNow]);
   const [tab, setTab] = useState("drive");
+  // Just signed up a company: start on the Crew tab, where the invite link is.
+  useEffect(() => { try { if (boss && sessionStorage.getItem("drift.openCrew")) { sessionStorage.removeItem("drift.openCrew"); setTab("crew"); } } catch { /* ignore */ } }, [boss]);
   const [sub, setSub] = useState(null);
   const driverTabs = [
     { id: "drive", label: "Drive", icon: "plowtruck" },
+    ...(boss ? [{ id: "crew", label: "Crew", icon: "handshake" }] : []),
     { id: "earn", label: "Earnings", icon: "cash" },
     { id: "account", label: "Account", icon: "id" },
   ];
   const openTab = (t) => { setSub(null); setTab(t); };
   const link = useDeepLink();
   useEffect(() => { if (link.checkin) { openTab("drive"); consumeLink("checkin"); } }, [link.checkin]);
+  useEffect(() => { if (link.go === "crew" && boss) { openTab("crew"); consumeLink("go"); } }, [link.go, boss]);
   return (
     <>
       <div style={{ padding: "0 20px", flex: 1 }}>
         {sub === "referral" ? <DriverReferral onBack={() => setSub(null)} />
           : <>
-            {tab === "drive" && <DriverDrive onGoAccount={() => openTab("account")} />}
+            {tab === "crew" && boss && <CrewScreen k="home" reload={reloadCrew} />}
+            {(tab === "drive" || (tab === "crew" && !boss)) && <DriverDrive onGoAccount={() => openTab("account")} />}
             {tab === "earn" && <DriverEarnings onReferral={() => setSub("referral")} />}
-            {tab === "account" && <DriverAccount onReferral={() => setSub("referral")} />}
+            {tab === "account" && <DriverAccount reloadCrew={reloadCrew} onReferral={() => setSub("referral")} />}
           </>}
+        {joining && !crewNow && state.crew?.ready && <CrewScreen k="joinSheet" code={joining} reload={reloadCrew} onClose={() => { forgetJoin(); setJoining(null); }} />}
       </div>
       <TabBar tabs={driverTabs} active={tab} onChange={openTab} />
     </>
@@ -7529,6 +7604,7 @@ function DriverSetupChecklist({ onGoAccount }) {
         setBusy(true); try { await enablePush(state.userId); setPushOn(true); dispatch({ type: "TOAST", msg: "Alerts on — you'll hear new jobs" }); } catch (e) { dispatch({ type: "TOAST", msg: e.message }); } setBusy(false); } },
     { k: "zone", done: hasZone, label: "Pick your cities", sub: hasZone ? zoneText(d) : "Choose where you want jobs (optional)", go: onGoAccount },
   ];
+  if (paidByCrew(state)) items.shift();   // their company gets paid, so there's nothing to set up
   items.unshift({ k: "profile", done: !!d.rigPhoto && hasEquipment, label: "Set up your profile",
     sub: d.rigPhoto ? "Customers see it when you take their job" : isHandCrew(d.tools) ? "Add a photo so customers know it's you" : "Add a photo of you or your rig for customers", go: () => setPhotoOpen(true) });
   // Ask once when they open the app without a photo, then again after a week. Never while
@@ -7741,7 +7817,7 @@ function DriverDrive({ onGoAccount }) {
       <p style={{ font: `400 15px ${FB}`, color: C.mist, margin: "0 0 16px" }}>
         {online ? (LIVE ? `${pool.length} open request${pool.length === 1 ? "" : "s"} nearby` : `${SNOW_DEPTH_IN}" down · 12 open requests nearby`)
           : standby ? "It's been a quiet hour. New jobs still show up here, and taking one puts you back online."
-          : LIVE ? (held ? "You're signed up. One last check before your first job." : "Go online to see requests from customers near you.") : `${SNOW_DEPTH_IN}" down in Duluth — demand is high right now.`}</p>
+          : LIVE ? (crewGiven(state) ? "You're ready for your next job." : held ? "You're signed up. One last check before your first job." : "Go online to see requests from customers near you.") : `${SNOW_DEPTH_IN}" down in Duluth — demand is high right now.`}</p>
 
       {view === "live" && <StormCheckinCard onGoAccount={onGoAccount} onRoute={() => setView("route")} />}
       {held && !online && <CrewHoldCard onGoAccount={onGoAccount} />}
@@ -8272,7 +8348,7 @@ function StormCheckinCard({ onGoAccount, onRoute }) {
   const coming = s.answer === "yes" || s.answer === "maybe";
   const fix = [
     alertsOn === false && ["bell", "Job alerts are off on this phone", busy === "alerts" ? "…" : "Turn on", turnOn],
-    !(d.payoutHandle && (d.payoutMethod || "bank") !== "bank") && ["cash", "We don't know how to pay you yet", "Add it", onGoAccount],
+    !paidByCrew(state) && !(d.payoutHandle && (d.payoutMethod || "bank") !== "bank") && ["cash", "We don't know how to pay you yet", "Add it", onGoAccount],
     locOff && ["pin", "Location is off for DRIFT. Turn it on in your phone's settings so you can check in at jobs."],
   ].filter(Boolean);
   const said = { yes: "You're in for tomorrow", maybe: "You're a maybe for tomorrow", out: "Got it, you're out tomorrow" }[s.answer];
@@ -8445,7 +8521,7 @@ function DriverActiveJob() {
       if (latest.current.jobId !== o.jobId) return;
       dispatch({ type: "CLEAR_ORDER", jobId: o.jobId });
       if (next) dispatch({ type: "SET_ORDER", order: rowToOrder(next, state.driver) });
-      dispatch({ type: "TOAST", msg: next ? "DRIFT took you off that job. Here's your next one" : "DRIFT took you off that job. It doesn't count against you" });
+      dispatch({ type: "TOAST", msg: `${myCrew(state) ? "That job was moved to someone else" : "DRIFT took you off that job"}. ${next ? "Here's your next one" : "It doesn't count against you"}` });
     };
     const look = () => fetchJob(o.jobId).then(({ data, error }) => {
       if (error) return;
@@ -8574,7 +8650,7 @@ function DriverActiveJob() {
     dispatch({ type: "ORDER_STATE", patch: { state: "arrived_done", completed: true, finishError: null } });
     dispatch({ type: "TOAST", msg: `Job complete · $${dPay} added to today` });
     notify(dispatch, { kind: "payment", title: `You earned $${dPay}`,
-      body: `${o.property?.label || "Job"} complete · ${isLive(state) ? "sent to your payouts" : "paid out to your account"}.`, role: "driver" });
+      body: `${o.property?.label || "Job"} complete · ${paidByCrew(state) ? `paid to ${paidByCrew(state)}` : isLive(state) ? "sent to your payouts" : "paid out to your account"}.`, role: "driver" });
     notify(dispatch, { kind: "job", title: doneTitle(o.jobType),
       body: `${doneBody(o)} Photos are on your receipt.`, role: "rider" });
   };
@@ -9050,7 +9126,7 @@ function PayoutOnboardingFrame({ choice, onClose, onError }) {
 
 // ---- Payout method (bank is the Stripe default; Venmo/CashApp/Apple Pay are
 // paid out manually each week by DRIFT, so the driver just saves their handle) ----
-const PAYOUT_METHODS = [
+export const PAYOUT_METHODS = [
   { id: "venmo", label: "Venmo", icon: "cash", hint: "Paid weekly to your Venmo",
     fieldLabel: "Venmo username", handle: "@your-username", example: "@jordan-smith",
     find: "Open Venmo → Me. Your username is the @name under your profile.", inputMode: "text" },
@@ -9066,11 +9142,11 @@ const PAYOUT_METHODS = [
   { id: "bank", label: "Bank / direct deposit", icon: "bank", hint: "Coming soon — automatic weekly deposits",
     fieldLabel: "Bank details", handle: "Routing + account", find: "", comingSoon: true },
 ];
-const payoutMethodDef = (id) => PAYOUT_METHODS.find((m) => m.id === id) || PAYOUT_METHODS[0];
+export const payoutMethodDef = (id) => PAYOUT_METHODS.find((m) => m.id === id) || PAYOUT_METHODS[0];
 // Light format checks so money doesn't go to a mistyped handle. Returns an error
 // string to show, or "" when it looks right. Deliberately forgiving — it nudges,
 // it doesn't nitpick.
-function validatePayoutHandle(method, raw) {
+export function validatePayoutHandle(method, raw) {
   const v = (raw || "").trim();
   if (v.length < 2) return "Add your handle so DRIFT knows where to pay you.";
   const digits = v.replace(/\D/g, "");
@@ -9095,7 +9171,7 @@ function validatePayoutHandle(method, raw) {
   }
 }
 // Normalize to the canonical shape before saving (add @, $, format phone).
-function normalizePayoutHandle(method, raw) {
+export function normalizePayoutHandle(method, raw) {
   const v = (raw || "").trim();
   if (method === "venmo") return v.startsWith("@") ? v : "@" + v;
   if (method === "cashapp") return v.startsWith("$") ? v : "$" + v;
@@ -9114,7 +9190,7 @@ function payoutMethodSub(driver) {
 }
 
 // Pick an app and type your handle. Used in Account and in snowblower / shovel sign-up.
-function PayoutPicker({ method, setMethod, handle, setHandle, touched, setTouched, methods = PAYOUT_METHODS }) {
+export function PayoutPicker({ method, setMethod, handle, setHandle, touched, setTouched, methods = PAYOUT_METHODS }) {
   const def = payoutMethodDef(method);
   const err = def.comingSoon ? "" : validatePayoutHandle(method, handle);
   return (
@@ -9289,6 +9365,7 @@ function DriverEarnings({ onReferral }) {
   const rating = Number(d.rating || 0);
   const hasRating = rating > 0 && (d.reviews || d.ratingsCount || d.ratings_count || 0) > 0;
   // Where payouts go (shown in the "Paid Monday" pill).
+  const co = paidByCrew(state);
   const payTo = d.payoutHandle && (d.payoutMethod || "bank") !== "bank"
     ? `direct to ${payoutMethodDef(d.payoutMethod).label}` : "set up payout";
 
@@ -9304,7 +9381,7 @@ function DriverEarnings({ onReferral }) {
         <div style={{ display: "inline-flex", alignItems: "center", gap: 7, background: "rgba(255,255,255,.14)",
           border: "1px solid rgba(255,255,255,.22)", padding: "6px 11px", borderRadius: 99, font: `600 12.5px ${FB}`, color: "#fff", marginTop: 6 }}>
           <span style={{ width: 7, height: 7, borderRadius: 99, background: "#9BE3BE", boxShadow: "0 0 0 3px rgba(155,227,190,.28)" }} />
-          Paid Monday · {payTo}
+          {co ? `Paid to ${co}` : `Paid Monday · ${payTo}`}
         </div>
         <div style={{ font: `500 13px ${FB}`, color: "rgba(255,255,255,.82)", marginTop: 12 }}>
           {e.week > 0 ? `$${e.today} today · ${e.jobsToday} job${e.jobsToday !== 1 ? "s" : ""} completed`
@@ -9365,7 +9442,7 @@ function DriverEarnings({ onReferral }) {
             })}
           </div>
         )}
-        {e.week > 0 && <div style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}`,
+        {e.week > 0 && !co && <div style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}`,
           font: `400 13px/1.45 ${FB}`, color: C.mist }}>
           <Icon e="bank" s={15} style={{ marginTop: 2, flexShrink: 0 }} />
           <span>Taxes aren't taken out — a common rule of thumb is to set aside about 25%, so <b style={{ color: C.ice }}>${Math.round(e.week * 0.25)}</b> of this week. Ask a tax pro for your situation.</span>
@@ -9399,10 +9476,12 @@ function DriverEarnings({ onReferral }) {
       })()}
 
       {/* all-time pay: counts only what the owner marked as paid */}
-      {LIVE && <PaidCard p={paid} failed={paidErr} onRetry={loadPaid} />}
+      {co && <Card style={{ marginBottom: S.lg }}><Eyebrow color={C.ice}>{co} pays you</Eyebrow>
+        <p style={{ font: `400 14px/1.5 ${FB}`, color: C.mist, margin: "6px 0 0" }}>DRIFT sends them the pay and tips for your jobs. Ask them about your cut and payday.</p></Card>}
+      {LIVE && (!co || paid?.payouts.length > 0 || paid?.unpaid > 0) && <PaidCard p={paid} failed={paidErr} onRetry={loadPaid} />}
 
       {/* next payout — the weekly-Monday promise, front and center */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12, background: C.night2, border: `1px dashed ${C.amber}`,
+      {!co && <div style={{ display: "flex", alignItems: "center", gap: 12, background: C.night2, border: `1px dashed ${C.amber}`,
         borderRadius: 16, padding: "14px 16px", marginBottom: S.md }}>
         <div style={{ width: 40, height: 40, borderRadius: 12, background: C.amber + "16", color: C.amber, display: "grid", placeItems: "center", flexShrink: 0 }}>
           <Icon e="cash" s={19} /></div>
@@ -9413,12 +9492,12 @@ function DriverEarnings({ onReferral }) {
             {due > 0 ? `$${due.toFixed(2)} heading your way · every Monday, like clockwork`
               : "Finish a job this week and you'll get paid this coming Monday."}</div>
         </div>
-      </div>
+      </div>}
 
       <TaxCard />
 
       {/* payouts: choose an app method (Venmo/Cash App/Apple Pay); DRIFT pays weekly */}
-      <PayoutMethodBanner />
+      {!co && <PayoutMethodBanner />}
 
       {/* referral CTA (demo only until referrals are real) */}
       {!LIVE && <Card onClick={onReferral} style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
@@ -9435,7 +9514,7 @@ function DriverEarnings({ onReferral }) {
   );
 }
 
-function DriverAccount({ onReferral }) {
+function DriverAccount({ onReferral, reloadCrew }) {
   const { state, dispatch } = useStore();
   const auth = useAuth();
   const base = state.driver;
@@ -9446,6 +9525,7 @@ function DriverAccount({ onReferral }) {
   const [zoneOpen, setZoneOpen] = useState(false);
   const [regularsOpen, setRegularsOpen] = useState(false);
   const [payMethodOpen, setPayMethodOpen] = useState(false);
+  const [crewOpen, setCrewOpen] = useState(null), crewNow = myCrew(state);   // "mine" | "start"
   const LIVE = isLive(state);
   const hand = isHandCrew(state.driver.tools);
   const [fresh, setFresh] = useState(null); // latest rating / jobs from the database
@@ -9494,18 +9574,21 @@ function DriverAccount({ onReferral }) {
         {LIVE && <ListRow icon="star" tint={C.amber} title="Your reviews"
           sub={d.reviews ? `${d.rating} average · ${d.reviews} review${d.reviews === 1 ? "" : "s"}` : "What customers say will show here"}
           onClick={() => setReviewsOpen(true)} />}
-        <ListRow icon="cash" tint={C.plow} title="Payout method"
-          sub={payoutMethodSub(state.driver)} onClick={() => setPayMethodOpen(true)} last />
+        {crewNow?.me.role === "driver" && <ListRow icon="handshake" tint={C.push} title={crewNow.company.name} sub="Your crew" onClick={() => setCrewOpen("mine")} />}
+        {LIVE && state.crew?.ready && !crewNow && <ListRow icon="handshake" tint={C.push} title="Run a crew?" sub="Add your drivers and hand out jobs" onClick={() => setCrewOpen("start")} />}
+        {paidByCrew(state) ? <ListRow icon="cash" tint={C.plow} title="Pay" sub={`Goes to ${paidByCrew(state)}, who pays you`} last />
+          : <ListRow icon="cash" tint={C.plow} title="Payout method"
+          sub={payoutMethodSub(state.driver)} onClick={() => setPayMethodOpen(true)} last />}
       </ListGroup>
 
       {/* your share — one flat rate, no tiers */}
-      <Card style={{ marginBottom: 14 }}>
+      {!paidByCrew(state) && <Card style={{ marginBottom: 14 }}>
         <Eyebrow>Your share</Eyebrow>
         <div style={{ font: `800 38px/1 ${FD}`, textTransform: "uppercase", letterSpacing: ".005em", color: C.ice, marginTop: 8 }}>
           80%<span style={{ font: `400 14px ${FB}`, color: C.mist, letterSpacing: 0 }}> of every offer</span></div>
         <p style={{ font: `400 13px/1.45 ${FB}`, color: C.mist, margin: "8px 0 0" }}>
           Plus the full $10 call-out fee and 100% of tips. Customers set their offer — you choose which ones to take. Same rate for every driver.</p>
-      </Card>
+      </Card>}
 
       {/* equipment — determines which job types you can accept */}
       <Card style={{ marginBottom: 14 }}>
@@ -9574,6 +9657,7 @@ function DriverAccount({ onReferral }) {
       {zoneOpen && <HomeZoneSheet onClose={() => setZoneOpen(false)} />}
       {regularsOpen && <RegularsSheet onClose={() => setRegularsOpen(false)} />}
       {payMethodOpen && <PayoutMethodSheet onClose={() => setPayMethodOpen(false)} />}
+      {crewOpen && <CrewScreen k={crewOpen === "start" ? "startSheet" : "mineSheet"} reload={reloadCrew} onClose={() => setCrewOpen(null)} />}
       {reviewsOpen && <ReviewsSheet userId={state.userId} name="" rating={d.rating} count={d.reviews || 0} onClose={() => setReviewsOpen(false)} />}
 
       {auth?.isConfigured && auth?.session && (
@@ -9736,10 +9820,10 @@ function AuthScreen({ auth, onDemo, initialRole, signInOnly, title, subtitle, on
           </div>
           <h1 style={{ ...H(36), margin: "28px 0 8px", color: C.ice }}>
             {mode === "forgot" ? <>Reset your <span style={{ color: C.amber }}>password</span></>
-              : title && mode !== "signup" ? title : mode === "signup" ? (role === "driver" ? <>Earn with <span style={{ color: C.amber }}>DRIFT</span></> : <>Create your <span style={{ color: C.amber }}>account</span></>)
+              : title && (mode !== "signup" || joinCode()) ? title : mode === "signup" ? (role === "driver" ? <>Earn with <span style={{ color: C.amber }}>DRIFT</span></> : <>Create your <span style={{ color: C.amber }}>account</span></>)
               : <>Welcome <span style={{ color: C.amber }}>back</span></>}</h1>
           <div style={{ font: `400 16px/1.5 ${FB}`, color: C.mist }}>
-            {subtitle && mode !== "forgot" && mode !== "signup" ? subtitle : mode === "forgot" ? "Enter your email and we'll send you a link to set a new one."
+            {subtitle && mode !== "forgot" && (mode !== "signup" || joinCode()) ? subtitle : mode === "forgot" ? "Enter your email and we'll send you a link to set a new one."
               : mode === "code" ? "We'll email you a code. No password needed."
               : mode === "signup" ? (role === "driver" ? "Create your account, then see open jobs and what they pay before any paperwork." : "It takes about a minute.") : "Sign in to your DRIFT account."}</div>
         </div>
@@ -9932,7 +10016,6 @@ function Shell({ startEntered = false }) {
       // real account (never fall back to the demo) using the sign-up details.
       let prof = auth.profile || { id: uid, email: auth.user.email, name: meta.name || "", phone: meta.phone || "", role: meta.role || "customer", is_driver: false };
       const role = (driveIntentPending || prof.role === "driver" || prof.is_driver) ? "driver" : "rider";
-      driveIntentPending = false;
       // Never treat "couldn't load" as "has no driveway": retry, then offer a Retry screen.
       let props = [], propsErr = null;
       const giveUp = new Promise((f) => setTimeout(() => f({ error: { message: "timed out" } }), 10000));
@@ -9991,6 +10074,7 @@ function Shell({ startEntered = false }) {
       const waiting = role === "driver" ? await Promise.race([setOutboxUser(uid), new Promise((f) => setTimeout(() => f(null), 1500))]).catch(() => null) : null;
       if (cancelled) return;
       if (role === "driver") { try { localStorage.setItem("drift.wasDriver", "1"); } catch { /* private mode */ } }
+      driveIntentPending = false;   // used up only now: this load can start over, and the next try still needs it
       setTrackUser(uid, role); track("active");
       dispatch({ type: "HYDRATE_USER", userId: uid, role, isDriver: !!prof.is_driver,
         driver: me && { ...me, tools: prof.tools || [] },
@@ -10139,7 +10223,7 @@ function Shell({ startEntered = false }) {
   useEffect(() => { if (link.stay && state.userId) { consumeLink("stay"); if (state.driverOnline) imHere(); } }, [link.stay, state.userId]);
   useEffect(() => {
     if (!state.userId) return;
-    const driverLink = link.route || link.offer || link.checkin || link.go === "drive";
+    const driverLink = link.route || link.offer || link.checkin || link.go === "drive" || link.go === "crew";
     if (driverLink && state.driverOnboarded && state.role !== "driver") dispatch({ type: "ROLE", role: "driver" });
     if (link.go === "drive" || link.go === "book") consumeLink("go");
   }, [state.userId, link.route, link.offer, link.go, link.checkin]);
@@ -10259,8 +10343,8 @@ function Shell({ startEntered = false }) {
     driveIntentPending = drv;   // driver sign-in → driver side; customer sign-in → the account's usual side
     return <>{SkipButton}<AuthScreen key={signingIn ? "in" : "up"} auth={auth}
       initialRole={drv ? "driver" : "customer"} initialMode={signingIn ? "signin" : "signup"}
-      title={signingIn && drv ? <>Driver <span style={{ color: C.amber }}>sign in</span></> : undefined}
-      subtitle={signingIn && drv ? "Welcome back. Sign in to see open jobs and go online." : undefined}
+      title={joinCode() ? <CrewScreen k="title" code={joinCode()} /> : signingIn && drv ? <>Driver <span style={{ color: C.amber }}>sign in</span></> : undefined}
+      subtitle={joinCode() ? "First, a login. Then a photo of your license and you're done." : signingIn && drv ? "Welcome back. Sign in to see open jobs and go online." : undefined}
       onBack={DRIVE_INTENT ? undefined : () => {
         setWantAuth(false);
         if (signinIntent) { setSigninIntent(false); if (!startEntered) setEntered(false); }

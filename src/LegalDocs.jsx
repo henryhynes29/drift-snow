@@ -15,7 +15,7 @@
 import React, { useState } from "react";
 import { C, FD, FB, E } from "./theme.js";
 import Icon from "./Icon.jsx";
-import { DOCS, LEGAL_VERSION, LEGAL_UPDATED, CUSTOMER_KEY_POINTS, DRIVER_ACKS, HAND_ACKS, EMAIL } from "./legal.js";
+import { DOCS, LEGAL_VERSION, LEGAL_UPDATED, CUSTOMER_KEY_POINTS, DRIVER_ACKS, HAND_ACKS, CREW_ACKS, EMAIL } from "./legal.js";
 
 // ---------- a record of what was agreed (store it; it's your proof) ----------
 export function makeAcceptance(role, docIds) {
@@ -135,8 +135,8 @@ export function CustomerConsent({ onAgree, agreeLabel = "Agree and continue", on
 
 // ---------- DRIVER: five specific acknowledgments, each required ----------
 // hand: signing up with a shovel or snowblower (no plow truck).
-export function DriverConsent({ onAgree, agreeLabel = "Agree and continue", onOpen, hand, busy }) {
-  const list = hand ? HAND_ACKS : DRIVER_ACKS;
+export function DriverConsent({ onAgree, agreeLabel = "Agree and continue", onOpen, hand, busy, inCrew }) {
+  const list = hand ? HAND_ACKS : inCrew ? CREW_ACKS : DRIVER_ACKS;
   const [acks, setAcks] = useState({});
   const [reading, setReading] = useState(null);
   const open = onOpen || setReading;
