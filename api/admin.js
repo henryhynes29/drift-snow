@@ -14,6 +14,13 @@ const OWNERS = (process.env.OWNER_EMAILS || "").split(",").map((s) => s.trim().t
 const num = (v) => Number(v || 0);
 const round2 = (v) => Math.round(v * 100) / 100;
 // Stripe's standard US card pricing, used to ESTIMATE fees (exact numbers are in Stripe).
+// Can we reach this customer? A saved push subscription = notifications are on. On iPhone those only
+// work from the Home Screen app, so one from an iPhone also proves it's on their Home Screen.
+const reachOf = (subs) => {
+  const by = new Map();
+  for (const s of subs) by.set(s.user_id, [...(by.get(s.user_id) || []), s.user_agent || ""]);
+  return (c) => { const mine = by.get(c.id) || []; return { notificationsOn: mine.length > 0, appInstalled: !!c.app_installed || mine.some((ua) => /iPhone|iPad/i.test(ua)) }; };
+};
 const stripeFee = (dollars) => (dollars > 0 ? dollars * 0.029 + 0.3 : 0);
 
 export default async function handler(req, res) {
@@ -89,13 +96,15 @@ const ACTIONS = {
 
   // ---------- headline numbers ----------
   async summary() {
-    const [profiles, jobs, openIssues] = await Promise.all([
+    const [profiles, jobs, openIssues, subs] = await Promise.all([
       // app_installed / notifs_on are newer columns — fall back if they aren't live yet so the page never blanks.
       all("profiles", "id, role, is_driver, is_online, suspended, payouts_ready, payout_method, payout_handle, app_installed, notifs_on, created_at")
         .catch(() => all("profiles", "id, role, is_driver, is_online, suspended, payouts_ready, payout_method, payout_handle, created_at")),
       all("jobs", "id, status, payment_status, payout_status, price, driver_pay, platform_fee, tip, refunded_amount, driver_clawback, created_at, completed_at"),
       all("job_issues", "id", (q) => q.eq("status", "open")).catch(() => []),
+      all("push_subscriptions", "user_id, user_agent").catch(() => []),
     ]);
+    const reach = reachOf(subs);
     const now = Date.now(), day = 864e5;
     const since = (j, days) => new Date(j.created_at).getTime() > now - days * day;
     const drivers = profiles.filter((p) => p.is_driver);
@@ -133,8 +142,9 @@ const ACTIONS = {
         driversPayoutsReady: drivers.filter((d) => d.payouts_ready || (d.payout_method && d.payout_method !== "bank" && d.payout_handle)).length,
         driversSuspended: drivers.filter((d) => d.suspended).length,
         customers: customers.length,
-        customersInstalled: customers.filter((c) => c.app_installed).length,
-        customersNotifsOn: customers.filter((c) => c.notifs_on).length,
+        customersInstalled: customers.filter((c) => reach(c).appInstalled).length,
+        customersNotifsOn: customers.filter((c) => reach(c).notificationsOn).length,
+        customersReach: customers.filter((c) => reach(c).appInstalled && reach(c).notificationsOn).length,
         newLast7: profiles.filter((p) => since(p, 7)).length,
       },
       jobs: {
@@ -601,14 +611,18 @@ const ACTIONS = {
 
   // ---------- customers ----------
   async customers() {
-    const [people, jobs] = await Promise.all([
-      all("profiles", "id, name, email, phone, ref_source, created_at", (q) => q.eq("is_driver", false).order("created_at", { ascending: false })),
+    const list = (cols) => all("profiles", cols, (q) => q.eq("is_driver", false).order("created_at", { ascending: false }));
+    const base = "id, name, email, phone, ref_source, created_at";
+    const [people, jobs, subs] = await Promise.all([
+      list(`${base}, app_installed`).catch(() => list(base)),   // newer column
       all("jobs", "customer_id, status, price, tip, payment_status"),
+      all("push_subscriptions", "user_id, user_agent"),
     ]);
+    const reach = reachOf(subs);
     return {
       customers: people.map((c) => {
         const mine = jobs.filter((j) => j.customer_id === c.id);
-        return { ...c, jobs: mine.length, completed: mine.filter((j) => j.status === "completed").length,
+        return { ...c, ...reach(c), jobs: mine.length, completed: mine.filter((j) => j.status === "completed").length,
           spent: round2(mine.filter((j) => j.payment_status === "captured").reduce((s, j) => s + num(j.price) + num(j.tip), 0)) };
       }),
     };

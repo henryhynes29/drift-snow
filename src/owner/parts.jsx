@@ -284,10 +284,13 @@ export function DriversPanel() {
 export function CustomersPanel() {
   const nav = useNav(), r = useOwner().customers, [q, setQ] = useState(""), [n, setN] = useState(40), [f, setF] = useState("all");
   return <Loaded r={r} what="customers">{({ customers }) => {
-    const TEST = { all: () => true, plowed: (c) => c.completed > 0, booked: (c) => c.jobs > 0 && !c.completed, never: (c) => !c.jobs };
+    const TEST = { all: () => true, plowed: (c) => c.completed > 0, booked: (c) => c.jobs > 0 && !c.completed, never: (c) => !c.jobs, both: (c) => c.appInstalled && c.notificationsOn, noalerts: (c) => !c.notificationsOn };
+    const has = (t) => customers.filter(t).length, of = `Of ${plural(customers.length, "customer")}`;
     const found = customers.filter((c) => `${c.name} ${c.email} ${c.phone}`.toLowerCase().includes(q.trim().toLowerCase())), shown = found.filter(TEST[f]);
-    return <div className="o-page" style={{ gap: 14 }}><Search value={q} onChange={(x) => { setQ(x); setN(40); }} placeholder="Search customers" />
-      <Seg label="Show customers" value={f} onChange={(k) => { setF(k); setN(40); }} options={[["all", "All"], ["plowed", "Got plowed"], ["booked", "Booked, not plowed"], ["never", "Never booked"]].map(([k, l]) => [k, l, found.filter(TEST[k]).length])} />
+    return <div className="o-page" style={{ gap: 14 }}>
+      <Stats lead><Stat label="App + notifications" value={has(TEST.both)} tone="good" sub={of} onClick={() => { setF("both"); setN(40); }} /><Stat label="On Home Screen" value={has((c) => c.appInstalled)} sub={of} /><Stat label="Notifications on" value={has((c) => c.notificationsOn)} sub={of} /></Stats>
+      <Search value={q} onChange={(x) => { setQ(x); setN(40); }} placeholder="Search customers" />
+      <Seg label="Show customers" value={f} onChange={(k) => { setF(k); setN(40); }} options={[["all", "All"], ["plowed", "Got plowed"], ["booked", "Booked, not plowed"], ["never", "Never booked"], ["both", "App + notifications"], ["noalerts", "Notifications off"]].map(([k, l]) => [k, l, found.filter(TEST[k]).length])} />
       <Card className="list">{shown.length ? shown.slice(0, n).map((c) => <Row key={c.id} title={c.name || c.email || "Customer"} sub={[c.phone, c.jobs ? `${plural(c.jobs, "booking")}, ${c.completed} done` : "never booked", `joined ${day(c.created_at)}`].filter(Boolean).join(" · ")} right={c.spent ? money(c.spent) : null} onClick={() => nav.open("customer", c)} />) : <Empty>No customers match.</Empty>}</Card>
       {shown.length > n && <Btn full onClick={() => setN(n + 40)}>Show more</Btn>}</div>; }}</Loaded>;
 }
@@ -296,7 +299,7 @@ function CustomerSheet({ v, onClose, z }) {
   const mine = o.jobList.filter((j) => j.customerId === v.id);
   return <Sheet title={nm} onClose={onClose} z={z}>
     {c && <Card className="list"><Person role="Customer" name={nm} phone={c.phone || "No phone number"} /></Card>}
-    {c ? <Facts rows={[["Email", c.email || "—"], ["Joined", day(c.created_at)], ["Came from", c.ref_source || "No link"], ["Bookings", c.jobs ?? "—"], ["Done", c.completed ?? "—"], ["Spent", c.spent != null ? money(c.spent) : "—"]]} />
+    {c ? <Facts rows={[["Email", c.email || "—"], ["Joined", day(c.created_at)], ["DRIFT on Home Screen", c.appInstalled == null ? "—" : c.appInstalled ? "Yes" : "Not seen yet"], ["Notifications", c.notificationsOn == null ? "—" : c.notificationsOn ? "On" : "Off"], ["Came from", c.ref_source || "No link"], ["Bookings", c.jobs ?? "—"], ["Done", c.completed ?? "—"], ["Spent", c.spent != null ? money(c.spent) : "—"]]} />
       : r.error ? <p className="o-err">Couldn't load details: {r.error}</p> : <Empty>{r.data ? "No customer record found." : "Loading…"}</Empty>}
     <h3>Recent jobs</h3><Card className="list">{mine.length ? mine.map((j) => <JobRow key={j.id} j={j} />) : <Empty>None in the latest 150 jobs.</Empty>}</Card></Sheet>;
 }
@@ -410,7 +413,7 @@ export function SnowPanel() {
 // ---------- totals and links ----------
 export function TotalsPanel() {
   const o = useOwner();
-  return <Loaded r={o.summary} what="totals">{(d) => <Stats><Stat label="Customers" value={d.people.customers} sub={`${d.people.customersInstalled || 0} have the app · ${d.people.customersNotifsOn || 0} alerts on`} /><Stat label="Drivers" value={d.people.drivers} sub={`${d.people.driversOnline} online · ${d.people.driversPayoutsReady} with payout info`} /><Stat label="New in 7 days" value={d.people.newLast7} sub="Customers and drivers" /><Stat label="Suspended drivers" value={d.people.driversSuspended} />
+  return <Loaded r={o.summary} what="totals">{(d) => <Stats><Stat label="Customers" value={d.people.customers} sub={`${d.people.customersReach ?? 0} have the app and notifications on`} /><Stat label="Drivers" value={d.people.drivers} sub={`${d.people.driversOnline} online · ${d.people.driversPayoutsReady} with payout info`} /><Stat label="New in 7 days" value={d.people.newLast7} sub="Customers and drivers" /><Stat label="Suspended drivers" value={d.people.driversSuspended} />
     <Stat label="All bookings" value={d.jobs.total} sub={`${d.jobs.last7} in the last 7 days`} /><Stat label="Open now" value={d.jobs.open} sub="Not counting scheduled" /><Stat label="Done" value={d.jobs.completed} /><Stat label="Canceled or expired" value={d.jobs.cancelled} /><Stat label="Problems" value={d.jobs.failedPayments + d.jobs.disputes + (d.jobs.openIssues || 0)} sub={`${d.jobs.openIssues || 0} reported · ${d.jobs.failedPayments} failed charges · ${d.jobs.disputes} disputes`} tone={d.jobs.openIssues ? "warn" : ""} /></Stats>}</Loaded>;
 }
 const Mini = ({ rows }) => <div className="o-mini">{rows.map(([l, v]) => <div key={l}><b>{v}</b>{l}</div>)}</div>;
