@@ -3,6 +3,7 @@ import React, { Suspense, createContext, lazy, useContext, useEffect, useState }
 import { C } from "../theme.js";
 import Icon from "../Icon.jsx";
 import ZoomImage from "../ZoomImage.jsx";
+import { MAP_ENABLED, plowMapUrl, shovelMapUrl, SHOVEL_COLOR } from "../mapConfig.js";
 import { releasePayout, resolveDispute, refundJob } from "../lib/payments.js";
 import { api, money, when, day, ago, minsSince, plural, street, JOB_KIND, METHOD, ISSUE, CAN_CANCEL, digits, stageOf, statusOf, canRefund, payoutSetUp, useLoad, useOwner, useUi,
   Btn, Pill, Status, Payment, Payout, Doc, Seg, Section, Card, Row, Stat, Stats, Facts, Empty, Loaded, Search, Sheet, copyText } from "./core.jsx";
@@ -35,10 +36,32 @@ const STEP = (j) => ({ waiting: 0, scheduled: j.driver ? 1 : 0, active: j.status
 
 const fail = (ui, what) => (e) => ui.say(`${what}: ${e.message}`, true);
 
+// The property the way the driver sees it: what the customer outlined, with a second picture
+// when there's shoveling too. No picture (or it won't load) = a satellite view with a pin.
+function JobMap({ r, kind }) {
+  const [bad, setBad] = useState({}), m = r.data;
+  const box = (ratio, inside, tag, color) => <div key={tag || "map"} style={{ position: "relative", aspectRatio: ratio, borderRadius: 14, overflow: "hidden", border: "1px solid var(--line)", background: "var(--line)" }}>
+    {tag && <span style={{ position: "absolute", top: 8, left: 8, zIndex: 2, padding: "4px 9px", borderRadius: 8, background: "rgba(8,10,14,.72)", color: "#fff", fontSize: 12.5, fontWeight: 600, display: "flex", alignItems: "center", gap: 6, pointerEvents: "none" }}>
+      <span style={{ width: 9, height: 9, borderRadius: 3, background: color }} />{tag}</span>}{inside}</div>;
+  if (!m) return r.error ? <p className="o-note" style={{ marginTop: 14 }}>Couldn't load the map. <button type="button" className="o-link" onClick={r.reload}>Try again</button></p>
+    : <div style={{ marginTop: 14 }} aria-busy="true" aria-label="Loading the map">{box("4 / 3")}</div>;
+  const drawn = m.features.length > 0, walkOnly = kind === "sidewalk";
+  const main = m.mapImg || (drawn ? (walkOnly ? shovelMapUrl : plowMapUrl)(m.features, m.center) : null);
+  const walk = kind === "driveway" && m.shovel ? m.shovelImg || shovelMapUrl(m.features, m.center) : null;
+  const two = walk && !bad.walk, ratio = two ? "4 / 5" : "4 / 3";
+  const pic = main && !bad.main ? <ZoomImage fill src={main} alt={walkOnly ? "The areas to shovel" : "The driveway to plow"} onError={() => setBad((b) => ({ ...b, main: true }))} />
+    : MAP_ENABLED && m.center ? <Suspense fallback={null}><LiveMap center={m.center} height="100%" interactive={false} markers={[{ lng: m.center.lng, lat: m.center.lat, size: 26 }]} /></Suspense> : null;
+  if (!pic && !two) return null;
+  return <div style={{ marginTop: 14, display: "grid", gridTemplateColumns: pic && two ? "1fr 1fr" : "1fr", gap: 8 }}>
+    {pic && box(ratio, pic, two ? "Plow" : null, C.plow)}
+    {two && box(ratio, <ZoomImage fill src={walk} alt="The areas to shovel" onError={() => setBad((b) => ({ ...b, walk: true }))} />, "Shovel", SHOVEL_COLOR)}</div>;
+}
+
 // ---------- one job ----------
 function JobSheet({ v, onClose, z }) {
   const o = useOwner(), ui = useUi(), nav = useNav();
-  const j = o.jobList.find((x) => x.id === v);
+  const map = useLoad("job-map", { id: v }), listed = o.jobList.find((x) => x.id === v);
+  const j = listed && { ...listed, ...(map.data ? { zones: map.data.zones, hazards: map.data.hazards, sqft: map.data.sqft } : {}) };
   const [busy, setBusy] = useState(false), { cust, drv: driver } = usePeople(j);
   if (!j) return <Sheet title="Job" onClose={onClose} z={z}><Empty>This job isn't in the recent list anymore.</Empty></Sheet>;
   const s = stageOf(j), plowN = (j.zones || []).filter((x) => x.mode === "plow").length, pushN = (j.zones || []).filter((x) => x.mode === "push").length;
@@ -59,8 +82,8 @@ function JobSheet({ v, onClose, z }) {
   return <Sheet title={street(j.address)} sub={(j.address || "").split(",").slice(1).join(",").trim() || undefined} onClose={onClose} z={z}>
     <div className="o-pills"><Status j={j} />{j.payment && s !== "unfinished" && <Payment v={j.payment} />}</div>
     {step != null && <ol className="o-steps" aria-label="Progress">{["Booked", "Driver", "Plowing", "Done"].map((l, i) => <li key={l} className={i <= step ? "on" : ""} aria-current={i === step ? "step" : undefined}>{l}</li>)}</ol>}
-    {j.mapImg && <div style={{ marginTop: 14 }}><div style={{ aspectRatio: "4 / 3", borderRadius: 14, overflow: "hidden" }}><ZoomImage fill src={j.mapImg} alt="Property with plow zones" /></div></div>}
-    {j.zones && <p className="o-note" style={{ marginTop: 8 }}>{plowN || pushN ? `${plural(plowN, "plow area")}${pushN ? ` · ${plural(pushN, "snow-pile spot")}` : ""}` : "The customer didn't draw plow areas."}{j.hazards?.length ? ` · ${plural(j.hazards.length, "hazard")} marked` : ""}</p>}
+    <JobMap r={map} kind={j.kind || "driveway"} />
+    {j.zones && (j.kind || "driveway") === "driveway" && <p className="o-note" style={{ marginTop: 8 }}>{plowN || pushN ? `${plural(plowN, "plow area")}${pushN ? ` · ${plural(pushN, "snow-pile spot")}` : ""}` : "The customer didn't draw plow areas."}{j.hazards?.length ? ` · ${plural(j.hazards.length, "hazard")} marked` : ""}</p>}
     <Facts rows={[
       ["Job", JOB_KIND[j.kind] || j.kind || "Driveway plow"],
       j.scheduledFor && ["Scheduled for", when(j.scheduledFor)],

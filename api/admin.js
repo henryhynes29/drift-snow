@@ -742,6 +742,20 @@ const ACTIONS = {
     });
   },
 
+  // One job's property map, the same pictures its driver sees. Loaded when a job is opened,
+  // so the job lists stay small.
+  async "job-map"({ id }) {
+    const [job] = await all("jobs", "lat, lng, site, quote", (q) => q.eq("id", id));
+    if (!job) throw new HttpError(404, "Job not found");
+    const site = job.site || {}, extras = Array.isArray(job.quote?.extras) ? job.quote.extras : [];
+    return {
+      mapImg: site.mapImg || null, shovelImg: site.shovelImg || null, features: site.features || [],
+      center: site.center || (job.lat != null && job.lng != null ? { lat: job.lat, lng: job.lng } : null),
+      zones: site.zones || [], hazards: site.hazards || [], sqft: site.sqft || 0,
+      shovel: extras.some((x) => x?.type === "shovel"),
+    };
+  },
+
   // Private viewing links for one job's before/after photos.
   async "job-photos"({ id }) {
     const [job] = await all("jobs", "photos", (q) => q.eq("id", id));
