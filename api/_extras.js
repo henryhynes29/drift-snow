@@ -31,6 +31,12 @@ export function readExtras(quote, offer) {
   return out.length && Number(offer) - out.reduce((s, x) => s + x.offer, 0) >= MIN_OFFER ? out : [];
 }
 
+// Is the customer paying for salt on this job? (On a plow with shoveling, or on shoveling alone.)
+export const wantsSalt = (jobType, quote, offer) => (jobType === "sidewalk" && !!quote?.salt) || readExtras(quote, offer).some((x) => x.salt);
+// Everything on top of the main job, in words: " + shoveling + salt + car dig-out", or "".
+export const addOnWords = (jobType, quote, offer) => (jobType === "sidewalk" && quote?.salt ? " + salt" : "")
+  + readExtras(quote, offer).map((x) => ` + ${extraLabel(x).toLowerCase()}`).join("");
+
 // When shovelers may take the extras: 30 minutes after booking, or after extras were added.
 export const partsOpenAt = (createdAt, quote) => Math.max(new Date(createdAt || 0).getTime(), new Date(quote?.extrasAt || 0).getTime()) + SPLIT_AFTER_MIN * 60e3;
 

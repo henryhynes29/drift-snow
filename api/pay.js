@@ -14,6 +14,8 @@
 //   4. tip       customer tips -> saved card is charged, 100% goes to the driver.
 //   5. connect-* driver payout setup (embedded Stripe onboarding) and status.
 //   6. sweep     nightly cleanup of abandoned holds (Vercel cron).
+import { addOnWords } from "./_extras.js";
+import { jobWords, jobArea } from "./_lib.js";
 import { isHandCrew, canDo, handCrewReady, handLabel } from "./_crew.js";
 import {
   stripe, admin, HttpError, cents, requireUser, getJob, updateJob, getProfile,
@@ -267,7 +269,7 @@ const ACTIONS = {
     // Tell online drivers nearby about the better offer.
     try {
       const ids = (await driversFor(updated)).map((d) => d.id);
-      if (ids.length) await pushTo(ids, { title: `Offer raised · $${driverPay}`, body: `${JOB_KIND[updated.job_type] || "Snow job"}${updated.address ? " · " + updated.address : ""} — open DRIFT to accept`,
+      if (ids.length) await pushTo(ids, { title: `Offer raised · $${driverPay}`, body: `${jobWords(updated)}${jobArea(updated)} — open DRIFT to accept`,
         tag: `job-${updated.id}`, url: `/?offer=${updated.id}` });
     } catch { /* alerts are best effort */ }
     return { job: updated };
@@ -302,7 +304,7 @@ const ACTIONS = {
     if (oldPi) { try { await stripe.paymentIntents.cancel(oldPi.id); } catch (e) { await logServerError("add extras: release old hold", e, { jobId: job.id }); } }
     try {
       const ids = (await driversFor(updated, { online: job.status === "requested" })).map((d) => d.id);
-      if (!(await testMode()).on || updated.is_test) await pushTo(ids, { title: `Job got bigger · $${driverPay}`, body: `Now a plow${add.map((x) => ` + ${extraLabel(x).toLowerCase()}`).join("")}. Open DRIFT to take it.`,
+      if (!(await testMode()).on || updated.is_test) await pushTo(ids, { title: `Job got bigger · $${driverPay}`, body: `Now a plow${addOnWords(updated.job_type, updated.quote, updated.offer)}. Open DRIFT to take it.`,
         tag: `job-${job.id}`, url: job.status === "scheduled" ? "/?route=1" : `/?offer=${job.id}` });
     } catch { /* alerts are best effort */ }
     return { job: updated };
