@@ -1,7 +1,7 @@
 // DRIFT owner dashboard ("Control room").
 // Phone: a home screen that says what's going on, and a bar at the bottom for the rest.
 // Computer: the same pages with everything listed down the side.
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { C, FD } from "../theme.js";
 import Icon from "../Icon.jsx";
 import { api, OwnerProvider, OwnerStyles, UiProvider, useOwner, useUi, useLoad, Btn, Card, Row, Seg, Section, plural, money } from "./core.jsx";
@@ -11,24 +11,26 @@ import { AnalyticsPanel, EarningsPanel } from "./analytics.jsx";
 import { TaxPanel } from "./tax.jsx";
 import { VersionsPanel, VersionsHome, useVersions } from "./versions.jsx";
 import { PREVIEW } from "../lib/preview.js";
+import { Glass, Grid4, RoomStyles } from "./room.jsx";
 
-const Glass = ({ s = 20 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>;
-const Grid4 = ({ s = 22 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" /></svg>;
 
 // ---------- pages ----------
 function People({ start }) { const [w, setW] = useState(start || "drivers"); return <div className="o-page" style={{ gap: 14 }}><Seg label="Who" value={w} onChange={setW} options={[["drivers", "Drivers"], ["customers", "Customers"]]} />{w === "drivers" ? <DriversPanel /> : <CustomersPanel />}</div>; }
 const Money = () => <div className="o-page"><Section title="Pay drivers"><PayoutsPanel /></Section><Section title="What came in"><EarningsPanel /></Section></div>;
 const Messages = () => <div className="o-page"><Section title="Send a message" note="Shows up as a notification on their phone."><Card><MessagePanel /></Card></Section><Section title="Snow alerts"><Card><SnowPanel /></Card></Section></div>;
 const LiveMapPage = () => <div className="o-page"><MapPanel height={400} /><Section title="Drivers"><DriversNow /></Section><Section title="Customers in the app now"><CustomersNow /></Section></div>;
+// The plow company CRM is its own full screen, not a page inside this one (see Room below).
+const CrmInOwner = lazy(() => import("../crm/CrmApp.jsx").then((m) => ({ default: m.CrmInOwner })));
 const PAGES = {
   needs: ["Needs you", () => <NeedsList split />, "warning", "Problems, waiting jobs and driver pay"], jobs: ["Jobs", (p) => <JobsPanel board {...p} />, "receipt", "Every booking, open or done"], people: ["People", People, "user", "Drivers and customers"],
   money: ["Money", Money, "cash", "Pay drivers and see earnings"], map: ["Live map", LiveMapPage, "map", "Jobs and drivers right now"], messages: ["Messages", Messages, "bell", "Alerts to drivers or customers"],
   analytics: ["Analytics", AnalyticsPanel, "signal", "Any period, compared"], funnel: ["Booking steps", () => <AnalyticsPanel start="visitors" />, "target", "Where people stop before booking"], links: ["Share and track", LinksPanel, "share", "Post pictures, links and where sign-ups come from"],
   taxes: ["Taxes", TaxPanel, "receipt", "Driver pay, Stripe fees and profit"], patterns: ["Watch list", PatternsPanel, "shield", "Possible off-app deals"], errors: ["App errors", ErrorsPanel, "lifebuoy", "Crashes and failed charges"],
+  crm: ["Plow company CRM", () => null, "plowtruck", "Sample screens, nothing saved"],
   versions: ["New versions", VersionsPanel, "mobile", "Try changes before they go live"],
 };
-const SIDE = [["Run the day", ["needs", "jobs", "map", "messages"]], ["People and pay", ["people", "money", "taxes", "patterns"]], ["Grow and fix", ["versions", "analytics", "funnel", "links", "errors"]]];
-const MENU = [["Run the day", ["needs", "map", "messages", "taxes", "patterns"]], ["Grow and fix", ["versions", "analytics", "funnel", "links", "errors"]]];
+const SIDE = [["Run the day", ["needs", "jobs", "map", "messages"]], ["People and pay", ["people", "money", "taxes", "patterns"]], ["Grow and fix", ["crm", "versions", "analytics", "funnel", "links", "errors"]]];
+const MENU = [["Run the day", ["needs", "map", "messages", "taxes", "patterns"]], ["Grow and fix", ["crm", "versions", "analytics", "funnel", "links", "errors"]]];
 const DOCK = [["home", "Home"], ["jobs", "Jobs"], ["people", "People"], ["money", "Money"], ["menu", "Menu"]];
 const FIND = Object.entries(PAGES).map(([k, [l, , i, about]]) => [k, l, about, i]);
 const isTab = (p) => DOCK.some(([k]) => k === p);
@@ -126,6 +128,7 @@ function Room({ email, onSignOut, askBack }) {
   const o = useOwner(), sheetBack = useRef(null), [at, setAt] = useState(() => ({ p: saved(), f: null, n: 0, up: "menu" })), cur = useRef(at); cur.current = at;
   const show = (p, f) => { setAt((s) => ({ p, f: f || null, n: s.n + 1, up: isTab(s.p) ? s.p : s.up })); try { sessionStorage.setItem(KEY, p); } catch { /* private mode */ } window.scrollTo(0, 0); };
   const go = (to) => { const [p, f] = to.split(":"); const same = cur.current.p === p && !f; if (!same) window.history.pushState({ ...window.history.state, owner: p, f }, ""); show(p, f); };
+  const goRef = useRef(go); goRef.current = go;
   // The phone's back swipe closes what's on top first, then goes back a page.
   useEffect(() => {
     // One spare step under the first page, so backing out of a pop-up there doesn't leave the dashboard.
@@ -140,6 +143,8 @@ function Room({ email, onSignOut, askBack }) {
   const test = useLoad("test-mode", null, 60000);
   const { p, f, n } = at, P = PAGES[p]?.[1], title = p === "home" ? "Home" : p === "menu" ? "Menu" : PAGES[p][0];
   const tab = isTab(p) ? p : at.up, needN = o.needs.length;
+  const crmGo = useCallback((page, arg) => goRef.current(`crm:${page}${arg ? `/${arg}` : ""}`), []);
+  if (p === "crm") { const [page, arg] = (f || "home").split("/"); return <Suspense fallback={<p style={{ padding: 24 }} aria-busy="true">Opening the CRM…</p>}><CrmInOwner page={page} arg={arg} go={crmGo} onExit={() => go("home")} backRef={sheetBack} /></Suspense>; }
   const side = (k, l, i) => <button type="button" key={k} aria-current={p === k ? "page" : undefined} onClick={() => go(k)}><Icon name={i} s={19} />{l}{k === "needs" && needN > 0 && <em>{needN}</em>}</button>;
   return <SheetHost go={go} backRef={sheetBack}><div className="b-shell">
     <nav className="b-side" aria-label="All pages"><div className="b-brand"><span className="b-logo"><Icon name="snowflake" s={17} /></span><b>DRIFT Owner</b></div><FindBtn wide />{side("home", "Home", "home")}{SIDE.map(([g, ks]) => <React.Fragment key={g}><small>{g}</small>{ks.map((k) => side(k, PAGES[k][0], PAGES[k][2]))}</React.Fragment>)}<div className="b-me"><span>{email}</span><Btn small onClick={onSignOut}>Sign out</Btn></div></nav>
@@ -152,32 +157,6 @@ function Room({ email, onSignOut, askBack }) {
     <nav className="b-dock" aria-label="Main">{DOCK.map(([k, l]) => <button type="button" key={k} aria-current={tab === k ? "page" : undefined} onClick={() => go(k)}><span>{k === "menu" ? <Grid4 /> : <Icon name={k === "home" ? "home" : PAGES[k][2]} s={22} />}{k === "home" && needN > 0 && <em aria-label={`${needN} need you`}>{needN > 99 ? "99+" : needN}</em>}</span>{l}</button>)}</nav>
   </div></SheetHost>;
 }
-
-const PINE = "#17392E";
-const RoomStyles = () => <style>{`
-.b-logo{width:32px;height:32px;border-radius:9px;background:#fff;color:${PINE};display:grid;place-items:center;flex:none}.b-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16.5px}
-.o-board{display:none}.o-col{min-width:0}.o-col h2{margin-bottom:8px}.o-col h2 i{font-style:normal;color:var(--mid);font-weight:500}.o-card.gap{margin-top:14px}
-.spin svg{animation:bsp 1s linear infinite}@keyframes bsp{to{transform:rotate(360deg)}}
-.b-bar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:var(--bg);border-bottom:1px solid var(--soft)}.b-bar h1{font-size:29px}.b-bar.home{background:${PINE};color:#fff;border-color:${PINE}}.b-bar.home .o-x{background:rgba(255,255,255,.14);color:#fff}.b-back{margin-left:-6px}
-.b-main{padding:18px 16px calc(104px + env(safe-area-inset-bottom));max-width:1240px;margin:0 auto}
-.b-home{margin-top:-18px}.b-hero{background:${PINE};color:#fff;margin:0 -16px;padding:14px 16px 20px;border-radius:0 0 26px 26px}.b-hero h1{font-size:37px;line-height:1.02;text-wrap:balance;max-width:15em}.b-hero p{color:#C4D8CF;margin-top:8px;font-size:15.5px;min-height:1.45em}
-.b-act{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:50px;width:100%;margin-top:16px;border:0;border-radius:14px;background:#fff;color:${PINE};font-weight:700;font-size:16px;cursor:pointer}
-.b-count{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:16px}.b-count button{border:0;border-radius:14px;background:rgba(255,255,255,.1);color:#D3E3DB;font-size:12.5px;font-weight:500;line-height:1.2;padding:11px 3px 10px;cursor:pointer;min-width:0}.b-count strong{display:block;font:800 31px/1 ${FD};color:#fff;margin-bottom:4px}.b-count .hot{background:#F0B357;color:#33230A}.b-count .hot strong{color:#33230A}
-.b-hero :focus-visible,.b-bar.home :focus-visible,.b-side :focus-visible{outline-color:#fff}
-.b-more{min-height:44px;margin:-8px 0;padding:0 2px;border:0;background:none;color:var(--main);font-weight:600;font-size:14.5px;cursor:pointer}
-.b-two{display:grid;grid-template-columns:minmax(0,1fr);gap:26px}.b-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.b-tile{border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--main);padding:14px;text-align:left;cursor:pointer;min-height:132px;display:flex;flex-direction:column;align-items:flex-start;min-width:0}.b-tile span{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,var(--main) 11%,transparent)}.b-tile b{color:var(--ink);font-size:16px;margin-top:11px}.b-tile small{color:var(--mid);font-size:13px;line-height:1.35;margin-top:2px}.b-tile.hot{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 50%,var(--line))}.b-tile.hot span{background:color-mix(in srgb,var(--warn) 14%,transparent)}
-.b-dock{position:fixed;z-index:30;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}.b-dock button{flex:1;min-width:0;min-height:54px;border:0;background:none;color:var(--mid);font-weight:600;font-size:12.5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer}.b-dock button>span{position:relative;display:grid;place-items:center;width:54px;height:29px;border-radius:99px}.b-dock button[aria-current]{color:var(--good)}.b-dock button[aria-current]>span{background:color-mix(in srgb,var(--good) 15%,transparent)}
-.b-dock em{position:absolute;left:31px;top:-5px;font-style:normal;font-size:11.5px;line-height:18px;min-width:18px;padding:0 5px;border-radius:99px;background:${C.danger};color:#fff;text-align:center}
-.b-side{display:none}
-@media(min-width:600px) and (max-width:999px){.b-act{width:auto;padding:0 22px}}
-@media(min-width:1000px){.b-shell{display:grid;grid-template-columns:244px minmax(0,1fr)}.b-dock{display:none}
-.b-side{display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow-y:auto;background:${PINE};color:#fff;padding:20px 12px}.b-side .b-brand{padding:0 10px 16px}.b-side>small{color:#A9C4B9;font-size:13px;padding:14px 12px 4px}.b-side>button:not(.b-find){display:flex;align-items:center;gap:12px;flex:none;min-height:41px;padding:0 12px;border:0;border-radius:11px;background:none;color:#E6F0EB;font-weight:500;font-size:15px;text-align:left;cursor:pointer}.b-side>button:not(.b-find):hover{background:rgba(255,255,255,.07)}.b-side>button[aria-current]{background:rgba(255,255,255,.16)!important;color:#fff;font-weight:600}.b-side em{margin-left:auto;font-style:normal;font-size:12.5px;font-weight:700;background:#F0B357;color:#33230A;border-radius:99px;padding:1px 8px}
-.b-find{display:flex;align-items:center;gap:9px;flex:none;min-height:44px;margin-bottom:10px;padding:0 12px;border:1px solid rgba(255,255,255,.22);border-radius:12px;background:rgba(255,255,255,.08);color:#D3E3DB;font-size:13.5px;text-align:left;cursor:pointer}
-.b-me{margin-top:auto;padding:18px 12px 0;font-size:13px;color:#A9C4B9;display:grid;gap:8px;overflow-wrap:anywhere}.b-me .o-btn{background:none;color:#fff;border-color:rgba(255,255,255,.35)}
-.b-bar,.b-bar.home{background:var(--bg);color:var(--ink);border:0;padding:20px 32px 6px}.b-bar.home{display:none}.b-bar [aria-label="Find anything"]{display:none}.o-stats{grid-template-columns:repeat(auto-fit,minmax(205px,1fr))}.b-back{display:none}.b-bar h1{font-size:34px}
-.b-main{width:100%;padding:14px 32px 60px}.b-home{margin-top:10px}.b-hero{margin:0;border-radius:22px;padding:26px 28px;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:24px;align-items:center}.b-hero h1{font-size:44px}.b-hero h1,.b-hero p{grid-column:1}.b-act{grid-column:2;grid-row:1/3;width:auto;margin:0;padding:0 22px}.b-count{grid-column:1/-1;margin-top:22px;gap:12px}.b-count button{font-size:14.5px;padding:15px 8px 13px}.b-count strong{font-size:40px}
-.b-two{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr)}.o-board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.o-boardlist{display:none}.o-toast{bottom:28px}}
-`}</style>;
 
 export default function OwnerDashboard({ email, onSignOut }) {
   const gate = useLoad("summary"), askBack = useRef(null), [denied, setDenied] = useState(false);

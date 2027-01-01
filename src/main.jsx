@@ -7,6 +7,8 @@ import Landing from './Landing.jsx'
 // and is quietly prefetched once the page is idle, so that tap feels instant.
 const loadApp = () => import('./AppRoot.jsx')
 const AppRoot = lazy(loadApp)
+// The plow company CRM's sample screens, open to anyone with the link: /?crm=1
+const CrmApp = lazy(() => import('./crm/CrmApp.jsx'))
 const LegalReader = lazy(() => import('./LegalDocs.jsx').then((m) => ({ default: m.LegalReader })))
 
 function hasSession() {
@@ -42,7 +44,7 @@ try {
 } catch { /* private mode */ }
 // A link from a sign-in / password-reset email carries tokens in the URL — open the app for those too.
 const authLink = /access_token=|type=recovery|error_description=/.test(window.location.hash) || q.has('code')
-const appRoute = window.location.pathname !== '/' || authLink || ['drive', 'signin', 'admin', 'ops', 'demo', 'reset', 'job', 'offer', 'route', 'go', 'rebook'].some((k) => q.has(k))
+const appRoute = window.location.pathname !== '/' || authLink || ['drive', 'signin', 'admin', 'ops', 'demo', 'reset', 'job', 'offer', 'route', 'go', 'rebook', 'crm'].some((k) => q.has(k))
 // Opened from the Home Screen icon: always the app, never the marketing page.
 const standalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true || q.get('source') === 'app'
 // A phone that's been used as a driver goes straight to driver sign-in if it got signed out.
@@ -63,6 +65,7 @@ function Root() {
     }, { timeout: 5000 })
     return () => { try { (window.cancelIdleCallback || clearTimeout)(id) } catch { /* ignore */ } }
   }, [inApp])
+  if (q.has('crm') && !authLink) return <Suspense fallback={<Blank />}><CrmApp /></Suspense>
   if (inApp) return <Suspense fallback={<Blank />}><AppRoot startEntered={!startInApp} /></Suspense>
   return (
     <>

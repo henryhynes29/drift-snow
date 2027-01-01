@@ -273,8 +273,9 @@ const hazardType = (id) => HAZARD_TYPES.find((t) => t.id === id) || HAZARD_TYPES
 // ============================================================
 // MapPropertyDesigner — starting outline + tap-to-outline
 // ============================================================
+// crew: a plow company is outlining a customer's driveway (src/crm), not a homeowner their own. The customer is asked about hazards later.
 // focus "shovel": they only want shoveling, so nothing here asks for a driveway.
-export default function MapPropertyDesigner({ existing, onDone, onQuote, onShovelQuote, onPlace, onMapped, saveLabel = "Save property", autoStart = false, focus = null }) {
+export default function MapPropertyDesigner({ existing, onDone, onQuote, onShovelQuote, onPlace, onMapped, saveLabel = "Save property", autoStart = false, focus = null, crew = false }) {
   const el = useRef(null), mapRef = useRef(null), modeRef = useRef("idle"), hazMarkers = useRef([]), centerRef = useRef(existing?.center || null);
   const zonesRef = useRef([]);
   const [ready, setReady] = useState(false);
@@ -426,7 +427,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, onShove
     };
     applyLocRef.current = applyLocation;
 
-    const geocoder = new MapboxGeocoder({ accessToken: TOKEN, mapboxgl, marker: false, countries: "us", types: "address", placeholder: "Type your home address…" });
+    const geocoder = new MapboxGeocoder({ accessToken: TOKEN, mapboxgl, marker: false, countries: "us", types: "address", placeholder: crew ? "Type their address…" : "Type your home address…" });
     map.addControl(geocoder, "top-left");
     geocoder.on("result", (e) => {
       const g = e.result.center;
@@ -622,13 +623,13 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, onShove
   const small = { minHeight: 44, font: `600 14px ${FB}` };
 
   const active = mode !== "idle";
-  const asking = located && mapped && !active && !checked && !hazards.length;   // the hazard question
+  const asking = located && mapped && !active && !checked && !hazards.length && !crew;   // the hazard question
 
   // One headline that always says the next thing to do.
   const kind = hazardType(hazKind);
   const title =
     !located ? (shovelOnly ? "Where should we shovel?" : "Where should we plow?")
-    : mode === "plow" ? "Tap the corners of your driveway"
+    : mode === "plow" ? `Tap the corners of ${crew ? "the" : "your"} driveway`
     : mode === "push" ? "Tap around where the snow should go"
     : mode === "shovel" ? "Tap the corners of the area to shovel or snowblow"
     : mode === "hazpick" ? `What could a ${tool} hit?`
@@ -636,8 +637,8 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, onShove
       : `Tap ${kind.shape === "line" ? "along" : "around"} the ${kind.label.toLowerCase()}`)
     : asking ? `Could a ${tool} hit anything here?`
     : shovelOnly ? (shovelZones.length ? (autoStart ? "You're all set" : "Add another, or save") : "What needs shoveling or snowblowing?")
-    : !mapped ? "Outline your driveway"
-    : "You're all set";
+    : !mapped ? `Outline ${crew ? "the" : "your"} driveway`
+    : crew ? "Mark anything you know about" : "You're all set";
   const stepNow = !located ? 0 : !mapped || mode === "plow" ? 1 : checked ? 3 : 2;
   const showSearch = !located || searching;
   const text = (extra) => ({ background: "none", border: "none", cursor: "pointer", padding: "10px 6px", minHeight: 44, font: `600 14px ${FB}`, color: C.amber, WebkitTapHighlightColor: "transparent", ...extra });
@@ -699,14 +700,14 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, onShove
       {hasPlow && !shovelOnly && !active && (
         <div style={{ marginTop: 12, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
           <div>
-            <div style={{ font: `600 16px ${FB}`, color: C.ice }}>Your price</div>
+            <div style={{ font: `600 16px ${FB}`, color: C.ice }}>{crew ? "Price a visit" : "Your price"}</div>
             <div style={{ font: `400 13px/1.4 ${FB}`, color: C.mist, marginTop: 2 }}>
-              {sqft.toLocaleString()} sq ft · {shovelFt > 0 ? "shoveling price is on the next screen" : "you can change it when you book"}</div>
+              {sqft.toLocaleString()} sq ft · {shovelFt > 0 ? "shoveling price is on the next screen" : crew ? "you can change it next" : "you can change it when you book"}</div>
           </div>
           {price != null && <div style={{ font: `700 36px ${FD}`, color: C.amber, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>${price}</div>}
         </div>
       )}
-      {hasPlow && !shovelOnly && !active && price > 100 && (
+      {hasPlow && !shovelOnly && !active && !crew && price > 100 && (
         <p style={{ margin: "8px 0 0", font: `400 13px/1.5 ${FB}`, color: C.mist }}>Bigger or steeper driveways take more time and fuel, so the suggestion runs higher. Offer what feels fair and a driver decides whether to take it.</p>
       )}
       {walksOnly && shovelFt > 0 && !active && onShovelQuote && (
@@ -778,7 +779,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, onShove
       ) : (
         // idle: the one next step, then smaller extras
         <div style={{ marginTop: 12, display: "grid", gap: 8 }}>
-          {located && !hasPlow && !shovelOnly && <button onClick={() => start("plow")} style={mapped ? secondary() : primary()}><Icon e="plowtruck" s={18} /> Outline my driveway</button>}
+          {located && !hasPlow && !shovelOnly && <button onClick={() => start("plow")} style={mapped ? secondary() : primary()}><Icon e="plowtruck" s={18} /> {crew ? "Outline the driveway" : "Outline my driveway"}</button>}
           {shovelOnly && located && !asking && <button onClick={() => start("shovel")} style={shovelZones.length ? secondary() : primary(shovelFill)}>
             <Icon e="broom" s={16} color={shovelZones.length ? SHOVEL_COLOR : undefined} /> {shovelZones.length ? "Add another area" : "Map an area to shovel or snowblow"}</button>}
           {asking && <>
@@ -807,7 +808,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, onShove
       )}
 
       {/* one-time hazard confirmation, required to save */}
-      {mapped && !active && !asking && !(shovelOnly && hasPlow && checked) && <label style={{ marginTop: 12, display: "flex", gap: 11, alignItems: "flex-start", cursor: "pointer", padding: "12px 14px",
+      {mapped && !active && !asking && !crew && !(shovelOnly && hasPlow && checked) && <label style={{ marginTop: 12, display: "flex", gap: 11, alignItems: "flex-start", cursor: "pointer", padding: "12px 14px",
         borderRadius: 12, background: checked ? C.push + "12" : C.slate, border: `1.5px solid ${checked ? C.push + "80" : C.line}` }}>
         <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)}
           style={{ width: 20, height: 20, marginTop: 1, accentColor: C.push, flexShrink: 0 }} />
@@ -818,7 +819,7 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, onShove
       </label>}
 
       {/* optional: areas to shovel or snowblow. Purple, so it never looks like part of the plow job */}
-      {mapped && !active && !asking && !shovelOnly && (
+      {mapped && !active && !asking && !shovelOnly && !crew && (
         <button onClick={() => start("shovel")} style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", cursor: "pointer",
           padding: "12px 14px", marginTop: 12, borderRadius: 12, background: SHOVEL_COLOR + "12", border: `1.5px dashed ${SHOVEL_COLOR}`, WebkitTapHighlightColor: "transparent" }}>
           <span style={{ width: 36, height: 36, borderRadius: 10, flexShrink: 0, display: "grid", placeItems: "center", ...shovelFill }}><Icon e="broom" s={18} /></span>
@@ -831,8 +832,8 @@ export default function MapPropertyDesigner({ existing, onDone, onQuote, onShove
       )}
 
       {mapped && !active && !asking && (
-        <button onClick={done} disabled={!checked} style={(checked ? primary : disabledBtn)({ width: "100%", marginTop: 12, minHeight: 54, font: `600 16px ${FB}` })}>
-          {checked ? saveLabel : "Check the box above"}</button>
+        <button onClick={done} disabled={!checked && !crew} style={(checked || crew ? primary : disabledBtn)({ width: "100%", marginTop: 12, minHeight: 54, font: `600 16px ${FB}` })}>
+          {checked || crew ? saveLabel : "Check the box above"}</button>
       )}
 
       {/* less common tools, out of the way */}
