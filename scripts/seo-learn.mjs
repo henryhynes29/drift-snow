@@ -119,6 +119,7 @@ const HUB = {
   groups: [
     { kicker: "For homeowners", title: "Getting plowed", lead: "Prices, contracts and how to get your driveway ready.", match: (p) => p.kind === "article" && p.cat === "For homeowners" || p.slug.startsWith("snow-plowing-cost-") },
     { kicker: "Local rules", title: "Twin Ports snow rules", lead: "Sidewalk deadlines, winter parking and snow emergencies.", match: (p) => p.kind === "guide" && p.slug.startsWith("guides/") },
+    { kicker: "Next towns", title: "Snow guides for other cities", lead: "DRIFT isn't open in these yet, but the local rules are worth knowing now.", match: (p) => p.kind === "cityhub" },
     { kicker: "For plow operators", title: "Plowing for pay", lead: "Starting a plow business in Minnesota, what it pays, insurance and taxes.", match: (p) => p.kind === "article" && p.cat === "For plow operators" },
   ],
 };
