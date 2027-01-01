@@ -36,6 +36,8 @@ export const street = (a) => (a ? a.split(",")[0].trim() : "No address");
 
 // ---------- plain words for database values ----------
 export const JOB_KIND = { driveway: "Driveway plow", sidewalk: "Shoveling", digout: "Car dig-out", salt: "Salting", jumpstart: "Jump start" };
+// The whole job in words, add-ons included: "Driveway plow + shoveling + salt".
+export const jobWords = (j, none = "Job") => `${JOB_KIND[j.kind] || none}${j.addOns || ""}`;
 export const PAYMENT = { pending: ["Card not entered", "warn"], authorized: ["Card held", "info"], captured: ["Paid", "good"], canceled: ["Hold released"], failed: ["Charge failed", "bad"],
   refunded: ["Refunded"], disputed: ["Disputed", "bad"], not_required: ["No card needed"] };
 export const PAYOUT = { owed: ["Not paid yet", "warn"], held: ["On hold", "bad"], paid: ["Paid", "good"], none: ["—"] };
@@ -114,9 +116,9 @@ export function OwnerProvider({ children }) {
   const jobs = useMemo(() => {
     const m = new Map();
     const put = (id, o) => { const clean = Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)); m.set(id, { ...(m.get(id) || { id }), ...clean }); };
-    for (const j of jobsR.data?.jobs || []) put(j.id, { status: j.status, kind: j.job_type || "driveway", address: j.address, offer: j.offer, price: n0(j.price), driverPay: n0(j.driver_pay), fee: n0(j.platform_fee), tip: n0(j.tip),
+    for (const j of jobsR.data?.jobs || []) put(j.id, { status: j.status, kind: j.job_type || "driveway", addOns: j.addOns, address: j.address, offer: j.offer, price: n0(j.price), driverPay: n0(j.driver_pay), fee: n0(j.platform_fee), tip: n0(j.tip),
       payment: j.payment_status, payout: j.payout_status, customer: j.customer, driver: j.driver, customerId: j.customer_id, driverId: j.driver_id, createdAt: j.created_at, completedAt: j.completed_at, refunded: n0(j.refunded_amount), refundNote: j.refund_note, photoCount: j.photoCount || 0 });
-    for (const j of scheduled.data?.jobs || []) put(j.id, { status: "scheduled", kind: j.jobType || "driveway", address: j.address, price: n0(j.price), driverPay: n0(j.driverPay), customer: j.customer, driver: j.driver, checkedIn: j.checkedIn,
+    for (const j of scheduled.data?.jobs || []) put(j.id, { status: "scheduled", kind: j.jobType || "driveway", addOns: j.addOns, address: j.address, price: n0(j.price), driverPay: n0(j.driverPay), customer: j.customer, driver: j.driver, checkedIn: j.checkedIn,
       scheduledFor: j.scheduledFor, windowEnd: j.windowEnd, note: j.instructions, mapImg: j.mapImg, zones: j.zones, hazards: j.hazards, sqft: j.sqft, paymentOk: j.paymentOk, lat: j.lat, lng: j.lng });
     for (const j of live.data?.jobs || []) put(j.id, { status: j.status, address: j.address, price: n0(j.price), driver: j.driver, scheduledFor: j.scheduledFor || undefined, createdAt: j.createdAt, lat: j.lat ?? undefined, lng: j.lng ?? undefined });
     for (const [id, p] of Object.entries(patches)) if (m.has(id)) put(id, p);

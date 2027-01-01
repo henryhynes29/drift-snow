@@ -5,7 +5,7 @@ import Icon from "../Icon.jsx";
 import ZoomImage from "../ZoomImage.jsx";
 import { MAP_ENABLED, plowMapUrl, shovelMapUrl, SHOVEL_COLOR } from "../mapConfig.js";
 import { releasePayout, resolveDispute, refundJob, unassignDriver } from "../lib/payments.js";
-import { api, money, when, day, ago, minsSince, plural, street, JOB_KIND, METHOD, ISSUE, CAN_CANCEL, digits, stageOf, statusOf, canRefund, payoutSetUp, useLoad, useOwner, useUi,
+import { api, money, when, day, ago, minsSince, plural, street, jobWords, METHOD, ISSUE, CAN_CANCEL, digits, stageOf, statusOf, canRefund, payoutSetUp, useLoad, useOwner, useUi,
   Btn, Pill, Status, Payment, Payout, Doc, Seg, Section, Card, Row, Stat, Stats, Facts, Empty, Loaded, Search, Sheet, copyText } from "./core.jsx";
 const LiveMap = lazy(() => import("../PropertyMap.jsx").then((m) => ({ default: m.LiveMap })));
 
@@ -61,7 +61,7 @@ function JobMap({ r, kind }) {
 function JobSheet({ v, onClose, z }) {
   const o = useOwner(), ui = useUi(), nav = useNav();
   const map = useLoad("job-map", { id: v }), listed = o.jobList.find((x) => x.id === v);
-  const j = listed && { ...listed, ...(map.data ? { zones: map.data.zones, hazards: map.data.hazards, sqft: map.data.sqft } : {}) };
+  const j = listed && { ...listed, ...(map.data ? { zones: map.data.zones, hazards: map.data.hazards, sqft: map.data.sqft, addOns: map.data.addOns, parts: map.data.parts } : {}) };
   const [busy, setBusy] = useState(false), { cust, drv: driver } = usePeople(j);
   if (!j) return <Sheet title="Job" onClose={onClose} z={z}><Empty>This job isn't in the recent list anymore.</Empty></Sheet>;
   const s = stageOf(j), plowN = (j.zones || []).filter((x) => x.mode === "plow").length, pushN = (j.zones || []).filter((x) => x.mode === "push").length;
@@ -100,7 +100,7 @@ function JobSheet({ v, onClose, z }) {
     <JobMap r={map} kind={j.kind || "driveway"} />
     {j.zones && (j.kind || "driveway") === "driveway" && <p className="o-note" style={{ marginTop: 8 }}>{plowN || pushN ? `${plural(plowN, "plow area")}${pushN ? ` · ${plural(pushN, "snow-pile spot")}` : ""}` : "The customer didn't draw plow areas."}{j.hazards?.length ? ` · ${plural(j.hazards.length, "hazard")} marked` : ""}</p>}
     <Facts rows={[
-      ["Job", JOB_KIND[j.kind] || j.kind || "Driveway plow"],
+      ["Job", jobWords(j, j.kind || "Driveway plow")],
       j.scheduledFor && ["Scheduled for", when(j.scheduledFor)],
       j.createdAt && ["Booked", when(j.createdAt)],
       j.completedAt && s === "done" && ["Finished", when(j.completedAt)],
@@ -112,6 +112,7 @@ function JobSheet({ v, onClose, z }) {
     {j.note && <Card className="gap"><small style={{ color: C.mist }}>Customer note</small><div>{j.note}</div></Card>}
     <h3>Money</h3>
     <Facts rows={[
+      ...(j.parts || []).map((p) => [`${p.label}${p.sqft ? ` · ${p.sqft.toLocaleString()} sq ft` : ""}`, money(p.amount)]),
       ["Customer total", money(j.price)], j.driverPay != null && ["Driver's pay", money(j.driverPay)], j.fee != null && ["DRIFT's cut", money(j.fee)],
       j.tip ? ["Tip (all to driver)", money(j.tip)] : null, j.refunded ? ["Refunded", money(j.refunded)] : null,
       j.paymentOk != null && s === "scheduled" ? ["Card", j.paymentOk ? "Held" : "Not held"] : null,
@@ -216,7 +217,7 @@ function DoubleSheet({ v: ids, onClose, z }) {
   return <Sheet title="Same address, more than one job" sub={street(jobs[0]?.address)} onClose={onClose} z={z}>
     <p className="o-body">Different job types can both be real. Two of the same type usually means they booked again to change something, so check with the customer before you cancel one.</p>
     <Card className="list gap">{jobs.map((j) => <JobRow key={j.id} j={j} byKind />)}</Card>
-    {cust && <Card className="list gap"><Person role="Ask the customer" name={cust.name || "Customer"} phone={cust.phone} text={`Hi${first ? ` ${first}` : ""}, it's DRIFT Plowing. I see ${jobs.length} requests for ${street(jobs[0]?.address)}: ${jobs.map((j) => `${(JOB_KIND[j.kind] || "job").toLowerCase()} for ${money(j.price)}`).join(" and ")}. Did you want ${jobs.length === 2 ? "both" : "all of them"}, or should I cancel one? You won't be charged for a canceled one.`} /></Card>}</Sheet>;
+    {cust && <Card className="list gap"><Person role="Ask the customer" name={cust.name || "Customer"} phone={cust.phone} text={`Hi${first ? ` ${first}` : ""}, it's DRIFT Plowing. I see ${jobs.length} requests for ${street(jobs[0]?.address)}: ${jobs.map((j) => `${jobWords(j, "job").toLowerCase()} for ${money(j.price)}`).join(" and ")}. Did you want ${jobs.length === 2 ? "both" : "all of them"}, or should I cancel one? You won't be charged for a canceled one.`} /></Card>}</Sheet>;
 }
 export function openNeed(nav, n) {
   if (n.type === "job") nav.open("job", n.ref.id); else if (n.type === "money") nav.go("money"); else nav.open(n.type, n.ref);
@@ -238,14 +239,14 @@ export function NeedsList({ limit, onMore, split }) {
 
 // ---------- jobs ----------
 export function JobRow({ j, byKind }) {
-  const nav = useNav(), s = stageOf(j), kind = JOB_KIND[j.kind] || "Job";
+  const nav = useNav(), s = stageOf(j), kind = jobWords(j);
   const time = s === "waiting" ? "" : s === "scheduled" ? when(j.scheduledFor) : s === "active" ? "" : when(j.completedAt || j.createdAt);
   const short = s === "waiting" ? [`Waiting ${ago(j.createdAt)}`, "warn"] : s === "scheduled" && !j.driver ? ["No driver", "warn"] : s === "active" && j.status !== "plowing" ? ["On the way", "good"] : s === "unfinished" ? ["Not finished"] : statusOf(j);
   return <button type="button" className="o-row tap" onClick={() => nav.open("job", j.id)}>
     <span className="o-main"><b>{byKind ? kind : street(j.address)}</b><small>{[byKind ? null : kind, time].filter(Boolean).join(" · ")}</small><small>{[j.customer, j.driver && `Driver: ${j.driver}`].filter(Boolean).join(" · ")}</small></span>
     <span className="o-right">{money(j.price)}<Pill v={short} /></span></button>;
 }
-const matchJob = (j, q) => `${j.address} ${j.customer} ${j.driver} ${JOB_KIND[j.kind] || ""}`.toLowerCase().includes(q.trim().toLowerCase());
+const matchJob = (j, q) => `${j.address} ${j.customer} ${j.driver} ${jobWords(j, "")}`.toLowerCase().includes(q.trim().toLowerCase());
 export const STAGES = [["waiting", "Waiting"], ["active", "In progress"], ["scheduled", "Scheduled"], ["done", "Done"], ["canceled", "Canceled"], ["unfinished", "Not finished booking"]];
 export function JobsPanel({ board, start }) {
   const o = useOwner(), [f, setF] = useState(start || "open"), [q, setQ] = useState(""), [n, setN] = useState(40);

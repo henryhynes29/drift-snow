@@ -9,6 +9,7 @@ import { isHandCrew } from "./_crew.js";
 import { forecastSnow, sendSnowAlert, askedFor } from "./_weather.js";
 import { analytics } from "./_analytics.js";
 import { taxYear, addExpense, removeExpense } from "./_tax.js";
+import { readExtras, extraLabel, addOnWords } from "./_extras.js";
 
 const OWNERS = (process.env.OWNER_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 const num = (v) => Number(v || 0);
@@ -68,6 +69,19 @@ async function signed(bucket, path) {
 }
 
 const LATE_TIP = "late tip";   // set by the tip action in api/pay.js
+// What the customer pays for each part of a plow with add-ons. null when there are none,
+// or if the lines wouldn't add up to the total exactly.
+function priceParts(job) {
+  const extras = readExtras(job.quote, job.offer);
+  if (!extras.length) return null;
+  const off = num(job.offer), fees = num(job.callout_fee ?? 10) + num(job.drift_fee ?? 5), discount = num(job.discount);
+  const main = { driveway: "Plow", sidewalk: job.quote?.salt ? "Shoveling + salt" : "Shoveling" }[job.job_type] || "Main job";
+  const parts = [{ label: main, amount: round2(off - extras.reduce((s, x) => s + x.offer, 0)) },
+    ...extras.map((x) => ({ label: extraLabel(x), sqft: x.sqft || null, amount: x.offer })),
+    ...(fees ? [{ label: "Call-out and DRIFT fee", amount: fees }] : []), ...(discount ? [{ label: "Discount", amount: -discount }] : [])];
+  return Math.abs(parts.reduce((s, p) => s + p.amount, 0) - num(job.price)) < 0.01 ? parts : null;
+}
+
 const ACTIONS = {
   // ---------- test mode: quiet notifications + hide test bookings ----------
   async "test-mode"() {
@@ -289,7 +303,7 @@ const ACTIONS = {
   async scheduled() {
     const now = new Date().toISOString();
     const jobs = await all("jobs",
-      "id, job_type, address, lat, lng, price, driver_pay, instructions, site, quote, customer_id, driver_id, scheduled_for, window_end, checked_in_at, payment_status, created_at",
+      "id, job_type, address, lat, lng, offer, price, driver_pay, instructions, site, quote, customer_id, driver_id, scheduled_for, window_end, checked_in_at, payment_status, created_at",
       (q) => q.eq("status", "scheduled").gt("window_end", now).order("scheduled_for", { ascending: true }).limit(500));
     const ids = [...new Set(jobs.flatMap((j) => [j.customer_id, j.driver_id]).filter(Boolean))];
     const people = ids.length ? await all("profiles", "id, name, email", (q) => q.in("id", ids)) : [];
@@ -298,7 +312,7 @@ const ACTIONS = {
       jobs: jobs.map((j) => {
         const site = j.site || {};
         return {
-          id: j.id, jobType: j.job_type, address: j.address, lat: j.lat, lng: j.lng,
+          id: j.id, jobType: j.job_type, addOns: addOnWords(j.job_type, j.quote, j.offer), address: j.address, lat: j.lat, lng: j.lng,
           price: num(j.price), driverPay: num(j.driver_pay), instructions: j.instructions || site.instructions || null,
           customer: who(j.customer_id), driver: who(j.driver_id),
           claimed: !!j.driver_id, checkedIn: !!j.checked_in_at,
@@ -636,11 +650,11 @@ const ACTIONS = {
   // ---------- jobs ----------
   async jobs() {
     const [jobs, people] = await Promise.all([
-      all("jobs", "id, status, job_type, address, offer, price, driver_pay, platform_fee, tip, payment_status, payout_status, customer_id, driver_id, created_at, completed_at, payment_intent_id, transfer_id, photos, refunded_amount, driver_clawback, refund_note", (q) => q.order("created_at", { ascending: false }).limit(150)),
+      all("jobs", "id, status, job_type, address, offer, price, driver_pay, platform_fee, tip, payment_status, payout_status, customer_id, driver_id, created_at, completed_at, payment_intent_id, transfer_id, photos, refunded_amount, driver_clawback, refund_note, quote", (q) => q.order("created_at", { ascending: false }).limit(150)),
       all("profiles", "id, name, email"),
     ]);
     const name = (id) => { const p = people.find((x) => x.id === id); return p ? (p.name || p.email) : null; };
-    return { jobs: jobs.map((j) => ({ ...j, customer: name(j.customer_id), driver: name(j.driver_id),
+    return { jobs: jobs.map(({ quote, ...j }) => ({ ...j, addOns: addOnWords(j.job_type, quote, j.offer), customer: name(j.customer_id), driver: name(j.driver_id),
       photoCount: (j.photos?.before?.length || 0) + (j.photos?.after?.length || 0) })) };
   },
 
@@ -750,7 +764,7 @@ const ACTIONS = {
   // One job's property map, the same pictures its driver sees. Loaded when a job is opened,
   // so the job lists stay small.
   async "job-map"({ id }) {
-    const [job] = await all("jobs", "lat, lng, site, quote", (q) => q.eq("id", id));
+    const [job] = await all("jobs", "lat, lng, site, quote, job_type, offer, price, discount, callout_fee, drift_fee", (q) => q.eq("id", id));
     if (!job) throw new HttpError(404, "Job not found");
     const site = job.site || {}, extras = Array.isArray(job.quote?.extras) ? job.quote.extras : [];
     return {
@@ -758,6 +772,7 @@ const ACTIONS = {
       center: site.center || (job.lat != null && job.lng != null ? { lat: job.lat, lng: job.lng } : null),
       zones: site.zones || [], hazards: site.hazards || [], sqft: site.sqft || 0,
       shovel: extras.some((x) => x?.type === "shovel"),
+      addOns: addOnWords(job.job_type, job.quote, job.offer), parts: priceParts(job),
     };
   },
 
