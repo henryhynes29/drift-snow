@@ -11,7 +11,7 @@ import Stripe from "stripe";
 import webpush from "web-push";
 import { createClient } from "@supabase/supabase-js";
 import { cityForPoint, areaName } from "./_cities.js";
-import { readExtras, extraLabel } from "./_extras.js";
+import { addOnWords } from "./_extras.js";
 import { isHandCrew, canDo, handCrewReady, HAND_JOBS } from "./_crew.js";
 
 // STRIPE_API_BASE is only for local testing against a fake Stripe server.
@@ -330,17 +330,17 @@ export async function pushTo(userIds, message, { ttl = 300, urgency = "high" } =
 // "New plow request" alerts. During the first-dibs window only the customer's
 // favorite drivers are alerted; once it ends (or if there are no favorites),
 // every other online driver is. Each group is alerted once. Never throws.
-const withExtras = (job) => readExtras(job.quote, job.offer).map((x) => ` + ${extraLabel(x).toLowerCase()}`).join("");
+// What a driver alert calls the job, add-ons and salt included: "Driveway plow + shoveling + salt".
+export const jobWords = (job) => (JOB_KIND[job.job_type] || "Snow job") + addOnWords(job.job_type, job.quote, job.offer);
+// Area only (e.g. " · Hermantown"). Alerts to drivers who haven't taken the job never show the street address.
+export const jobArea = (job) => { const area = areaName(job.lat, job.lng); return area ? ` · ${area}` : ""; };
 // not = a driver to leave out (the one who was just taken off this job).
 export async function announceJob(job, { not = null } = {}) {
   try {
     if (!admin || !VAPID_PUBLIC || !VAPID_PRIVATE || !job || job.status !== "requested") return 0;
     if (await quiet(job)) return 0;
     const pay = Math.round(Number(job.driver_pay || 0));
-    const kind = (JOB_KIND[job.job_type] || "Snow job") + withExtras(job);
-    // Area only (e.g. "Hermantown"), never the street address — that unlocks on accept.
-    const area = areaName(job.lat, job.lng);
-    const where = area ? ` · ${area}` : "";
+    const kind = jobWords(job), where = jobArea(job);
     const favs = job.preferred_driver_ids || [];
     const firstDibs = favs.length && job.exclusive_until && new Date(job.exclusive_until) > new Date();
 
@@ -474,7 +474,7 @@ export async function announceScheduled(job, { not = null } = {}) {
     const drivers = await driversFor(job, { online: false });
     return await pushTo(drivers.map((d) => d.id).filter((id) => id !== not), {
       title: `New scheduled ${HAND_JOBS.includes(job.job_type) ? "snow job" : "plow"} · $${Math.round(Number(job.driver_pay || 0))} · ${fmtWindow(job.scheduled_for, job.window_end)}`,
-      body: n > 1 ? `${n} scheduled jobs open — add them to your route before the storm.` : `${job.address || "Nearby"} — add it to your route.`,
+      body: `${jobWords(job)}${jobArea(job)} — ${n > 1 ? `${n} scheduled jobs open. Add them to your route before the storm.` : "add it to your route."}`,
       tag: "sched-board", url: "/?route=1", sticky: false }, { ttl: 6 * 3600, urgency: "normal" });
   } catch (e) { console.error("[sched]", e.message); return 0; }
 }
@@ -488,7 +488,7 @@ export async function announceOpenScheduled(job, why = "", { online = true, not 
     const ids = drivers.map((d) => d.id).filter((id) => id !== job.driver_id && id !== not);
     return await pushTo(ids, {
       title: `Open now · $${Math.round(Number(job.driver_pay || 0))} · ${fmtWindow(job.scheduled_for, job.window_end)}`,
-      body: `${JOB_KIND[job.job_type] || "Snow job"}${job.address ? " · " + job.address : ""}${why ? " — " + why : ""}`,
+      body: `${jobWords(job)}${jobArea(job)}${why ? " — " + why : ""}`,
       tag: `job-${job.id}`, url: `/?route=1&job=${job.id}` });
   } catch (e) { console.error("[sched]", e.message); return 0; }
 }

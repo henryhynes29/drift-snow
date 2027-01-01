@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, createContext, useContext, useReducer } from "react";
 import { MAP_ENABLED, hazardsChecked, walkChecked, hazardLabels, shovelMapUrl, SHOVEL_COLOR } from "./mapConfig.js";
-import { readExtras, splitMoney, extraLabel, isShovel, shovelSqft, saltAdd, partsOpenAt, EXTRA_JOB, SPLIT_AFTER_MIN, OFFER_MAX } from "../api/_extras.js";
+import { readExtras, splitMoney, extraLabel, addOnWords, wantsSalt, isShovel, shovelSqft, saltAdd, partsOpenAt, EXTRA_JOB, SPLIT_AFTER_MIN, OFFER_MAX } from "../api/_extras.js";
 // The map library is big (~1.6 MB) — load it only when a map is actually on screen.
 const MapDesignerLazy = React.lazy(() => import("./PropertyMap.jsx"));
 const LiveMapLazy = React.lazy(() => import("./PropertyMap.jsx").then((m) => ({ default: m.LiveMap })));
@@ -7260,7 +7260,7 @@ function JobRow({ job, here, onClick, right, sub, num }) {
   const pay = driverNetPay(job.quote, state.driver);
   const dr = driveEstimate(here, jobLL(job));
   const jt = JOB_TYPES[job.jobType || "driveway"];
-  const sqft = job.property?.sqft || job.quote?.sqft;
+  const sqft = job.jobType === "sidewalk" ? job.quote?.sqft : job.property?.sqft || job.quote?.sqft;
   // Hide the exact address until the driver has committed to this job (anti-cut-out).
   // A scheduled job the driver has ALREADY claimed (it's on their route) counts as
   // committed — they need the address and directions to actually do it.
@@ -7268,19 +7268,19 @@ function JobRow({ job, here, onClick, right, sub, num }) {
   const preAccept = !mineClaimed && !["accepted", "enroute", "plowing", "arrived_done"].includes(job.state);
   const ll = jobLL(job);
   const area = preAccept ? ((ll && cityById(cityForPoint(ll.lat, ll.lng))?.name) || "Nearby area") : (job.property?.addr || job.address || "Nearby");
-  const xs = readExtras(job.quote, job.quote?.offer);
-  const bits = [sub, dr ? miText(dr.mi) : null, job.jobType === "sidewalk" ? `${jt.label}${job.quote?.sqft ? ` · ${job.quote.sqft.toLocaleString()} sq ft` : ""}` : jt.basis === "area" && sqft ? `${sqft.toLocaleString()} sq ft` : jt.label,
-    ...xs.map((x) => `+ ${extraLabel(x).toLowerCase()}`),
+  const addOns = addOnWords(job.jobType || "driveway", job.quote, job.quote?.offer);   // " + shoveling + salt"
+  const bits = [sub, dr ? miText(dr.mi) : null, job.jobType === "sidewalk" && !addOns ? `${jt.label}${job.quote?.sqft ? ` · ${job.quote.sqft.toLocaleString()} sq ft` : ""}` : jt.basis === "area" && sqft ? `${sqft.toLocaleString()} sq ft` : addOns ? null : jt.label,
     job.quote?.depthMult > 1 ? `${job.quote.depthLabel} snow` : null].filter(Boolean);
   return (
-    <div onClick={onClick} role={onClick ? "button" : undefined} style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 14px",
+    <div onClick={onClick} role={onClick ? "button" : undefined} style={{ minWidth: 0, display: "flex", gap: 12, alignItems: "center", padding: "12px 14px",
       background: C.slate, border: `1px solid ${C.line}`, borderRadius: 14, cursor: onClick ? "pointer" : "default", WebkitTapHighlightColor: "transparent" }}>
       {num != null && <div aria-label={`Stop ${num}`} style={{ width: 30, height: 30, borderRadius: 99, flex: "none", display: "grid", placeItems: "center",
         background: C.amber, color: C.onAmber, font: `800 16px/1 ${FD}` }}>{num}</div>}
       <div style={{ font: `800 26px/1 ${FD}`, color: C.ice, minWidth: 58 }}>${pay}</div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ font: `600 14.5px ${FB}`, color: C.ice, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        <div style={{ font: `600 14.5px ${FB}`, color: C.ice, whiteSpace: preAccept ? "nowrap" : "normal", overflow: "hidden", textOverflow: "ellipsis" }}>
           {area}</div>
+        {addOns && <div data-kind style={{ font: `600 13px/1.35 ${FB}`, color: C.ice, marginTop: 3 }}>{jt.label}{addOns}</div>}
         <div style={{ font: `400 12.5px ${FB}`, color: C.mist, marginTop: 3 }}>{bits.join(" · ")}{preAccept ? " · address after you accept" : ""}</div>
       </div>
       {right !== undefined ? right : <Icon e="chevronright" s={16} color={C.mistDim} />}
@@ -7332,12 +7332,18 @@ async function takeScheduledNow(job, userId, plowOnly) {
   }
 }
 
-// The extras split off (or the offer changed) since this driver opened the job, so the pay
-// on their screen is out of date. Only checked when a job has extras.
-async function extrasGone(job) {
-  if (job.part || !readExtras(job.quote, job.quote?.offer).length) return false;
+// The work on a plow changed since this driver opened it: part of it was split off, or the
+// customer just added shoveling or a dig-out. Returns what to tell them, or null if it's the
+// same job they're looking at (or we can't tell, and then the server decides).
+async function jobChanged(job) {
+  if (job.part || (job.jobType && job.jobType !== "driveway")) return null;
   const { data: row } = await fetchJob(job.jobId).catch(() => ({ data: null }));
-  return !!row && Number(row.offer) < Number(job.quote.offer);
+  if (!row) return null;
+  const had = readExtras(job.quote, job.quote?.offer), now = readExtras(row.quote, row.offer);
+  const added = now.filter((x) => !had.some((h) => h.type === x.type));
+  if (added.length) return `The customer just added ${extraNames(added)}. Open the job again to see the new pay.`;
+  if (had.length && Number(row.offer) < Number(job.quote.offer)) return "Part of this job just went to its own request. Open the job again to see the new pay.";
+  return null;
 }
 // Take a live job: all of it, or just the plow. Tells the customer who's coming.
 async function claimLive(job, plowOnly) {
@@ -7366,7 +7372,8 @@ function NearbySheet({ here, onClose, onAdded, queued }) {
   }, []);
   const take = async (j, { plowOnly } = {}) => {
     setBusy(true);
-    if (!plowOnly && await extrasGone(j)) { setBusy(false); setOpen(null); dispatch({ type: "TOAST", msg: "The shoveling just went to its own request. Open the job again to see the new pay." }); return; }
+    const changed = plowOnly ? null : await jobChanged(j);
+    if (changed) { setBusy(false); setOpen(null); dispatch({ type: "TOAST", msg: changed }); return; }
     if (isDueScheduled(j)) {
       try {
         const r = await takeScheduledNow(j, state.userId, plowOnly);
@@ -7428,7 +7435,8 @@ function RouteBoard({ here }) {
     finally { setBusy(null); }
   };
   const claim = (j, { plowOnly } = {}) => run(j.jobId, async () => {
-    if (!plowOnly && await extrasGone(j)) throw new Error("The shoveling just went to its own request. Open the job again to see the new pay.");
+    const changed = plowOnly ? null : await jobChanged(j);
+    if (changed) { setOpen(null); load(); throw new Error(changed); }
     return j.part ? takePart(j.jobId) : schedClaim(j.jobId, plowOnly);
   }, "Added to your route").then(() => setOpen(null));
   const checkIn = () => run("checkin", () => schedCheckin(), (r) => `Checked in for ${r.checkedIn} job${r.checkedIn === 1 ? "" : "s"} — customers have been told`);
@@ -7461,7 +7469,7 @@ function RouteBoard({ here }) {
         {mine.length > 0 && <div style={{ font: `500 13px ${FM}`, color: C.mist }}>{mine.length} stop{mine.length > 1 ? "s" : ""}{routeMi > 0 ? ` · ${miText(routeMi)}` : ""} · <b style={{ color: C.push }}>${Math.round(routePay)}</b></div>}
       </div>
       {mine.length > 1 && <div style={{ borderRadius: 18, overflow: "hidden", marginTop: 8 }}><JobsMap jobs={mine} here={here} height={170} numbered /></div>}
-      <div style={{ display: "grid", gap: 8, margin: "8px 0 18px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8, margin: "8px 0 18px" }}>
         {mine.length === 0 && <div style={{ padding: "16px 14px", font: `400 14px/1.45 ${FB}`, color: C.mist, background: C.slate, border: `1px solid ${C.line}`, borderRadius: 14 }}>
           No scheduled jobs yet. Add some below the night or day before a storm. You'll check in 45 minutes before your first one.</div>}
         {mine.map((j, i) => {
@@ -7674,7 +7682,8 @@ function DriverDrive({ onGoAccount }) {
     if (claiming || !job) return;
     if (!online && !hasCurrentAcceptance(state.legal?.driver)) { setBrowseJob(null); setOpenList(false); setGate(true); return; }
     setClaiming(true);
-    if (!plowOnly && await extrasGone(job)) { setClaiming(false); setBrowseJob(null); setPoolRetry((n) => n + 1); dispatch({ type: "TOAST", msg: "The shoveling just went to its own request. Open the job again to see the new pay." }); return; }
+    const changed = plowOnly ? null : await jobChanged(job);
+    if (changed) { setClaiming(false); setBrowseJob(null); setPoolRetry((n) => n + 1); dispatch({ type: "TOAST", msg: changed }); return; }
     if (isDueScheduled(job)) {
       let r;
       try { r = await takeScheduledNow(job, state.userId, plowOnly); }
@@ -7904,17 +7913,59 @@ function driveEstimate(from, to) {
 const PicTag = ({ color, children }) => <span style={{ position: "absolute", top: 8, left: 8, zIndex: 2, padding: "4px 9px", borderRadius: 8, background: "rgba(8,10,14,.72)", color: "#fff",
   font: `600 12.5px ${FB}`, display: "flex", alignItems: "center", gap: 6, pointerEvents: "none" }}><span style={{ width: 9, height: 9, borderRadius: 3, background: color }} />{children}</span>;
 const shovelPic = (extras, property) => (extras.some((x) => x.type === "shovel") ? property?.shovelImg || shovelMapUrl(property?.features, property?.center) : null);
-function ExtrasForDriver({ extras, property, noPicture }) {
+// "shoveling", "a car dig-out" or "shoveling and a car dig-out".
+const extraNames = (extras) => extras.map((x) => (x.type === "shovel" ? "shoveling" : "a car dig-out")).join(" and ");
+// Take-home for each part of a plow with extras. The parts always add up to the total shown.
+function partPays(q, extras, total) {
+  const plow = splitMoney({ offer: q.offer, callout: q.calloutFee, fee: q.driftFee }, extras).plow.driverPay;
+  let left = total - plow;
+  return { plow, extras: extras.map((x, i) => { const p = i === extras.length - 1 ? left : Math.round(x.offer * DRIVER_SHARE); left -= p; return p; }) };
+}
+// The customer is paying for salt, so the driver needs to have some.
+function SaltNote({ title, children }) {
+  return (
+    <div data-salt style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 10, padding: "12px 14px", borderRadius: 14, flexShrink: 0,
+      background: SHOVEL_COLOR + "14", border: `1px solid ${SHOVEL_COLOR}66` }}>
+      <span style={{ color: SHOVEL_COLOR, display: "flex", flexShrink: 0, marginTop: 1 }}><Icon e="snowflake" s={17} /></span>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ font: `700 14.5px ${FB}`, color: C.ice }}>{title}</div>
+        <div style={{ font: `400 13px/1.45 ${FB}`, color: C.mist, marginTop: 2 }}>{children}</div>
+      </div>
+    </div>
+  );
+}
+// A plow with extras, part by part: what each one is and what it pays.
+function JobParts({ extras, pays, sqft, choose }) {
+  const row = (key, color, label, sub, pay) => (
+    <div key={key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderTop: key === "plow" ? "none" : `1px solid ${C.line}` }}>
+      <span style={{ width: 10, height: 10, borderRadius: 3, background: color, flexShrink: 0 }} />
+      <span style={{ flex: 1, minWidth: 0 }}><span style={{ font: `600 15px ${FB}`, color: C.ice }}>{label}</span>
+        {sub && <span style={{ font: `400 13px ${FB}`, color: C.mist }}> · {sub}</span>}</span>
+      <span style={{ font: `700 16px ${FB}`, color: C.ice }}>${pay}</span>
+    </div>
+  );
+  const size = (n) => (n ? `${n.toLocaleString()} sq ft` : null);
+  return (
+    <div data-parts style={{ marginTop: 14, borderRadius: 16, border: `1px solid ${C.line}`, background: C.slate, overflow: "hidden", flexShrink: 0 }}>
+      {choose && <div style={{ padding: "10px 14px", font: `600 13.5px ${FB}`, color: C.ice, borderBottom: `1px solid ${C.line}` }}>
+        This job has {extras.length + 1} parts. Take {extras.length > 1 ? "all of them" : "both"} or just the plow.</div>}
+      {row("plow", C.plow, "Plow", size(sqft), pays.plow)}
+      {extras.map((x, i) => row(x.type, x.type === "shovel" ? SHOVEL_COLOR : C.amber, extraLabel(x), x.type === "shovel" ? size(x.sqft) : null, pays.extras[i]))}
+    </div>
+  );
+}
+
+function ExtrasForDriver({ extras, property, noPicture, pays }) {
   const img = noPicture ? null : extras.some((x) => x.type === "shovel") ? property?.shovelImg || shovelMapUrl(property?.features, property?.center) : null;
   const [failed, setFailed] = useState(false);
   return (
     <div data-extras style={{ marginTop: 16, borderRadius: 18, border: `1px solid ${C.line}`, background: C.slate, overflow: "hidden", flexShrink: 0 }}>
       <div style={{ padding: "12px 14px" }}>
         <div style={{ font: `600 15px ${FB}`, color: C.ice, marginBottom: 4 }}>Also on this job (included in your pay)</div>
-        {extras.map((x) => (
+        {extras.map((x, i) => (
           <div key={x.type} style={{ display: "flex", justifyContent: "space-between", gap: 10, font: `400 14px/1.6 ${FB}`, color: C.mist }}>
             <span>{x.type === "shovel" ? <><span style={{ color: SHOVEL_COLOR }}>■</span> Shovel {x.sqft ? `${x.sqft.toLocaleString()} sq ft` : "the marked areas"}{x.salt ? ", then salt" : ""}</> : "Dig out a parked car"}</span>
-            <span style={{ font: `600 14px ${FB}`, color: C.ice }}>${Math.round(x.offer * DRIVER_SHARE)}</span>
+            <span style={{ font: `600 14px ${FB}`, color: C.ice }}>${pays ? pays[i] : Math.round(x.offer * DRIVER_SHARE)}</span>
           </div>
         ))}
       </div>
@@ -7939,7 +7990,10 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
   const hazards = (prop?.hazards || []).map(h => MODIFIERS.hazards[h]?.label).filter(Boolean);
   const extras = readExtras(q, q.offer);
   const walkImg = jt.id === "driveway" ? shovelPic(extras, prop) : null;
-  const plowPay = extras.length ? splitMoney({ offer: q.offer, callout: q.calloutFee, fee: q.driftFee }, extras).plow.driverPay : dPay;
+  const parts = extras.length > 0 && jt.id === "driveway" ? partPays(q, extras, dPay) : null;   // a plow with extras
+  const canSplit = !!parts && !!onAccept;                                                        // they can take just the plow
+  const salt = wantsSalt(jt.id, q, q.offer), addOns = addOnWords(jt.id, q, q.offer);
+  const every = extras.length > 1 ? `all ${extras.length + 1}` : "both";
   const steep = prop?.grade === "steep";
   const markedHazards = hazardLabels(prop);
   const headsUp = [...(steep ? ["Steep hillside"] : []), ...hazards, ...markedHazards];
@@ -7961,7 +8015,7 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
     startRing();
     // Ring + a system banner together, even with the app open (force=true), so an
     // online driver gets both. Area only — never the street address.
-    localAlert(`New ${order.jobType === "driveway" ? "plow" : "snow job"} request · $${dPay}`, `${jt.label}${approxArea && approxArea !== "Nearby" ? ` · ${approxArea}` : ""}`, true);
+    localAlert(`New ${order.jobType === "driveway" ? "plow" : "snow job"} request · $${dPay}`, `${jt.label}${addOns}${approxArea && approxArea !== "Nearby" ? ` · ${approxArea}` : ""}`, true);
     return () => stopRing();
   }, []);
 
@@ -8010,7 +8064,12 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
         <div style={{ font: `800 71px/1 ${FD}`, textTransform: "uppercase", letterSpacing: ".005em", color: C.ice, marginTop: 14 }}>${dPay}</div>
         <div style={{ font: `600 16px ${FB}`, color: C.ice, marginTop: 8 }}>You take home</div>
         <div style={{ font: `400 14px ${FB}`, color: C.mist, marginTop: 3 }}>
-          {jt.label}{extras.map((x) => ` + ${extraLabel(x).toLowerCase()}`).join("")}{order.jobType === "sidewalk" && q.salt ? " + salt" : ""}{q.depthLabel && !NO_DEPTH.includes(order.jobType) ? ` · ${q.depthLabel} snow` : ""}</div>
+          {[parts ? null : `${jt.label}${addOns}`, q.depthLabel && !NO_DEPTH.includes(order.jobType) ? `${q.depthLabel} snow` : null].filter(Boolean).join(" · ")}</div>
+
+        {parts && <JobParts extras={extras} pays={parts} sqft={prop?.sqft || q.sqft} choose={canSplit && !mineClaimedSched} />}
+        {salt && <SaltNote title={canSplit && !mineClaimedSched ? "The shoveling includes salt" : "Bring salt or ice melt"}>
+          {canSplit && !mineClaimedSched ? "The customer is paying extra for it. Bring salt or ice melt if you take that part."
+            : "The customer is paying extra to have the shoveled areas salted. It's included in your pay."}</SaltNote>}
 
         {order.stale && (
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 14, padding: "11px 13px",
@@ -8103,7 +8162,7 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
           )}
         </div>
 
-        {extras.length > 0 && <ExtrasForDriver extras={extras} property={prop} noPicture={!!walkImg} />}
+        {extras.length > 0 && !parts && <ExtrasForDriver extras={extras} property={prop} noPicture={!!walkImg} />}
 
         {/* heads up — hazards before you accept */}
         {headsUp.length > 0 && (
@@ -8167,7 +8226,9 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
             )}
           </>
         ) : (
-          <>
+          // Stays on screen while they scroll, so the choice is always in reach.
+          <div data-choice style={{ position: "sticky", bottom: "calc(-18px - env(safe-area-inset-bottom))", zIndex: 3, flexShrink: 0, background: C.night, borderTop: `1px solid ${C.line}`,
+            margin: "0 -20px calc(-18px - env(safe-area-inset-bottom))", padding: "10px 20px calc(8px + env(safe-area-inset-bottom))" }}>
             {/* one decision — theirs */}
             <p style={{ font: `400 12.5px/1.45 ${FB}`, color: C.mistDim, textAlign: "center", margin: "0 8px 10px" }}>
               Your call. Accepting means you're taking this job as an independent contractor under your Driver Agreement.</p>
@@ -8175,17 +8236,21 @@ function IncomingJob({ order, onAccept, onPass, busy, here, browse, acceptLabel 
               style={{ width: "100%", minHeight: 64, borderRadius: 18, border: "none", cursor: toolMatch ? "pointer" : "not-allowed",
                 background: toolMatch ? C.push : C.line, color: toolMatch ? C.onPush : C.mistDim,
                 font: `700 19px ${FB}`, letterSpacing: "-.01em", WebkitTapHighlightColor: "transparent" }}>
-              {busy ? "Accepting…" : `${acceptLabel || (extras.length && jt.id === "driveway" ? "Accept all of it" : "Accept")} · $${dPay}`}</button>
-            {extras.length > 0 && onAccept && jt.id === "driveway" && (
+              {busy ? "Accepting…" : canSplit ? <>
+                {acceptLabel ? acceptLabel.replace("Add", `Add ${every}`) : `Accept ${every}`} · ${dPay}
+                <span style={{ display: "block", font: `600 13px/1.3 ${FB}`, letterSpacing: 0, marginTop: 2 }}>Plow{addOns}</span>
+              </> : `${acceptLabel || "Accept"} · $${dPay}`}</button>
+            {canSplit && (
               <button onClick={() => accept({ plowOnly: true })} disabled={!toolMatch || busy}
                 style={{ width: "100%", minHeight: 56, marginTop: 9, borderRadius: 18, cursor: toolMatch ? "pointer" : "not-allowed", background: C.slate,
                   border: `1px solid ${C.line}`, color: C.ice, font: `700 16px ${FB}`, WebkitTapHighlightColor: "transparent" }}>
-                Just the plow · ${plowPay}</button>
+                Just the plow · ${parts.plow}
+                <span style={{ display: "block", font: `400 13px/1.3 ${FB}`, color: C.mist, marginTop: 2 }}>We'll find someone else for the {extras.length > 1 ? "rest" : extraNames(extras).replace("a car", "car")}</span></button>
             )}
             <button onClick={() => decline(false)}
               style={{ display: "block", margin: "10px auto 0", background: "none", border: "none", cursor: "pointer",
                 font: `500 15px ${FB}`, color: C.mist, padding: 10 }}>{browse ? "Back to the list" : "Pass"}</button>
-          </>
+          </div>
         )}
       </div>
     </div>
@@ -8356,7 +8421,8 @@ function NextJobCard({ here }) {
     setBusy(true);
     try {
       let row = null;
-      if (!plowOnly && await extrasGone(job)) say("The shoveling just went to its own request. Open the job again to see the new pay.");
+      const changed = plowOnly ? null : await jobChanged(job);
+      if (changed) say(changed);
       else if (isDueScheduled(job)) {
         const r = await takeScheduledNow(job, state.userId, plowOnly);
         if (r.started) row = r.row; else say(`It's on your scheduled route. Start it from there. ${r.reason}`);
@@ -8383,7 +8449,7 @@ function NextJobCard({ here }) {
         border: `1.5px solid ${C.push}`, WebkitTapHighlightColor: "transparent" }}>
         <span style={{ font: `800 40px/1 ${FD}`, color: C.ice }}>${driverNetPay(next.quote, state.driver)}</span>
         <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", font: `700 16px ${FB}`, color: C.ice }}>Closest open job</span>
-          <span style={{ display: "block", font: `400 14px ${FB}`, color: C.mist, marginTop: 2 }}>{dr ? `About ${dr.mins} min away` : JOB_TYPES[next.jobType || "driveway"].label}</span></span>
+          <span style={{ display: "block", font: `400 14px ${FB}`, color: C.mist, marginTop: 2 }}>{JOB_TYPES[next.jobType || "driveway"].label}{addOnWords(next.jobType || "driveway", next.quote, next.quote?.offer)}{dr ? ` · about ${dr.mins} min away` : ""}</span></span>
         <span style={{ font: `700 15px ${FB}`, color: C.push }}>See it</span>
       </button>}
       {open && <IncomingJob order={open} here={here} browse busy={busy} onAccept={(opt) => take(open, opt)} onPass={() => setOpen(null)} />}
@@ -8723,6 +8789,9 @@ function DriverActiveJob() {
         </div>
       )}
 
+      {wantsSalt(jtA.id, q, q.offer) && <div style={{ marginBottom: 12 }}><SaltNote title={arrived ? "Salt after you shovel" : "Bring salt or ice melt"}>
+        The customer is paying extra to have the shoveled areas salted. It's included in your pay.</SaltNote></div>}
+
       {actionBlock}
 
       {MAP_ENABLED && jobCenter ? (
@@ -8748,7 +8817,7 @@ function DriverActiveJob() {
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ font: `700 15px ${FB}`, color: C.ice }}>{o.property?.addr || "Nearby"}</div>
                 <div style={{ font: `500 13px ${FB}`, color: C.mist, marginTop: 2 }}>
-                  {o.property?.label || "Property"} · {(JOB_TYPES[o.jobType || "driveway"]).label}</div>
+                  {o.property?.label || "Property"} · {jtA.label}{addOnWords(jtA.id, q, q.offer)}</div>
                 <div style={{ display: "flex", gap: 14, marginTop: 10, font: `600 12.5px ${FB}`, color: C.mist, flexWrap: "wrap" }}>
                   {!arrived && dist != null && <span style={{ color: C.ice }}><Icon e="pin" s={13} color={C.plow} /> {dist < 10 ? dist.toFixed(1) : Math.round(dist)} mi away</span>}
                   {plowCt > 0 && <span><span style={{ color: C.plow }}>■</span> {plowCt} plow area{plowCt !== 1 ? "s" : ""}</span>}
@@ -8836,7 +8905,7 @@ function DriverActiveJob() {
         )}
       </div>
 
-      {jobExtras.length > 0 && <ExtrasForDriver extras={jobExtras} property={o.property} />}
+      {jobExtras.length > 0 && <ExtrasForDriver extras={jobExtras} property={o.property} pays={jtA.id === "driveway" ? partPays(q, jobExtras, dPay).extras : undefined} />}
 
       {/* customer's special instructions — their own words to the driver */}
       {o.property?.instructions && (
