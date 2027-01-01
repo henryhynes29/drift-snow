@@ -12,16 +12,21 @@ export const EST = {
 };
 
 // Big lots: up to `from` sq ft (about a $115 total) the rate above is untouched. Past that the
-// price keeps rising but slower and slower: doubling the lot adds about 32% (2 ^ 0.4), because an
-// open lot plows far faster per sq ft than a driveway. Raise `power` to charge more for big lots.
-export const BIG_LOT = { from: 2650, power: 0.4, minsPer1000: 1.4 };   // about an acre an hour, on top of the first 2,650
+// price keeps rising but slower. Two steps: from `from` to `mid` doubling the lot adds about 50%
+// (2 ^ 0.587), which puts 10,000 sq ft at $240. Past `mid` doubling adds about 32% (2 ^ 0.4),
+// because an open lot plows far faster per sq ft than a driveway. Raise a power to charge more.
+export const BIG_LOT = { from: 2650, power: 0.587, mid: 10000, powerPastMid: 0.4, minsPer1000: 1.4 };   // about an acre an hour, on top of the first 2,650
 
 const driveRate = (sqft) => {
   const knee = (EST.kneePrice - EST.base) / EST.rate;
   return EST.base + Math.min(sqft, knee) * EST.rate + Math.max(0, sqft - knee) * EST.rateAfterKnee;
 };
 // Plow price for a size, before slope, snow depth, tiers and fees.
-export const plowPrice = (sqft) => (sqft <= BIG_LOT.from ? driveRate(sqft) : driveRate(BIG_LOT.from) * (sqft / BIG_LOT.from) ** BIG_LOT.power);
+export const plowPrice = (sqft) => {
+  if (sqft <= BIG_LOT.from) return driveRate(sqft);
+  const toMid = driveRate(BIG_LOT.from) * (Math.min(sqft, BIG_LOT.mid) / BIG_LOT.from) ** BIG_LOT.power;
+  return sqft <= BIG_LOT.mid ? toMid : toMid * (sqft / BIG_LOT.mid) ** BIG_LOT.powerPastMid;
+};
 // Minutes of plowing for a size.
 export const plowMins = (sqft, per1000) => (Math.min(sqft, BIG_LOT.from) * per1000 + Math.max(0, sqft - BIG_LOT.from) * BIG_LOT.minsPer1000) / 1000;
 
