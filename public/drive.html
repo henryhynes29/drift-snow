@@ -265,7 +265,7 @@
   </div>
 </div></section>
 
-<section class="p-only" id="crew"><div class="wrap">
+<section class="p-only" id="crew"><div class="wrap" data-crews="on" hidden>
   <div class="fleet">
     <div>
       <div class="mono" style="color:var(--steel)">Run a plow company?</div>
@@ -280,6 +280,20 @@
       <li>One weekly payout to your company</li>
       <li>Your own customers stay yours. We never ask for your list.</li>
       <li>No monthly fee, no minimums, stop anytime</li>
+      <li>Questions? <a href="mailto:driftplowing@gmail.com" style="color:var(--amber);font-weight:600">driftplowing@gmail.com</a></li>
+    </ul>
+  </div>
+</div><div class="wrap" data-crews="off">
+  <div class="fleet">
+    <div>
+      <div class="mono" style="color:var(--steel)">Run a plow company?</div>
+      <h2 style="margin-bottom:10px">Fill the gaps in your route</h2>
+      <p class="lead" style="margin:0">Your trucks are already out. Pick up paying driveways between your contract stops, on your terms.</p>
+    </div>
+    <ul>
+      <li>Each driver gets their own login and picks their own jobs</li>
+      <li>Get paid as your business: choose "My business" when you set up payouts</li>
+      <li>No contracts with DRIFT, no monthly fee, no minimums</li>
       <li>Questions? <a href="mailto:driftplowing@gmail.com" style="color:var(--amber);font-weight:600">driftplowing@gmail.com</a></li>
     </ul>
   </div>
@@ -342,6 +356,12 @@
   var want = new URLSearchParams(location.search).get("crew");
   setCrew(want === "hand" ? "hand" : "plow");
   if (want === "company") document.getElementById("crew").scrollIntoView();   // a link sent to a plow company
+  // The crew sign-up only shows once crews are turned on (supabase/companies.sql).
+  fetch("/api/pay?action=crew-invite").then(function (r) { return r.ok ? r.json() : {}; }).then(function (r) {
+    if (!r.ready) return;
+    document.querySelectorAll("[data-crews]").forEach(function (d) { d.hidden = d.getAttribute("data-crews") !== "on"; });
+    if (want === "company") document.getElementById("crew").scrollIntoView();
+  }).catch(function () {});
 
   // Calculator
   var $ = function (id) { return document.getElementById(id); };
