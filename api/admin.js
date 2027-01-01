@@ -4,8 +4,9 @@
 // (comma-separated). Everyone else gets 403, even if signed in.
 // Uses the service-role key, so it can read across all accounts — which is
 // exactly why every action checks the owner list first.
-import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo, testMode, announceMissed, PREVIEW } from "./_lib.js";
+import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo, testMode, announceMissed, PREVIEW, crewsReady, crewOf, payeeOf, paidTo } from "./_lib.js";
 import { isHandCrew } from "./_crew.js";
+import { clearCrew } from "./_company.js";
 import { forecastSnow, sendSnowAlert, askedFor } from "./_weather.js";
 import { analytics } from "./_analytics.js";
 import { taxYear, addExpense, removeExpense } from "./_tax.js";
@@ -380,6 +381,7 @@ const ACTIONS = {
       // subscription is also a strong signal the app is installed.
       all("push_subscriptions", "user_id, user_agent").catch(() => []),
     ]);
+    const crews = (await crewsReady()) ? await all("company_members", "user_id, role, cleared, company:companies(id, name)") : [];
     const subsFor = (id) => subs.filter((s) => s.user_id === id);
     const looksInstalled = (ua = "") => /iPhone|iPad|Android/i.test(ua); // mobile device subscribed
     return {
@@ -390,6 +392,7 @@ const ACTIONS = {
         return {
           ...d,
           crew: isHandCrew(d.tools) ? "hand" : "plow",
+          company: (({ company, role, cleared } = {}) => (company ? { ...company, role, cleared } : null))(crews.find((m) => m.user_id === d.id)),
           level: driverLevel(d),
           jobsDone: mine.filter((j) => j.status === "completed").length,
           earned: round2(mine.filter((j) => j.payment_status === "captured").reduce((s, j) => s + num(j.driver_pay) + num(j.tip), 0)),
@@ -432,10 +435,37 @@ const ACTIONS = {
     if (error) throw new HttpError(500, error.message);
     // Snowblower / shovel drivers are waiting on this to start, so tell them.
     if (doc?.kind === "license" && status !== "pending") {
-      const p = await getProfile(doc.user_id).catch(() => null);
-      if (p?.is_driver && isHandCrew(p.tools)) await pushTo([doc.user_id], status === "approved"
+      const p = await getProfile(doc.user_id).catch(() => null), crew = await crewOf(doc.user_id).catch(() => null);
+      const letIn = crew && !crew.cleared && status === "approved" ? await clearCrew(crew.company_id, doc.user_id) : [];
+      if (crew && !crew.cleared && status === "approved") { /* told when they were let in, or once their company is approved */ if (!letIn.length) return { ok: true, waitingOn: crew.company.name }; }
+      else if (p?.is_driver && (isHandCrew(p.tools) || (crew && !crew.cleared))) await pushTo([doc.user_id], status === "approved"
         ? { title: "You're approved", body: "Open DRIFT and go online to start taking jobs.", tag: "crew-ok", url: "/" }
         : { title: "We need a new license photo", body: note || "Open DRIFT and add a clearer one.", tag: "crew-ok", url: "/" }, { ttl: 24 * 3600 });
+    }
+    return { ok: true };
+  },
+
+  // ---------- plow companies with a crew ----------
+  async companies() {
+    if (!(await crewsReady())) return { ready: false, companies: [] };
+    const [list, members, jobs] = await Promise.all([all("companies", "*", (q) => q.order("created_at", { ascending: false })), all("company_members", "company_id, user_id, role, cleared"),
+      all("jobs", "company_id, driver_pay, tip", (q) => q.not("company_id", "is", null).eq("status", "completed"))]);
+    const people = members.length ? await all("profiles", "id, name, email, phone, is_online, payout_method, payout_handle", (q) => q.in("id", members.map((m) => m.user_id))) : [];
+    const who = (id) => people.find((p) => p.id === id) || {};
+    return { ready: true, companies: list.map((c) => { const o = who(c.owner_id), mine = jobs.filter((j) => j.company_id === c.id);
+      return { id: c.id, name: c.name, status: c.status, trucks: c.trucks, selfTake: c.self_take, createdAt: c.created_at, owner: { id: c.owner_id, name: o.name || o.email || "Owner", phone: o.phone || null },
+        payout: o.payout_method && o.payout_method !== "bank" ? { method: o.payout_method, handle: o.payout_handle || null } : null,
+        crew: members.filter((m) => m.company_id === c.id).map((m) => ({ id: m.user_id, name: who(m.user_id).name || who(m.user_id).email || "Driver", role: m.role, cleared: m.cleared, online: !!who(m.user_id).is_online })),
+        jobs: mine.length, earned: round2(mine.reduce((s, j) => s + num(j.driver_pay) + num(j.tip), 0)) }; }) };
+  },
+  async "review-company"({ id, status }) {
+    if (!["approved", "paused"].includes(status)) throw new HttpError(400, "Bad status");
+    const { data: c, error } = await admin.from("companies").update({ status, reviewed_at: new Date().toISOString() }).eq("id", id).select("id, name, owner_id").maybeSingle();
+    if (error) throw new HttpError(500, error.message);
+    if (!c) throw new HttpError(404, "Company not found");
+    if (status === "approved") {
+      await clearCrew(c.id);
+      await pushTo([c.owner_id], { title: `${c.name} is approved`, body: "Text your crew the invite link and start handing out jobs.", tag: `company-${c.id}`, url: "/?go=crew" }, { ttl: 24 * 3600 });
     }
     return { ok: true };
   },
@@ -472,23 +502,24 @@ const ACTIONS = {
   // Drivers who chose an app instead of bank. Stripe collected their earnings;
   // the owner sends them out by hand each week and marks them paid here.
   async "manual-payouts"() {
-    const asOf = new Date().toISOString();   // "Mark paid" only covers what was on screen
+    const asOf = new Date().toISOString(), crews = await crewsReady();   // "Mark paid" only covers what was on screen
+    const companies = crews ? await all("companies", "owner_id, name") : [];
     const [drivers, jobs, logs] = await Promise.all([
       all("profiles", "id, name, email, phone, payout_method, payout_handle",
         (q) => q.eq("is_driver", true).neq("payout_method", "bank")),
-      all("jobs", "id, driver_id, status, payout_status, payout_hold_reason, driver_pay, tip, completed_at",
-        (q) => q.not("driver_id", "is", null).eq("status", "completed")),
+      all("jobs", `id, driver_id, status, payout_status, payout_hold_reason, driver_pay, tip, completed_at${crews ? ", payee_id" : ""}`,
+        (q) => (crews ? q.or("driver_id.not.is.null,payee_id.not.is.null") : q.not("driver_id", "is", null)).eq("status", "completed")),
       all("manual_payouts", "driver_id, amount, method, marked_paid_at",
         (q) => q.order("marked_paid_at", { ascending: false })).catch(() => []),
     ]);
     const rows = drivers.map((d) => {
-      const mine = jobs.filter((j) => j.driver_id === d.id);
+      const mine = jobs.filter((j) => payeeOf(j) === d.id);   // a crew's jobs are all under the company owner
       const owed = mine.filter((j) => ["owed", "held"].includes(j.payout_status));
       // Tips that came in after the job itself was already paid out.
       const late = mine.filter((j) => j.payout_status === "paid" && j.payout_hold_reason === LATE_TIP && num(j.tip) > 0);
       const lastLog = logs.find((l) => l.driver_id === d.id);
       return {
-        id: d.id, name: d.name || d.email || "Driver", phone: d.phone || null,
+        id: d.id, name: d.name || d.email || "Driver", phone: d.phone || null, company: companies.find((c) => c.owner_id === d.id)?.name || null,
         method: d.payout_method, handle: d.payout_handle || null,
         owed: round2(owed.reduce((s, j) => s + num(j.driver_pay) + num(j.tip), 0) + late.reduce((s, j) => s + num(j.tip), 0)),
         owedJobs: owed.length,
@@ -512,7 +543,7 @@ const ACTIONS = {
     // Tips that landed after the total was loaded: keep them owed too.
     let missed = [];
     if (tipped) {
-      const { data, error: te } = await admin.from("jobs").select("id").eq("driver_id", id).eq("status", "completed")
+      const { data, error: te } = await (await paidTo(admin.from("jobs").select("id"), id)).q.eq("status", "completed")
         .in("payout_status", ["owed", "held"]).lte("completed_at", through).gt("tip", 0);
       if (te) throw new HttpError(500, te.message);
       missed = (data || []).map((j) => j.id).filter((x) => !tipped.includes(x));
@@ -525,7 +556,8 @@ const ACTIONS = {
       if (me) throw new HttpError(500, me.message);
     }
     if (!lateSeen || lateSeen.length) {
-      let q = admin.from("jobs").update({ payout_hold_reason: null }).eq("driver_id", id).eq("payout_status", "paid").eq("payout_hold_reason", LATE_TIP);
+      let { q } = await paidTo(admin.from("jobs").update({ payout_hold_reason: null }), id);
+      q = q.eq("payout_status", "paid").eq("payout_hold_reason", LATE_TIP);
       if (lateSeen) q = q.in("id", lateSeen);
       const { error: le } = await q;
       if (le) throw new HttpError(500, le.message);
