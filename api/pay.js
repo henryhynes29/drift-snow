@@ -21,14 +21,16 @@ import {
   stripe, admin, HttpError, cents, requireUser, getJob, updateJob, getProfile,
   updateProfile, readJson, send, driverPayoutsReady, payDriverForJob, markAuthorized, announceJob,
   thing, doneAsk, onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, approvedHandCrew, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast, testMode, PREVIEW,
+  crewsReady, crewOf, crewStop, payeeOf, paidTo,
 } from "./_lib.js";
 import { randomUUID } from "node:crypto";
 import { readExtras, splitMoney, extraLabel, EXTRA_JOB, partsOpenAt, OFFER_MAX } from "./_extras.js";
+import { crewActions, crewInvite, CREW_ACTIONS } from "./_company.js";
 import { snowCheck, autoPlowCheck, askDrivers, askedFor } from "./_weather.js";
 
 const OPEN = ["requested", "scheduled"];
 const NO_STRIPE_OK = ["announce", "tick", "sched-claim", "sched-backout", "sched-checkin", "sched-start", "market", "preview-jobs", "report-issue", "release-job",
-  "arrive", "confirm-done", "dispute", "stay-online", "unassign", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted", "message-sent", "cant-finish", "storm-checkin", "my-payouts"];
+  "arrive", "confirm-done", "dispute", "stay-online", "unassign", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted", "message-sent", "cant-finish", "storm-checkin", "my-payouts", ...CREW_ACTIONS];
 const H = 3600e3, MIN = 60e3;
 const FREE_BACKOUT_HOURS = 3;     // drivers can drop a scheduled job for free until 3 hrs before
 const CHECKIN_DEADLINE_MIN = 45;  // ...and must check in by 45 min before the window
@@ -115,6 +117,8 @@ export default async function handler(req, res) {
       res.setHeader("Cache-Control", "public, s-maxage=900, stale-while-revalidate=3600");
       return send(res, 200, await publicReviews());
     }
+    // Public: the company name on a crew invite link. With no code it only says whether crews are on.
+    if (action === "crew-invite" && req.method === "GET") return send(res, 200, await crewInvite(req.query?.code || new URL(req.url, "http://x").searchParams.get("code")));
     if (req.method !== "POST") throw new HttpError(405, "Method not allowed");
     const body = await readJson(req);
     const user = await requireUser(req);
@@ -137,7 +141,7 @@ const ACTIONS = {
   async "my-payouts"(user) {
     const [log, jobs] = await Promise.all([
       admin.from("manual_payouts").select("id, amount, method, handle, marked_paid_at").eq("driver_id", user.id).order("marked_paid_at", { ascending: false }).limit(1000),
-      admin.from("jobs").select("payout_status, payout_hold_reason, driver_pay, tip").eq("driver_id", user.id).eq("status", "completed")
+      (await paidTo(admin.from("jobs").select("payout_status, payout_hold_reason, driver_pay, tip").eq("status", "completed"), user.id)).q
         .or(`payout_status.in.(owed,held),payout_hold_reason.not.is.null`).limit(1000),
     ]);
     if (log.error || jobs.error) throw new HttpError(500, (log.error || jobs.error).message);
@@ -314,6 +318,8 @@ const ACTIONS = {
   async "take-part"(user, { jobId }) {
     const me = await getProfile(user.id);
     if (!me?.is_driver || me.suspended) throw new HttpError(403, "Only active drivers can take jobs");
+    const no = crewStop(await crewOf(user.id));
+    if (no) throw new HttpError(403, no);
     if (isHandCrew(me.tools) && !(await approvedHandCrew([user.id])).has(user.id)) throw new HttpError(403, "You can take jobs once DRIFT approves your license");
     const job = await getJob(jobId), now = Date.now(), sched = job.status === "scheduled";
     if (job.customer_id === user.id) throw new HttpError(409, "That's your own job");
@@ -358,6 +364,8 @@ const ACTIONS = {
   async "take-plow-only"(user, { jobId }) {
     const me = await getProfile(user.id);
     if (!me?.is_driver || me.suspended) throw new HttpError(403, "Only active drivers can take jobs");
+    const no = crewStop(await crewOf(user.id));
+    if (no) throw new HttpError(403, no);
     if (isHandCrew(me.tools)) throw new HttpError(403, "This one needs a plow truck");
     const job = await getJob(jobId), now = Date.now();
     if (job.customer_id === user.id) throw new HttpError(409, "That's your own job");
@@ -517,6 +525,12 @@ const ACTIONS = {
     const { data: open } = await admin.from("jobs").select("id, status, customer_id, driver_id")
       .or(`customer_id.eq.${uid},driver_id.eq.${uid}`).in("status", ["requested", "scheduled", "accepted", "enroute", "plowing"]);
     if ((open || []).length) throw new HttpError(409, "You have a booking open or in progress. Finish or cancel it first, then delete your account.");
+    if (await crewsReady()) {   // leaves their crew, or closes the company they own
+      const { data: crewOpen } = await admin.from("jobs").select("id").eq("payee_id", uid).in("status", ["scheduled", ...ACTIVE]).limit(1);
+      if (crewOpen?.length) throw new HttpError(409, "Your crew still has jobs going. Finish them first, then delete your account.");
+      await admin.from("companies").delete().eq("owner_id", uid);
+      await admin.from("company_members").delete().eq("user_id", uid);
+    }
     const profile = await getProfile(uid);
     if (profile?.stripe_customer_id && stripe) {
       try { await stripe.customers.del(profile.stripe_customer_id); }   // removes saved cards
@@ -773,10 +787,7 @@ const ACTIONS = {
     // The job is open again. Everything below is best effort and can't undo that.
     const quietly = async (what, fn) => { try { return await fn(); } catch (e) { await logServerError(`unassign: ${what}`, e, { jobId: job.id, userId: was }); return null; } };
     // Keep the first driver's photos, but renamed so they never count as the next driver's proof.
-    await quietly("set photos aside", async () => {
-      const box = admin.storage.from("job-photos"), { data: files } = await box.list(job.id, { limit: 100 });
-      for (const f of files || []) if (/^(before|after)-/.test(f.name || "")) await box.move(`${job.id}/${f.name}`, `${job.id}/earlier-${f.name}`);
-    });
+    await quietly("set photos aside", () => photosAside(job.id));
     // Off the job = offline too (unless they have another one going), so it doesn't ring them again.
     const offline = live && await quietly("go offline", async () => {
       const { count, error: ce } = await admin.from("jobs").select("id", { count: "exact", head: true }).eq("driver_id", was).in("status", ACTIVE);
@@ -832,7 +843,7 @@ const ACTIONS = {
     }, { idempotencyKey: `tip-${job.id}` });
 
     let patch = { tip: dollars, tip_payment_intent_id: pi.id };
-    const driver = job.driver_id ? await getProfile(job.driver_id) : null;
+    const driver = payeeOf(job) ? await getProfile(payeeOf(job)) : null;   // a crew driver's tip goes to their company
     if (pi.status === "succeeded" && driver?.stripe_account_id && driver.payouts_ready) {
       const t = await stripe.transfers.create({
         amount: dollars * 100, currency: "usd", destination: driver.stripe_account_id,
@@ -892,6 +903,8 @@ const ACTIONS = {
   async "sched-claim"(user, { jobId, plowOnly }) {
     const me = await getProfile(user.id);
     if (!me?.is_driver || me.suspended) throw new HttpError(403, "Only active drivers can take jobs");
+    const no = crewStop(await crewOf(user.id));
+    if (no) throw new HttpError(403, no);
     const job = await getJob(jobId);
     const now = Date.now(), start = new Date(job.scheduled_for).getTime();
     if (job.status !== "scheduled" || new Date(job.window_end).getTime() <= now) throw new HttpError(409, "This job isn't open anymore");
@@ -1093,10 +1106,8 @@ const ACTIONS = {
   async "connect-status"(user) {
     const profile = await getProfile(user.id);
     const owedTotal = async () => {
-      const { data } = await admin.from("jobs").select("driver_pay")
-        .eq("driver_id", user.id).eq("payout_status", "owed");
-      const { data: tips } = await admin.from("jobs").select("tip")
-        .eq("driver_id", user.id).not("tip_payment_intent_id", "is", null).is("tip_transfer_id", null);
+      const { data } = await (await paidTo(admin.from("jobs").select("driver_pay"), user.id)).q.eq("payout_status", "owed");
+      const { data: tips } = await (await paidTo(admin.from("jobs").select("tip"), user.id)).q.not("tip_payment_intent_id", "is", null).is("tip_transfer_id", null);
       return (data || []).reduce((s, j) => s + Number(j.driver_pay || 0), 0)
         + (tips || []).reduce((s, j) => s + Number(j.tip || 0), 0);
     };
@@ -1350,6 +1361,7 @@ async function chargeForJob(job) {
 }
 
 async function settleDriver(job, driverId) {
+  driverId = payeeOf(job) || driverId;   // crew jobs pay the company
   if (job.transfer_id || job.payout_status === "paid") return job;   // already paid
   const driver = await getProfile(driverId);
   if (!driver?.stripe_account_id) return await updateJob(job.id, { payout_status: "owed" });
@@ -1394,6 +1406,12 @@ async function finishJob(job, by, extra = {}, { allowDisputed = false } = {}) {
   return done;
 }
 
+// A new driver on a started job: the first one's photos stay on file but never count as the next one's proof.
+async function photosAside(jobId) {
+  const box = admin.storage.from("job-photos"), { data: files } = await box.list(jobId, { limit: 100 });
+  for (const f of files || []) if (/^(before|after)-/.test(f.name || "")) await box.move(`${jobId}/${f.name}`, `${jobId}/earlier-${f.name}`);
+}
+
 // Close an active job with no charge: release the card hold.
 async function voidJob(job, why) {
   if (stripe && job.payment_status === "authorized") await releaseHold(job);
@@ -1410,8 +1428,8 @@ async function touchDriver(driverId, extra = {}) {
 }
 
 async function payOwedJobs(driverId, accountId) {
-  const { data: jobs } = await admin.from("jobs").select("*")
-    .eq("driver_id", driverId).eq("payout_status", "owed").eq("payment_status", "captured");
+  const { data: jobs } = await (await paidTo(admin.from("jobs").select("*"), driverId)).q
+    .eq("payout_status", "owed").eq("payment_status", "captured");
   let total = 0;
   for (const job of jobs || []) {
     try {
@@ -1423,8 +1441,7 @@ async function payOwedJobs(driverId, accountId) {
     }
   }
   // Tips left before the driver finished payout setup.
-  const { data: tipJobs } = await admin.from("jobs").select("*")
-    .eq("driver_id", driverId).not("tip_payment_intent_id", "is", null).is("tip_transfer_id", null);
+  const { data: tipJobs } = await (await paidTo(admin.from("jobs").select("*"), driverId)).q.not("tip_payment_intent_id", "is", null).is("tip_transfer_id", null);
   for (const job of tipJobs || []) {
     try {
       const pi = await stripe.paymentIntents.retrieve(job.tip_payment_intent_id);
@@ -1861,13 +1878,13 @@ async function weeklyRecap() {
   const monday = new Date(nowCt); monday.setDate(nowCt.getDate() - 6); monday.setHours(0, 0, 0, 0);
   const since = monday.toISOString();
   const { data: jobs } = await admin.from("jobs")
-    .select("driver_id, driver_pay, tip, completed_at")
+    .select("driver_id, driver_pay, tip, completed_at" + ((await crewsReady()) ? ", payee_id" : ""))
     .eq("status", "completed").gte("completed_at", since).not("driver_id", "is", null);
   const byDriver = new Map();
   for (const j of jobs || []) {
-    const cur = byDriver.get(j.driver_id) || { amt: 0, n: 0 };
+    const cur = byDriver.get(payeeOf(j)) || { amt: 0, n: 0 };
     cur.amt += Number(j.driver_pay || 0) + Number(j.tip || 0); cur.n += 1;
-    byDriver.set(j.driver_id, cur);
+    byDriver.set(payeeOf(j), cur);
   }
   let sent = 0;
   for (const [driverId, { amt, n }] of byDriver) {
@@ -1883,3 +1900,5 @@ async function weeklyRecap() {
   }
   return { sent, drivers: byDriver.size };
 }
+
+Object.assign(ACTIONS, crewActions({ tellAccepted, touchDriver, photosAside, fmtWindow, thing, ACTIVE, MAX_ROUTE }));

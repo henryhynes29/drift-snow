@@ -36,6 +36,8 @@ export const street = (a) => (a ? a.split(",")[0].trim() : "No address");
 
 // ---------- plain words for database values ----------
 export const JOB_KIND = { driveway: "Driveway plow", sidewalk: "Shoveling", digout: "Car dig-out", salt: "Salting", jumpstart: "Jump start" };
+// The whole job in words, add-ons included: "Driveway plow + shoveling + salt".
+export const jobWords = (j, none = "Job") => `${JOB_KIND[j.kind] || none}${j.addOns || ""}`;
 export const PAYMENT = { pending: ["Card not entered", "warn"], authorized: ["Card held", "info"], captured: ["Paid", "good"], canceled: ["Hold released"], failed: ["Charge failed", "bad"],
   refunded: ["Refunded"], disputed: ["Disputed", "bad"], not_required: ["No card needed"] };
 export const PAYOUT = { owed: ["Not paid yet", "warn"], held: ["On hold", "bad"], paid: ["Paid", "good"], none: ["—"] };
@@ -65,7 +67,7 @@ export function statusOf(j) {
   return [j.status === "expired" ? "Expired" : "Canceled"];
 }
 export const canRefund = (j) => ["captured", "refunded"].includes(j.payment) && n0(j.price) - n0(j.refunded) >= 1;
-export const payoutSetUp = (d) => !!(d.payouts_ready || (d.payout_method && d.payout_method !== "bank" && d.payout_handle));
+export const payoutSetUp = (d) => !!(d.company?.role === "driver" || d.payouts_ready || (d.payout_method && d.payout_method !== "bank" && d.payout_handle));
 
 // ---------- loading ----------
 // Keeps the last good answer on screen if a refresh fails, and ignores answers that arrive out of order.
@@ -101,6 +103,7 @@ export function OwnerProvider({ children }) {
   const watch = useLoad("watch", null, 180000);
   const payouts = useLoad("manual-payouts", null, 180000);
   const drivers = useLoad("drivers", null, 180000);
+  const companies = useLoad("companies", null, 180000);
   const summary = useLoad("summary", null, 180000);
   const customers = useLoad("customers", null, 300000);
   const [patches, setPatches] = useState({});    // what you just changed, until the server list catches up
@@ -114,9 +117,9 @@ export function OwnerProvider({ children }) {
   const jobs = useMemo(() => {
     const m = new Map();
     const put = (id, o) => { const clean = Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)); m.set(id, { ...(m.get(id) || { id }), ...clean }); };
-    for (const j of jobsR.data?.jobs || []) put(j.id, { status: j.status, kind: j.job_type || "driveway", address: j.address, offer: j.offer, price: n0(j.price), driverPay: n0(j.driver_pay), fee: n0(j.platform_fee), tip: n0(j.tip),
+    for (const j of jobsR.data?.jobs || []) put(j.id, { status: j.status, kind: j.job_type || "driveway", addOns: j.addOns, address: j.address, offer: j.offer, price: n0(j.price), driverPay: n0(j.driver_pay), fee: n0(j.platform_fee), tip: n0(j.tip),
       payment: j.payment_status, payout: j.payout_status, customer: j.customer, driver: j.driver, customerId: j.customer_id, driverId: j.driver_id, createdAt: j.created_at, completedAt: j.completed_at, refunded: n0(j.refunded_amount), refundNote: j.refund_note, photoCount: j.photoCount || 0 });
-    for (const j of scheduled.data?.jobs || []) put(j.id, { status: "scheduled", kind: j.jobType || "driveway", address: j.address, price: n0(j.price), driverPay: n0(j.driverPay), customer: j.customer, driver: j.driver, checkedIn: j.checkedIn,
+    for (const j of scheduled.data?.jobs || []) put(j.id, { status: "scheduled", kind: j.jobType || "driveway", addOns: j.addOns, address: j.address, price: n0(j.price), driverPay: n0(j.driverPay), customer: j.customer, driver: j.driver, checkedIn: j.checkedIn,
       scheduledFor: j.scheduledFor, windowEnd: j.windowEnd, note: j.instructions, mapImg: j.mapImg, zones: j.zones, hazards: j.hazards, sqft: j.sqft, paymentOk: j.paymentOk, lat: j.lat, lng: j.lng });
     for (const j of live.data?.jobs || []) put(j.id, { status: j.status, address: j.address, price: n0(j.price), driver: j.driver, scheduledFor: j.scheduledFor || undefined, createdAt: j.createdAt, lat: j.lat ?? undefined, lng: j.lng ?? undefined });
     for (const [id, p] of Object.entries(patches)) if (m.has(id)) put(id, p);
@@ -147,12 +150,13 @@ export function OwnerProvider({ children }) {
     for (const [k, l] of Object.entries(groups)) if (l.length > 1) out.push({ key: `x${k}`, rank: 4, icon: "repeat", type: "double", ref: l.map((j) => j.id), title: `${l.length} open jobs at one address`, sub: `${street(l[0].address)} · ${l.map((j) => money(j.price)).join(" and ")}`, action: "Review" });
     for (const j of watch.data?.held || []) out.push({ key: `h${j.id}`, rank: 5, icon: "lock", type: "held", ref: j, title: "Driver payout on hold", sub: `${j.driver || "Driver"} · ${money(j.driverPay)} · ${j.reason || "no photos"}`, action: "Review" });
     for (const d of drivers.data?.drivers || []) if (d.license === "pending" || d.registration === "pending") out.push({ key: `r${d.id}`, rank: 6, icon: "doc", type: "driver", ref: d, title: "Documents to review", sub: d.name || d.email || "Driver", action: "Review" });
+    for (const c of companies.data?.companies || []) if (c.status === "pending") out.push({ key: `c${c.id}`, rank: 6, icon: "handshake", type: "company", ref: c, title: "Plow company to approve", sub: `${c.name} · ${plural(c.trucks, "truck")}`, action: "Review" });
     const owed = (payouts.data?.drivers || []).filter((r) => r.owed > 0);
     if (owed.length) out.push({ key: "pay", rank: 7, icon: "cash", type: "money", title: `Pay ${plural(owed.length, "driver")}`, sub: `${money(payouts.data.totalOwed)} owed`, action: "Pay" });
     return out.sort((a, b) => a.rank - b.rank);
-  }, [issues.data, watch.data, drivers.data, payouts.data, jobs]);
+  }, [issues.data, watch.data, drivers.data, payouts.data, companies.data, jobs]);
 
-  const res = { live, scheduled, jobs: jobsR, issues, watch, payouts, drivers, summary, customers };
+  const res = { live, scheduled, jobs: jobsR, issues, watch, payouts, drivers, companies, summary, customers };
   const refresh = (...names) => Promise.all((names.length ? names : Object.keys(res)).map((k) => res[k].reload()));
   // Anything that failed to load, so "nothing needs you" is never shown when we simply couldn't check.
   const failed = Object.entries({ live: "live jobs", scheduled: "scheduled jobs", jobs: "jobs", issues: "problem reports", watch: "payout holds", payouts: "driver payouts", drivers: "drivers" })

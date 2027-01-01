@@ -754,9 +754,11 @@ export async function listRegulars(driverId) {
 export async function driverYear(driverId, year = new Date().getFullYear()) {
   if (!supabaseEnabled || !isUuid(driverId)) return { data: [] };
   const from = new Date(year, 0, 1).toISOString(), to = new Date(year + 1, 0, 1).toISOString();
-  return supabase.from("jobs").select("id, job_type, address, driver_pay, tip, driver_miles, completed_at, payment_status")
+  const r = await supabase.from("jobs").select("*")
     .eq("driver_id", driverId).eq("status", "completed").gte("completed_at", from).lt("completed_at", to)
     .order("completed_at", { ascending: true });
+  // Jobs done for a crew: the miles are the driver's, the money went to the company.
+  return { ...r, data: (r.data || []).map((j) => (j.payee_id && j.payee_id !== driverId ? { ...j, driver_pay: 0, tip: 0 } : j)) };
 }
 
 export async function saveJobMiles(jobId, miles) {

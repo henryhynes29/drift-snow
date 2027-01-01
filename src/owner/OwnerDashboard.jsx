@@ -5,8 +5,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { C, FD } from "../theme.js";
 import Icon from "../Icon.jsx";
 import { api, OwnerProvider, OwnerStyles, UiProvider, useOwner, useUi, useLoad, Btn, Card, Row, Seg, Section, plural, money } from "./core.jsx";
-import { SheetHost, useNav, NeedsList, JobsPanel, MapPanel, DriversNow, CustomersNow, TodayStats, DriversPanel, CustomersPanel, PayoutsPanel,
-  MessagePanel, SnowPanel, LinksPanel, PatternsPanel, ErrorsPanel } from "./parts.jsx";
+import { SheetHost, useNav, NeedsList, JobsPanel, MapPanel, DriversNow, CustomersNow, TodayStats, DriversPanel, CompaniesPanel, CustomersPanel, PayoutsPanel,
+  MessagePanel, SnowPanel, LinksPanel, TownsPanel, PatternsPanel, ErrorsPanel } from "./parts.jsx";
 import { AnalyticsPanel, EarningsPanel } from "./analytics.jsx";
 import { TaxPanel } from "./tax.jsx";
 import { VersionsPanel, VersionsHome, useVersions } from "./versions.jsx";
@@ -16,7 +16,7 @@ const Glass = ({ s = 20 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill
 const Grid4 = ({ s = 22 }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" /></svg>;
 
 // ---------- pages ----------
-function People({ start }) { const [w, setW] = useState(start || "drivers"); return <div className="o-page" style={{ gap: 14 }}><Seg label="Who" value={w} onChange={setW} options={[["drivers", "Drivers"], ["customers", "Customers"]]} />{w === "drivers" ? <DriversPanel /> : <CustomersPanel />}</div>; }
+function People({ start }) { const [w, setW] = useState(start || "drivers"); return <div className="o-page" style={{ gap: 14 }}><Seg label="Who" value={w} onChange={setW} options={[["drivers", "Drivers"], ["companies", "Companies"], ["customers", "Customers"]]} />{w === "drivers" ? <DriversPanel /> : w === "companies" ? <CompaniesPanel /> : <CustomersPanel />}</div>; }
 const Money = () => <div className="o-page"><Section title="Pay drivers"><PayoutsPanel /></Section><Section title="What came in"><EarningsPanel /></Section></div>;
 const Messages = () => <div className="o-page"><Section title="Send a message" note="Shows up as a notification on their phone."><Card><MessagePanel /></Card></Section><Section title="Snow alerts"><Card><SnowPanel /></Card></Section></div>;
 const LiveMapPage = () => <div className="o-page"><MapPanel height={400} /><Section title="Drivers"><DriversNow /></Section><Section title="Customers in the app now"><CustomersNow /></Section></div>;
@@ -25,10 +25,11 @@ const PAGES = {
   money: ["Money", Money, "cash", "Pay drivers and see earnings"], map: ["Live map", LiveMapPage, "map", "Jobs and drivers right now"], messages: ["Messages", Messages, "bell", "Alerts to drivers or customers"],
   analytics: ["Analytics", AnalyticsPanel, "signal", "Any period, compared"], funnel: ["Booking steps", () => <AnalyticsPanel start="visitors" />, "target", "Where people stop before booking"], links: ["Share and track", LinksPanel, "share", "Post pictures, links and where sign-ups come from"],
   taxes: ["Taxes", TaxPanel, "receipt", "Driver pay, Stripe fees and profit"], patterns: ["Watch list", PatternsPanel, "shield", "Possible off-app deals"], errors: ["App errors", ErrorsPanel, "lifebuoy", "Crashes and failed charges"],
+  towns: ["New towns", TownsPanel, "map", "Who wants DRIFT where they live"],
   versions: ["New versions", VersionsPanel, "mobile", "Try changes before they go live"],
 };
-const SIDE = [["Run the day", ["needs", "jobs", "map", "messages"]], ["People and pay", ["people", "money", "taxes", "patterns"]], ["Grow and fix", ["versions", "analytics", "funnel", "links", "errors"]]];
-const MENU = [["Run the day", ["needs", "map", "messages", "taxes", "patterns"]], ["Grow and fix", ["versions", "analytics", "funnel", "links", "errors"]]];
+const SIDE = [["Run the day", ["needs", "jobs", "map", "messages"]], ["People and pay", ["people", "money", "taxes", "patterns"]], ["Grow and fix", ["versions", "analytics", "funnel", "links", "towns", "errors"]]];
+const MENU = [["Run the day", ["needs", "map", "messages", "taxes", "patterns"]], ["Grow and fix", ["versions", "analytics", "funnel", "links", "towns", "errors"]]];
 const DOCK = [["home", "Home"], ["jobs", "Jobs"], ["people", "People"], ["money", "Money"], ["menu", "Menu"]];
 const FIND = Object.entries(PAGES).map(([k, [l, , i, about]]) => [k, l, about, i]);
 const isTab = (p) => DOCK.some(([k]) => k === p);

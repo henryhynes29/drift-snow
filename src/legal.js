@@ -294,6 +294,11 @@ export const DRIVER_ACKS = [
   { id: "arb", title: "Disputes go to individual arbitration", text: "No class or collective actions. I can opt out of arbitration by email within 30 days." },
 ];
 
+// Joining a plow company's crew: the company may be the one carrying the policy, so a crew
+// driver isn't asked to certify a policy they don't hold themselves.
+export const CREW_ACKS = DRIVER_ACKS.map((a) => (a.id !== "comml" ? a : { id: "comml", title: "I'm covered by commercial liability insurance",
+  text: "I certify that my company's commercial general liability insurance, or my own, covers my snow-removal work and is current. If that stops, I'll stop taking jobs on DRIFT. I'll provide proof on request." }));
+
 // Shovel / snowblower sign-up: same points, minus the commercial insurance certification
 // (replaced by the addendum) and with wording that fits the work.
 export const HAND_ACKS = [
