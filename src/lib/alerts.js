@@ -22,7 +22,7 @@ async function getReg() {
 // A classic phone ring (two tones, ring-ring … pause), generated in the browser
 // so there's no sound file to host. Played through an <audio> element, which
 // iPhones still play when the ringer switch is on silent-for-apps.
-let audio = null;
+let audio = null, ringing = false;
 function makeRingtone() {
   const rate = 22050, secs = 3.0, n = Math.floor(rate * secs);
   const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
@@ -54,12 +54,14 @@ function ensureAudio() {
 // tap (e.g. "Go online") so the ring can play later on its own.
 export function unlockRinger() {
   const a = ensureAudio();
-  if (!a) return;
+  if (!a || ringing) return;
   a.muted = true;
-  a.play().then(() => { a.pause(); a.currentTime = 0; a.muted = false; }).catch(() => { a.muted = false; });
+  // If a real ring started while this was warming up, leave it playing. (Stopping it here kept "Test ring" silent.)
+  a.play().then(() => { if (!ringing) { a.pause(); a.currentTime = 0; } a.muted = false; }).catch(() => { a.muted = false; });
 }
 let buzz = null;
 export function startRing() {
+  ringing = true;
   const a = ensureAudio();
   if (a) { a.muted = false; a.volume = 1; a.currentTime = 0; a.play().catch(() => {}); }
   if (navigator.vibrate) {
@@ -69,6 +71,7 @@ export function startRing() {
   }
 }
 export function stopRing() {
+  ringing = false;
   if (audio) { audio.pause(); audio.currentTime = 0; }
   clearInterval(buzz); buzz = null;
   if (navigator.vibrate) navigator.vibrate(0);
