@@ -21,7 +21,7 @@ import {
   stripe, admin, HttpError, cents, requireUser, getJob, updateJob, getProfile,
   updateProfile, readJson, send, driverPayoutsReady, payDriverForJob, markAuthorized, announceJob,
   thing, doneAsk, onlineFavorites, onlineElites, FIRST_DIBS_MINUTES, ELITE_DIBS_MINUTES, NUDGE_1_MIN, NUDGE_2_MIN, openUntil, isDaytime, ownerIds, pushTo, logServerError, driversFor, approvedHandCrew, announceScheduled, announceOpenScheduled, fmtWindow, fmtTime, JOB_KIND, openJobsBlast, testMode, PREVIEW,
-  crewsReady, crewOf, crewStop, payeeOf, paidTo,
+  crewsReady, crewOf, crewStop, payeeOf, paidTo, NOTE_PREFIX, readNote,
 } from "./_lib.js";
 import { randomUUID } from "node:crypto";
 import { readExtras, splitMoney, extraLabel, EXTRA_JOB, partsOpenAt, OFFER_MAX } from "./_extras.js";
@@ -30,7 +30,7 @@ import { snowCheck, autoPlowCheck, askDrivers, askedFor } from "./_weather.js";
 
 const OPEN = ["requested", "scheduled"];
 const NO_STRIPE_OK = ["announce", "tick", "sched-claim", "sched-backout", "sched-checkin", "sched-start", "market", "preview-jobs", "report-issue", "release-job",
-  "arrive", "confirm-done", "dispute", "stay-online", "unassign", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted", "message-sent", "cant-finish", "storm-checkin", "my-payouts", ...CREW_ACTIONS];
+  "arrive", "confirm-done", "dispute", "stay-online", "unassign", "release-payout", "resolve-dispute", "raise", "report-job", "message-drift", "delete-account", "reviews", "driver-card", "take-plow-only", "take-part", "add-extras", "accepted", "message-sent", "cant-finish", "storm-checkin", "my-payouts", "my-notes", "note-seen", ...CREW_ACTIONS];
 const H = 3600e3, MIN = 60e3;
 const FREE_BACKOUT_HOURS = 3;     // drivers can drop a scheduled job for free until 3 hrs before
 const CHECKIN_DEADLINE_MIN = 45;  // ...and must check in by 45 min before the window
@@ -138,6 +138,22 @@ const ACTIONS = {
   // read them directly. Never add phone, email, address or payout fields here.)
   // Driver: everything the owner has marked as paid to me, plus what's finished but not paid yet.
   // Same math as "manual-payouts" in api/admin.js. Only ever returns the signed-in driver's own rows.
+  // Notes from the owner this person hasn't dismissed yet (see reply-report in api/admin.js).
+  async "my-notes"(user) {
+    const { data, error } = await admin.from("app_errors").select("id, created_at, detail").eq("kind", "server").eq("user_id", user.id).like("message", `${NOTE_PREFIX}%`)
+      .gte("created_at", new Date(Date.now() - 30 * 24 * H).toISOString()).order("created_at", { ascending: false }).limit(10);
+    if (error) throw new HttpError(500, error.message);
+    return { notes: (data || []).map((r) => ({ id: r.id, ...readNote(r) })).filter((n) => n.title && !n.seenAt)
+      .map((n) => ({ id: n.id, title: n.title, body: n.body, report: String(n.report || "").replace(/^User report:\s*/, "").slice(0, 160) })) };
+  },
+  async "note-seen"(user, { id }) {
+    const { data: r } = await admin.from("app_errors").select("id, detail").eq("id", Number(id) || 0).eq("kind", "server").eq("user_id", user.id).like("message", `${NOTE_PREFIX}%`).maybeSingle();
+    if (!r) throw new HttpError(404, "Message not found");
+    const { error } = await admin.from("app_errors").update({ detail: JSON.stringify({ ...readNote(r), seenAt: new Date().toISOString() }) }).eq("id", r.id);
+    if (error) throw new HttpError(500, error.message);
+    return { ok: true };
+  },
+
   async "my-payouts"(user) {
     const [log, jobs] = await Promise.all([
       admin.from("manual_payouts").select("id, amount, method, handle, marked_paid_at").eq("driver_id", user.id).order("marked_paid_at", { ascending: false }).limit(1000),

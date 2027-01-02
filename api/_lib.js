@@ -51,6 +51,11 @@ export async function logServerError(where, e, { jobId = null, userId = null } =
   } catch { /* ignore */ }
 }
 
+// Notes from the owner to one person ("that bug is fixed"). Shown once in the app until they tap Got it.
+// Kept in app_errors as server rows, which only the server can write, so nobody can fake one.
+export const NOTE_PREFIX = "Owner note: ";
+export const readNote = (r) => { try { return JSON.parse(r.detail) || {}; } catch { return {}; } };
+
 // Who is calling? Verifies the Supabase session token the app sends.
 export async function requireUser(req) {
   if (!admin) throw new HttpError(503, "Server isn't connected to the database yet");

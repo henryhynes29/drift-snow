@@ -18,12 +18,14 @@ self.addEventListener("push", (event) => {
     requireInteraction: data.sticky !== false,   // job alerts stay on screen until tapped; snow alerts don't
     vibrate: data.sticky === false ? [200, 100, 200] : [400, 200, 400, 200, 400, 200, 400],
     data: { url: data.url || "/" },
+    ...(data.dismiss ? { actions: [{ action: "dismiss", title: "Got it" }] } : {}),   // Android shows the button; iPhones swipe it away
   }));
 });
 
 // Tapping the alert opens (or focuses) DRIFT.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  if (event.action === "dismiss") return;
   const url = (event.notification.data && event.notification.data.url) || "/";
   event.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

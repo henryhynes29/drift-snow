@@ -538,18 +538,33 @@ export function PatternsPanel() {
 }
 const phoneKind = (ua) => (/iPhone/.test(ua || "") ? "iPhone" : /iPad/.test(ua || "") ? "iPad" : /Android/.test(ua || "") ? "Android" : /Macintosh|Windows|CrOS|Linux/.test(ua || "") ? "Computer" : null);
 // Who sent a report or hit an error. Tap a name to open them.
-function ErrorPeople({ g, user }) {
+function ReplySheet({ v, onClose, z }) {
+  const ui = useUi(), nm = v.name || "them", [title, setTitle] = useState("Fixed. Thanks for telling us."), [body, setBody] = useState("The problem you reported is fixed. Close DRIFT and open it again to get the update."), [busy, setBusy] = useState(false);
+  const send = async () => { setBusy(true);
+    try { const r = await api("reply-report", { userId: v.id, report: v.report, title, body }); ui.say(r.sent ? `Sent to ${r.name}'s phone.` : `${r.name} has notifications off. They'll see it next time they open DRIFT.`); v.done?.(); onClose(); }
+    catch (e) { ui.say(`Couldn't send: ${e.message}`, true); setBusy(false); } };
+  return <Sheet title={`Message ${nm}`} sub="A notification on their phone, and a card in DRIFT until they tap Got it" onClose={onClose} z={z}>
+    <p className="o-note" style={{ margin: 0 }}>They reported: “{v.report.replace(/^User report:\s*/, "")}”</p>
+    <label className="o-label">Title<input className="o-in" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} /></label>
+    <label className="o-label">Message<textarea className="o-in" rows={3} value={body} maxLength={180} onChange={(e) => setBody(e.target.value)} /></label>
+    <p className="o-note" style={{ margin: "6px 0 14px" }}>{body.length} of 180</p>
+    <Btn full kind="main" icon="send" busy={busy} disabled={!title.trim() || !body.trim()} onClick={send}>Send</Btn></Sheet>;
+}
+function ErrorPeople({ g, user, reload }) {
   const nav = useNav(), list = g.people || [], more = g.users - list.length;
   if (!list.length) return user ? <p className="o-note" style={{ margin: "10px 0 0" }}>They weren't signed in, so there's no name.</p> : null;
   return <div style={{ marginTop: 10 }}>{list.map((p) => <Row key={p.id} icon={p.driver ? "truck" : "user"} title={p.name || (p.driver == null ? "Name not found" : "No name yet")}
     sub={[p.driver == null ? null : p.driver ? "Driver" : "Customer", p.phone, phoneKind(p.ua)].filter(Boolean).join(" · ")}
     onClick={p.driver == null ? undefined : () => nav.open(p.driver ? "driver" : "customer", { id: p.id, name: p.name })} />)}
+    {user && list.filter((p) => p.driver != null).map((p) => <div key={`r${p.id}`} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 10 }}>
+      <Btn small icon="send" onClick={() => nav.open("reply", { id: p.id, name: p.name, report: g.message, done: reload })}>{p.told ? "Message again" : `Tell ${list.length > 1 ? p.name || "them" : "them"} it's fixed`}</Btn>
+      {p.told && <small style={{ color: p.told.seenAt ? "var(--good)" : "var(--mid)", fontWeight: 600 }}>{p.told.seenAt ? `Seen ${when(p.told.seenAt)}` : `Sent ${when(p.told.at)}, not seen yet`}</small>}</div>)}
     {more > 0 && <p className="o-note" style={{ margin: "6px 0 0" }}>and {plural(more, "more person", "more people")}</p>}</div>;
 }
 export function ErrorsPanel() {
   const [n, setN] = useState(7), [open, setOpen] = useState(null), r = useLoad("errors", { days: n });
   return <div className="o-page" style={{ gap: 12 }}><Seg label="Period" value={n} onChange={(k) => { setN(k); setOpen(null); }} options={[[1, "24 hours"], [7, "7 days"], [30, "30 days"]]} /><p className="o-note" style={{ margin: 0 }}>Look at server errors first. Those are failed charges, payouts and crashes on DRIFT's side. App errors happened on someone's phone.</p>
-    <Loaded r={r} what="errors">{(d) => d.groups.length ? <><p style={{ fontWeight: 600 }}>{plural(d.total, "error")}</p>{d.groups.map((g) => { const k = `${g.kind}|${g.message}`, user = /^User report:/.test(g.message); return <Card key={k}><div className="o-sechead"><Pill v={g.kind === "server" ? ["Server", "bad"] : user ? ["Someone reported this", "info"] : ["App", "warn"]} /><small style={{ color: "var(--mid)" }}>{plural(g.count, "time")} · {plural(g.users, "person", "people")} · last {when(g.lastAt)}</small></div><div style={{ overflowWrap: "anywhere", fontWeight: 500 }}>{user ? g.message.replace(/^User report:\s*/, "") : g.message}</div><ErrorPeople g={g} user={user} /><div style={{ marginTop: 12 }}><Btn small aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>{open === k ? "Hide details" : "Details"}</Btn></div>{open === k && <pre className="o-pre">{[g.sample.url && `Page: ${g.sample.url}`, g.sample.role && `Who: ${g.sample.role}`, g.sample.ua && `Phone: ${g.sample.ua}`, g.sample.detail].filter(Boolean).join("\n\n") || "No more details."}</pre>}</Card>; })}</> : <Card><Empty>No errors in this period.</Empty></Card>}</Loaded></div>;
+    <Loaded r={r} what="errors">{(d) => d.groups.length ? <><p style={{ fontWeight: 600 }}>{plural(d.total, "error")}</p>{d.groups.map((g) => { const k = `${g.kind}|${g.message}`, user = /^User report:/.test(g.message); return <Card key={k}><div className="o-sechead"><Pill v={g.kind === "server" ? ["Server", "bad"] : user ? ["Someone reported this", "info"] : ["App", "warn"]} /><small style={{ color: "var(--mid)" }}>{plural(g.count, "time")} · {plural(g.users, "person", "people")} · last {when(g.lastAt)}</small></div><div style={{ overflowWrap: "anywhere", fontWeight: 500 }}>{user ? g.message.replace(/^User report:\s*/, "") : g.message}</div><ErrorPeople g={g} user={user} reload={r.reload} /><div style={{ marginTop: 12 }}><Btn small aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)}>{open === k ? "Hide details" : "Details"}</Btn></div>{open === k && <pre className="o-pre">{[g.sample.url && `Page: ${g.sample.url}`, g.sample.role && `Who: ${g.sample.role}`, g.sample.ua && `Phone: ${g.sample.ua}`, g.sample.detail].filter(Boolean).join("\n\n") || "No more details."}</pre>}</Card>; })}</> : <Card><Empty>No errors in this period.</Empty></Card>}</Loaded></div>;
 }
 
 // ---------- one search for everything ----------
@@ -566,4 +581,4 @@ function FindSheet({ v, onClose, z }) {
     {none && <Empty>Nothing matches “{q.trim()}”.{o.customers.error || o.drivers.error || o.jobs.error ? " Some lists didn't load, so this may be incomplete." : ""}</Empty>}{cut && <p className="o-note" style={{ marginTop: 12 }}>Showing the first 8 of each. Keep typing to narrow it down.</p>}</Sheet>;
 }
 
-const SHEETS = { find: FindSheet, job: JobSheet, photos: PhotosSheet, refund: RefundSheet, issue: IssueSheet, dispute: DisputeSheet, held: HeldSheet, double: DoubleSheet, driver: DriverSheet, company: CompanySheet, customer: CustomerSheet, message: MessageSheet };
+const SHEETS = { find: FindSheet, job: JobSheet, photos: PhotosSheet, refund: RefundSheet, issue: IssueSheet, dispute: DisputeSheet, held: HeldSheet, double: DoubleSheet, driver: DriverSheet, company: CompanySheet, customer: CustomerSheet, message: MessageSheet, reply: ReplySheet };
