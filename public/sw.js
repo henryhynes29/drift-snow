@@ -15,6 +15,7 @@ self.addEventListener("push", (event) => {
     badge: "/icon-192.png",
     tag: data.tag || "drift",
     renotify: true,
+    silent: false,   // ask for sound out loud, instead of leaving it to the phone's default
     requireInteraction: data.sticky !== false,   // job alerts stay on screen until tapped; snow alerts don't
     vibrate: data.sticky === false ? [200, 100, 200] : [400, 200, 400, 200, 400, 200, 400],
     data: { url: data.url || "/" },

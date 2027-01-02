@@ -166,6 +166,6 @@ export async function localAlert(title, body, force = false) {
     if (!force && !document.hidden) return;
     const reg = await getReg();
     reg?.showNotification(title, { body, icon: "/icon-192.png", badge: "/icon-192.png", tag: "offer",
-      renotify: true, requireInteraction: true, vibrate: [600, 250, 600, 250, 600] });
+      renotify: true, silent: false, requireInteraction: true, vibrate: [600, 250, 600, 250, 600] });
   } catch { /* ignore */ }
 }
