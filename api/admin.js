@@ -699,10 +699,16 @@ const ACTIONS = {
     for (const r of rows) {
       const k = `${r.kind}|${r.message}`;
       const g = (groups[k] ||= { kind: r.kind, message: r.message, count: 0, users: new Set(), lastAt: r.created_at, firstAt: r.created_at, sample: r });
-      g.count += 1; if (r.user_id) g.users.add(r.user_id); g.firstAt = r.created_at;
+      g.count += 1; if (r.user_id && !g.users.has(r.user_id)) { g.users.add(r.user_id); (g.phones ||= {})[r.user_id] = r.ua; } g.firstAt = r.created_at;
     }
+    // Names, so the owner can see who sent a report or hit an error. First 5 per group.
+    const ids = [...new Set(Object.values(groups).flatMap((g) => [...g.users].slice(0, 5)))], byId = {};
+    for (let i = 0; i < ids.length; i += 100) {
+      for (const p of await all("profiles", "id, name, email, phone, is_driver", (q) => q.in("id", ids.slice(i, i + 100))).catch(() => [])) byId[p.id] = p;
+    }
+    const person = (g, id) => { const p = byId[id]; return { id, name: p?.name || p?.email || null, phone: p?.phone || null, driver: p ? !!p.is_driver : null, ua: g.phones?.[id] || null }; };
     return { days: n, total: rows.length,
-      groups: Object.values(groups).map((g) => ({ ...g, users: g.users.size,
+      groups: Object.values(groups).map((g) => ({ ...g, phones: undefined, users: g.users.size, people: [...g.users].slice(0, 5).map((id) => person(g, id)),
         sample: { detail: g.sample.detail, url: g.sample.url, ua: g.sample.ua, role: g.sample.role } }))
         .sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt)) };
   },

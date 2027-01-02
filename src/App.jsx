@@ -7286,7 +7286,6 @@ function DriverAlertsCard() {
     setBusy(false);
   };
   const testRing = () => {
-    unlockRinger();
     // Always clear any pending auto-stop first, so a stale timer can't kill a new ring.
     clearTimeout(testTimer.current);
     if (testing) { stopRing(); setTesting(false); return; }
@@ -7301,7 +7300,7 @@ function DriverAlertsCard() {
       <div style={{ font: `600 15px ${FB}`, color: C.ice }}>Job alerts</div>
       <div style={{ ...row, borderTop: "none", paddingTop: 8 }}>
         <span style={{ color: C.amber, display: "flex" }}><Icon e="bell" s={18} /></span>
-        <div style={{ flex: 1, font: `400 13.5px/1.4 ${FB}`, color: C.mist }}>Rings and vibrates for new jobs while DRIFT is open. Your screen stays on while you're online.</div>
+        <div style={{ flex: 1, font: `400 13.5px/1.4 ${FB}`, color: C.mist }}>{testing ? "Ringing now. Can't hear it? Turn your volume up and check silent mode." : "Rings and vibrates for new jobs while DRIFT is open. Your screen stays on while you're online."}</div>
         <button onClick={testRing} style={small}>{testing ? "Stop" : "Test ring"}</button>
       </div>
       {!installed && (
@@ -7314,7 +7313,7 @@ function DriverAlertsCard() {
       <div style={row}>
         <span style={{ color: pushOn ? C.push : C.mist, display: "flex" }}><Icon e={pushOn ? "checkfill" : "mobile"} s={18} /></span>
         <div style={{ flex: 1, font: `400 13.5px/1.4 ${FB}`, color: C.mist }}>
-          {pushOn ? "Alerts when DRIFT is closed are on for this phone."
+          {pushOn ? "Alerts when DRIFT is closed are on for this phone. No sound on them? In your phone's settings, open Notifications, then DRIFT, and turn on Sounds."
             : canPush ? "Get a notification for new jobs even when DRIFT is closed."
             : isIOS() && !installed ? "On iPhone, add DRIFT to your Home Screen first to get alerts when it's closed."
             : "This browser can't show alerts when DRIFT is closed."}</div>
