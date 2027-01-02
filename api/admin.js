@@ -4,7 +4,7 @@
 // (comma-separated). Everyone else gets 403, even if signed in.
 // Uses the service-role key, so it can read across all accounts — which is
 // exactly why every action checks the owner list first.
-import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo, testMode, announceMissed, PREVIEW, crewsReady, crewOf, payeeOf, paidTo } from "./_lib.js";
+import { admin, stripe, HttpError, requireUser, readJson, send, driverPayoutsReady, getProfile, driverLevel, pushTo, testMode, announceMissed, PREVIEW, NOTE_PREFIX, readNote, crewsReady, crewOf, payeeOf, paidTo } from "./_lib.js";
 import { isHandCrew } from "./_crew.js";
 import { clearCrew } from "./_company.js";
 import { forecastSnow, sendSnowAlert, askedFor } from "./_weather.js";
@@ -693,8 +693,14 @@ const ACTIONS = {
   // ---------- errors: app crashes and failed charges/payouts, grouped ----------
   async errors({ days } = {}) {
     const n = Math.min(Math.max(Number(days) || 7, 1), 30);
+    const since = new Date(Date.now() - n * 864e5).toISOString();
     const rows = await all("app_errors", "id, created_at, kind, user_id, role, message, detail, url, ua",
-      (q) => q.gte("created_at", new Date(Date.now() - n * 864e5).toISOString()).order("created_at", { ascending: false }).limit(1000));
+      (q) => q.gte("created_at", since).not("message", "like", `${NOTE_PREFIX}%`).order("created_at", { ascending: false }).limit(1000));
+    // What the owner already told each person about their report (newest first).
+    const notes = await all("app_errors", "created_at, user_id, detail",
+      (q) => q.eq("kind", "server").like("message", `${NOTE_PREFIX}%`).gte("created_at", since).order("created_at", { ascending: false }).limit(500)).catch(() => []);
+    const told = {};
+    for (const r of notes) { const d = readNote(r); told[`${r.user_id}|${d.report}`] ||= { at: r.created_at, seenAt: d.seenAt || null }; }
     const groups = {};
     for (const r of rows) {
       const k = `${r.kind}|${r.message}`;
@@ -706,11 +712,26 @@ const ACTIONS = {
     for (let i = 0; i < ids.length; i += 100) {
       for (const p of await all("profiles", "id, name, email, phone, is_driver", (q) => q.in("id", ids.slice(i, i + 100))).catch(() => [])) byId[p.id] = p;
     }
-    const person = (g, id) => { const p = byId[id]; return { id, name: p?.name || p?.email || null, phone: p?.phone || null, driver: p ? !!p.is_driver : null, ua: g.phones?.[id] || null }; };
+    const person = (g, id) => { const p = byId[id]; return { id, name: p?.name || p?.email || null, phone: p?.phone || null, driver: p ? !!p.is_driver : null, ua: g.phones?.[id] || null, told: told[`${id}|${g.message}`] || null }; };
     return { days: n, total: rows.length,
       groups: Object.values(groups).map((g) => ({ ...g, phones: undefined, users: g.users.size, people: [...g.users].slice(0, 5).map((id) => person(g, id)),
         sample: { detail: g.sample.detail, url: g.sample.url, ua: g.sample.ua, role: g.sample.role } }))
         .sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt)) };
+  },
+
+  // Answer someone's bug report: a notification on their phone, plus a card in the app until they tap Got it.
+  async "reply-report"({ userId, report, title, body }) {
+    const t = String(title || "").trim().slice(0, 80), b = String(body || "").trim().slice(0, 180), rep = String(report || "").slice(0, 500);
+    if (!t || !b) throw new HttpError(400, "Add a title and a message");
+    if (!userId || !rep.startsWith("User report:")) throw new HttpError(400, "Pick a report to answer");
+    const [row] = await all("app_errors", "id", (q) => q.eq("user_id", userId).eq("message", rep).limit(1));
+    const [p] = await all("profiles", "id, name, email, is_driver", (q) => q.eq("id", userId));
+    if (!row || !p) throw new HttpError(404, "Couldn't find who sent that report");
+    const { error } = await admin.from("app_errors").insert({ kind: "server", message: `${NOTE_PREFIX}${t}`, user_id: p.id, detail: JSON.stringify({ title: t, body: b, report: rep }) });
+    if (error) throw new HttpError(500, error.message);
+    // Held up to 3 days if their phone is off. The card in the app reaches them either way.
+    const sent = await pushTo([p.id], { title: t, body: b, url: p.is_driver ? "/?driver=1" : "/", tag: `note-${p.id}`, sticky: false, dismiss: true }, { ttl: 3 * 86400 });
+    return { ok: true, sent, name: p.name || p.email || "They" };
   },
 
   // ---------- who was active each day + the booking funnel ----------

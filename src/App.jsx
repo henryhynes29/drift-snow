@@ -17,7 +17,7 @@ import { PREVIEW, PREVIEW_NOTE } from "./lib/preview.js";
 import { recordLegalAcceptance, loadProperties, saveProperties, propertiesFromJobs, withPropertyIds, newPropertyId, myActivePlows, myUnfinishedBookings, rateJob, pushDriverLocation, driverHeartbeat, customerHeartbeat, loadReferral, recordReferral, setAutoPlow, subscribeToDriverLocation, createJobFromOrder, patchJob, sendMessage, subscribeToMessages, loadMessages,
   updateMyProfile, loadMyAcceptances, rowToOrder, fetchJob, listOpenJobs, listLiveBoard, listScheduledJobs, myScheduledJobs, listMyQueue, queuePosition, lastCompletedJob, subscribeOpenJobs, claimJob, claimRescue, getProfile, driverCards, profileToDriver, setDriverStatus, becomeDriver, cancelJob, expireJob, subscribeToJob, loadActiveJob, loadUnseenReceipt, myRating, loadAccountStats, loadReviews, listFavorites, addFavorite, removeFavorite, setSnowAlerts, listRegulars, driverYear, saveJobMiles } from "./lib/db.js";
 import { STRIPE_ENABLED, STRIPE_PK, CONNECT_ENABLED, getStripe, startHold, holdSavedCard, pickCard, listCards, confirmHold, cancelJobPaid, completeJobPaid, arriveAtJob, confirmJobDone, disputeJob, stayOnline, releasePayout, tipJob, connectSession, connectStatus, connectDashboard, authedFetch, announceJob,
-  crewSignup, crew, crewInvite, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, takePlowOnly, takePart, addExtras, tellAccepted, messageSent, reportJobProblem, messageDrift, deleteMyAccount, cantFinish, stormCheckin, fetchMyPayouts } from "./lib/payments.js";
+  crewSignup, crew, crewInvite, schedClaim, schedBackout, schedCheckin, schedStart, schedTick, previewJobs, reportIssue, marketStats, raiseOffer, takePlowOnly, takePart, addExtras, tellAccepted, messageSent, reportJobProblem, messageDrift, deleteMyAccount, cantFinish, stormCheckin, fetchMyPayouts, fetchMyNotes, markNoteSeen } from "./lib/payments.js";
 import { LEVELS, driverLevel, nextLevel, mileageRate, reliabilityTier, RELIABILITY } from "./lib/levels.js";
 import { uploadDriverDoc, myDriverDocs, driverDocsOrNull, signedUrl, uploadIssuePhoto, uploadRigPhoto } from "./lib/photos.js";
 import { unlockRinger, startRing, stopRing, keepAwake, isStandalone, isIOS, canPromptInstall, promptInstall,
@@ -3505,6 +3505,46 @@ function ChatLinkSheet() {
       <JobChat key={chat.id} jobId={chat.id} senderId={state.userId} peerName={chat.peer} seed={[]} />
       <Btn full kind="ghost" onClick={() => setChat(null)} style={{ marginTop: 12 }}>Close</Btn>
     </Sheet>
+  );
+}
+
+// A note from the owner ("the bug you reported is fixed"). Sits at the top of the app until they tap Got it.
+// Stays under job offers and open sheets, so it never covers a new job.
+function OwnerNote() {
+  const { state } = useStore();
+  const [notes, setNotes] = useState([]);
+  const last = useRef(0), gone = useRef(new Set());
+  useEffect(() => {
+    setNotes([]); last.current = 0;
+    if (!isLive(state)) return;
+    let on = true;
+    const check = () => {
+      if (document.hidden || Date.now() - last.current < 15e3) return;
+      last.current = Date.now();
+      fetchMyNotes().then((r) => { if (on) setNotes((r.notes || []).filter((n) => !gone.current.has(n.id))); }).catch(() => {});
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    const tapped = (e) => { if (e.data?.type === "open") { last.current = 0; check(); } };
+    navigator.serviceWorker?.addEventListener("message", tapped);
+    return () => { on = false; document.removeEventListener("visibilitychange", check); navigator.serviceWorker?.removeEventListener("message", tapped); };
+  }, [state.userId]);
+  const n = notes[0];
+  if (!n) return null;
+  const close = () => { gone.current.add(n.id); setNotes((l) => l.filter((x) => x.id !== n.id)); markNoteSeen(n.id).catch(() => {}); };
+  return (
+    <div role="status" style={{ position: "fixed", top: "calc(env(safe-area-inset-top) + 10px)", left: 12, right: 12, maxWidth: 416, margin: "0 auto", zIndex: 35,
+      background: C.night2, border: `1px solid ${C.line}`, borderRadius: 18, padding: 16, boxShadow: E.high, animation: "fadeIn .25s ease" }}>
+      <div style={{ display: "flex", gap: 12 }}>
+        <span style={{ color: C.good, display: "flex", flexShrink: 0, marginTop: 1 }}><Icon e="checkfill" s={22} /></span>
+        <div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+          <div style={{ font: `600 16px/1.3 ${FB}`, color: C.ice }}>{n.title}</div>
+          <div style={{ font: `400 14.5px/1.45 ${FB}`, color: C.mist, marginTop: 4 }}>{n.body}</div>
+          {n.report && <div style={{ font: `400 13px/1.4 ${FB}`, color: C.mistDim, marginTop: 8 }}>You told us: “{n.report}”</div>}
+        </div>
+      </div>
+      <Btn full onClick={close} style={{ marginTop: 14 }}>Got it</Btn>
+    </div>
   );
 }
 
@@ -10514,6 +10554,7 @@ function Shell({ startEntered = false }) {
           <Toast msg={state.toast} />
           {!inSetup && !(state.role === "rider" && state.order?.state === "arrived_done") && <FloatingBugButton />}
           <ChatLinkSheet />
+          <OwnerNote />
           {notifOpen && <NotificationSheet onClose={() => setNotifOpen(false)} />}
         </div>
       </div>

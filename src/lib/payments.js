@@ -49,6 +49,9 @@ async function pay(action, body) {
 export const fetchDriverCards = (driverIds) => pay("driver-card", { driverIds });
 // Driver: what DRIFT has paid me, all time. -> { paid, unpaid, payouts: [{ id, amount, method, handle, at }] }
 export const fetchMyPayouts = () => pay("my-payouts");
+// Notes from DRIFT to this person ("the bug you reported is fixed").
+export const fetchMyNotes = () => pay("my-notes");
+export const markNoteSeen = (id) => pay("note-seen", { id });
 // Customer: hold the card for a posted offer. -> { clientSecret, amount } | { required:false } | { alreadyAuthorized }
 export const startHold = (jobId) => pay("hold", { jobId });
 // Customer: one-tap booking. Holds the saved card named on the button, for the total on the button.
