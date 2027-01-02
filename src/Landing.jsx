@@ -339,56 +339,60 @@ function PressLine() {
     </div>
   );
 }
-function PressBand() {
+// Four plain promises under the address box. Each one is already on the FAQ page and in the terms.
+const PROMISES = [
+  ["check", "Cancel free", "Until your driver arrives"],
+  ["receipt", "The price you book is the price", "No surge, even in a big storm"],
+  ["camera", "Before and after photos", "On every job"],
+  ["warning", "Something wrong or damaged?", "Report it within 48 hours with photos and we'll look into it"],
+];
+function Promises() {
   return (
-    <div style={{ borderTop: `1px solid ${L.line}`, borderBottom: `1px solid ${L.line}`, background: L.bg2, position: "relative", overflow: "hidden" }}>
-      {/* faint amber glow for a touch of warmth */}
-      <div aria-hidden style={{ position: "absolute", inset: 0, background: `radial-gradient(60% 120% at 15% 0%, ${L.amber}0E, transparent 60%)`, pointerEvents: "none" }} />
-      <div className="lp-press" style={{ position: "relative", maxWidth: 1120, margin: "0 auto", padding: "40px 22px",
-        display: "grid", gridTemplateColumns: "auto 1fr", gap: 40, alignItems: "center" }}>
-        {/* left rail: the label */}
-        <div className="lp-press-rail" style={{ display: "flex", flexDirection: "column", gap: 6, borderRight: `1px solid ${L.line}`, paddingRight: 36 }}>
-          <span style={{ font: `700 11px ${MONO}`, letterSpacing: ".18em", textTransform: "uppercase", color: L.amber }}>In the news</span>
-          <span style={{ font: `900 34px/0.95 ${DISPLAY}`, letterSpacing: ".01em", color: L.ice, textTransform: "uppercase" }}>As seen<br className="lp-press-br" /><span className="lp-press-on"> on</span></span>
-          <span style={{ font: `400 12px ${BODY}`, color: L.mist, marginTop: 4 }}>Launched Dec&nbsp;2026 · Twin&nbsp;Ports</span>
-        </div>
-        {/* right: outlet quote cards */}
-        <div className="lp-press-cards" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-          {PRESS.map(({ outlet, quote, href }) => (
-            <a key={outlet} href={href} target="_blank" rel="noopener" className="lp-press-card"
-              aria-label={`Read the ${outlet} story about DRIFT`}
-              style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 14, textDecoration: "none",
-                padding: "20px 20px 18px", borderRadius: 16, border: `1px solid ${L.line}`, background: L.panel, transition: "border-color .2s, transform .15s" }}>
-              <p style={{ margin: 0, font: `400 15px/1.5 ${BODY}`, color: L.ice }}>
-                <span style={{ color: L.amber, font: `900 20px ${DISPLAY}`, marginRight: 2 }}>“</span>{quote}”
-              </p>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                <span style={{ font: `900 16px ${DISPLAY}`, letterSpacing: ".03em", color: L.ice }}>{outlet}</span>
-                <span style={{ font: `600 12px ${BODY}`, color: L.mist }}>Read story →</span>
-              </span>
-            </a>
-          ))}
-        </div>
+    <div id="promises" style={{ borderTop: `1px solid ${L.line}`, borderBottom: `1px solid ${L.line}`, background: L.bg2 }}>
+      <div className="lp-promises" style={{ maxWidth: 1120, margin: "0 auto", padding: "26px 22px", display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 22 }}>
+        {PROMISES.map(([ic, t, d]) => (
+          <div key={t} style={{ display: "flex", gap: 13, alignItems: "flex-start" }}>
+            <span style={{ width: 38, height: 38, borderRadius: 11, flexShrink: 0, display: "grid", placeItems: "center", background: L.amber, color: L.cream }}><EmojiIcon e={ic} s={19} /></span>
+            <div><div style={{ font: `600 16px/1.3 ${BODY}`, color: L.ice }}>{t}</div>
+              <div style={{ font: `400 14.5px/1.45 ${BODY}`, color: L.mist, marginTop: 2 }}>{d}</div></div>
+          </div>
+        ))}
       </div>
     </div>
   );
 }
 
-function ProofBar() {
-  const items = [["receipt", "No contracts", "Pay per storm, only when it's done"], ["pin", "6 towns", "Duluth to Superior to Cloquet"],
-    ["camera", "Photo proof", "Before and after on every receipt"], ["pickup", "Local operators", "Neighbors with plows, not a call center"]];
+// Who's behind it. TODO before going live: a real photo and a real business number.
+function Founder() {
   return (
-    <div style={{ borderTop: `1px solid ${L.line}`, borderBottom: `1px solid ${L.line}`, background: L.bg2 }}>
-      <div className="lp-proof" style={{ maxWidth: 1120, margin: "0 auto", padding: "0 22px", display: "grid", gridTemplateColumns: `repeat(${items.length},1fr)` }}>
-        {items.map(([ic, t, d], i) => (
-          <div key={t} style={{ display: "flex", gap: 12, alignItems: "flex-start", padding: "24px 18px 24px", paddingLeft: i ? 18 : 0, borderLeft: i ? `1px solid ${L.line}` : "none" }}>
-            <span style={{ color: L.amber, marginTop: 1, flexShrink: 0 }}><EmojiIcon e={ic} s={19} /></span>
-            <div><div style={{ font: `600 15px/1.3 ${BODY}`, color: L.ice }}>{t}</div>
-              <div style={{ font: `400 13.5px/1.45 ${BODY}`, color: L.mist, marginTop: 3 }}>{d}</div></div>
-          </div>
-        ))}
+    <Section id="henry" style={{ paddingTop: 40 }}>
+      <div className="lp-founder rv" style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 32, alignItems: "center", background: L.panel, border: `1px solid ${L.line}`, borderRadius: 24, padding: 24 }}>
+        <div role="img" aria-label="Photo goes here" style={{ aspectRatio: "1.15", borderRadius: 18, border: `2px dashed ${L.amber}88`, background: L.bg2, display: "grid", placeItems: "center", textAlign: "center", font: `600 15px/1.4 ${BODY}`, color: L.amber }}>Your photo here<br />outside, with snow</div>
+        <div>
+          <h2 style={{ ...H2, fontSize: "clamp(30px,4vw,42px)" }}>I'm Henry. I built DRIFT here in Duluth.</h2>
+          <p style={{ font: `400 17px/1.55 ${BODY}`, color: L.mist, margin: "14px 0 20px" }}>I grew up here and serve in the Minnesota Army National Guard. Questions, or something not right with your plow? Text me. You'll get me, not a call center.</p>
+          <a href="sms:+12185550100" className="lp-btn" style={{ display: "inline-flex", alignItems: "center", gap: 10, minHeight: 52, padding: "0 24px", borderRadius: 999, background: L.amber, color: L.cream, textDecoration: "none", font: `600 17px ${BODY}` }}><EmojiIcon e="chat" s={19} /> Text (218) 555-0100</a>
+        </div>
       </div>
-    </div>
+    </Section>
+  );
+}
+
+// Email-only storm heads-up for people who aren't ready to map a driveway. TODO: saving and sending aren't built.
+function StormAlerts() {
+  const [msg, setMsg] = useState("");
+  return (
+    <Section id="storm" style={{ paddingTop: 20 }}>
+      <form className="rv" onSubmit={(e) => { e.preventDefault(); setMsg("Test version: nothing was saved."); }} style={{ maxWidth: 620, margin: "0 auto", textAlign: "center" }}>
+        <h2 style={{ ...H2, fontSize: "clamp(30px,4vw,42px)" }}>No snow yet?</h2>
+        <p style={{ font: `400 17px/1.55 ${BODY}`, color: L.mist, margin: "10px 0 18px" }}>We'll email you before the next real storm, so you can book ahead of the rush.</p>
+        <div className="lp-storm" style={{ display: "flex", gap: 10 }}>
+          <input type="email" required placeholder="Your email" aria-label="Your email" autoComplete="email" style={{ flex: 1, minWidth: 0, boxSizing: "border-box", height: 56, padding: "0 18px", borderRadius: 16, background: L.panel, border: `1.5px solid ${L.lineHard}`, color: L.ice, font: `400 17px ${BODY}` }} />
+          <Btn big style={{ background: L.night, color: L.cream, height: 56 }}>Email me</Btn>
+        </div>
+        <div aria-live="polite" style={{ font: `400 14px/1.5 ${BODY}`, color: L.mist, marginTop: 10 }}>{msg || "Storm emails only. Unsubscribe anytime."}</div>
+      </form>
+    </Section>
   );
 }
 
@@ -819,31 +823,6 @@ const SERVICES = [
   ["car", "Car dig-outs", "Car dig-outs", "Freed from the berm the city plow left behind your car.", "Flat price", "car-dig-out-duluth"],
   ["battery", "Jump-starts", "Jump-starts", "Dead battery at -20°? A driver nearby can get you going.", "Flat price", "jump-start-duluth"],
 ];
-function ServicesTabs() {
-  const [tab, setTab] = useState(0);
-  const [ic, label, title, desc, price, slug] = SERVICES[tab];
-  return (
-    <div className="rv">
-      <div className="lp-tabrow" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4, marginBottom: 16 }}>
-        {SERVICES.map(([, lbl], k) => (
-          <button key={lbl} onClick={() => setTab(k)} aria-pressed={tab === k} className="lp-tab" style={{ flex: "none", whiteSpace: "nowrap",
-            font: `600 14px ${BODY}`, padding: "9px 17px", borderRadius: 999, cursor: "pointer",
-            border: `1px solid ${tab === k ? L.ice : L.lineHard}`, background: tab === k ? L.ice : L.panel, color: tab === k ? L.cream : L.mist }}>{lbl}</button>
-        ))}
-      </div>
-      <a href={`/${slug}/`} key={tab} className="lp-svc" style={{ position: "relative", overflow: "hidden", display: "block", textDecoration: "none", color: "inherit",
-        borderRadius: 22, padding: "26px 24px", minHeight: 170, background: L.panel, border: `1px solid ${L.line}`, animation: "lp-fadeUp .3s ease" }}>
-        <svg aria-hidden viewBox="0 0 200 200" style={{ position: "absolute", right: -30, bottom: -30, width: 180, opacity: .06 }}>
-          <g fill="none" stroke="#2F6E57" strokeWidth="2"><path d="M0 100 Q50 60 100 100 T200 80" /><path d="M0 130 Q50 90 100 130 T200 110" /><path d="M0 70 Q50 30 100 70 T200 50" /></g></svg>
-        <span style={{ width: 48, height: 48, borderRadius: 13, display: "grid", placeItems: "center", background: L.amber, color: L.cream, marginBottom: 14 }}>
-          <EmojiIcon e={ic} s={25} /></span>
-        <h3 style={{ ...H3, fontSize: 23 }}>{title}</h3>
-        <p style={{ font: `400 15px/1.5 ${BODY}`, color: L.mist, margin: "6px 0 0", maxWidth: 360 }}>{desc}</p>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 14, font: `600 13.5px ${BODY}`, color: L.amber }}>{price} <span aria-hidden>→</span></div>
-      </a>
-    </div>
-  );
-}
 
 // ============================================================
 export default function Landing({ onStart, onLegal }) {
@@ -990,9 +969,18 @@ export default function Landing({ onStart, onLegal }) {
           .lp-press-rail>span:nth-child(2){font-size:22px!important}
           .lp-press-cards{grid-template-columns:1fr!important}
           .lp-nav-links{display:none!important}
+          .lp-promises{grid-template-columns:1fr 1fr!important}
+          .lp-how{grid-template-columns:1fr!important}
+          .lp-founder{grid-template-columns:1fr!important}
         }
         @media(max-width:640px){
-          .lp-section{padding:58px 20px!important}
+          .lp-promises{grid-template-columns:1fr!important;gap:16px!important}
+          .lp-founder{padding:16px!important;gap:20px!important}
+          .lp-storm{flex-direction:column}
+          .lp-storm>input{flex:none!important;width:100%}
+          .lp-founder>div[role=img]{aspect-ratio:1.9!important}
+          .lp-dcol-r{display:none!important}
+          .lp-section{padding:42px 20px!important}
           .lp-steps{grid-template-columns:1fr!important}
           .lp-svcs{grid-template-columns:1fr 1fr!important}
           .lp-svc-hero{grid-column:1 / -1!important}
@@ -1059,7 +1047,7 @@ export default function Landing({ onStart, onLegal }) {
             <path d="M0 150 Q120 95 240 140 T520 110" /><path d="M0 185 Q120 130 240 175 T520 145" />
             <path d="M0 115 Q120 60 240 105 T520 75" /><path d="M0 220 Q120 165 240 210 T520 180" /><path d="M0 255 Q120 200 240 245 T520 215" /></g>
         </svg>
-        <div className="lp-hero" style={{ position: "relative", zIndex: 2, maxWidth: 1120, margin: "0 auto", padding: "64px 22px 80px" }}>
+        <div className="lp-hero" style={{ position: "relative", zIndex: 2, maxWidth: 1120, margin: "0 auto", padding: "64px 22px 44px" }}>
           {/* The tagline is part of the h1 so search engines see the service and the towns in the main heading. */}
           <h1 style={{ margin: 0, fontSize: "inherit", fontWeight: "inherit" }}>
           <PlowedHeadline />{" "}
@@ -1070,32 +1058,27 @@ export default function Landing({ onStart, onLegal }) {
           <MapStart onStart={onStart} />
           <PressLine />
           <div style={{ display: "flex", justifyContent: "center" }}><ForecastStrip /></div>
-          <div style={{ marginTop: 64 }}><PhoneDemo /></div>
         </div>
       </header>
 
-      {/* ============ PRESS / AS SEEN ON ============ */}
-      <PressBand />
+      <Promises />
 
-      {/* ============ PROMISES ============ */}
-      <ProofBar />
+      {/* ============ REVIEWS (hidden until real quotes are added) ============ */}
+      <Reviews />
 
       {/* ============ HOW IT WORKS ============ */}
       <Section id="how" kicker="How it works" title={<>Flurry to <span style={{ color: L.amber }}>cleared</span> in four taps.</>}
         lead="Set your place up once. After that, every storm is one tap away.">
-        <div className="lp-steps" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, position: "relative" }}>
-          {STEPS.map(([ic, t, d], k) => (
-            <div key={t} className="lp-step rv" style={{ position: "relative", background: L.panel, border: `1px solid ${L.line}`, borderRadius: 20,
-              padding: "22px 22px 26px", transitionDelay: `${k * 70}ms` }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span style={{ width: 42, height: 42, borderRadius: 12, background: `${L.amber}14`, border: `1px solid ${L.amber}38`,
-                  display: "grid", placeItems: "center" }}><EmojiIcon e={ic} s={21} color={L.amber} /></span>
-                <span style={{ font: `500 13px ${BODY}`, color: L.dim }}>Step {k + 1}</span>
-              </div>
-              <h3 className="lp-step-h" style={{ ...H3, margin: "40px 0 8px" }}>{t}</h3>
-              <p style={{ margin: 0, color: L.mist, font: `400 15px/1.55 ${BODY}` }}>{d}</p>
-            </div>
-          ))}
+        <div className="lp-how" style={{ display: "grid", gridTemplateColumns: "360px 1fr", gap: 48, alignItems: "center" }}>
+          <PhoneDemo />
+          <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {STEPS.map(([ic, t, d]) => (
+              <li key={t} style={{ display: "flex", gap: 16, padding: "18px 0", borderBottom: `1px solid ${L.line}` }}>
+                <span style={{ width: 42, height: 42, flexShrink: 0, borderRadius: 12, background: `${L.amber}14`, border: `1px solid ${L.amber}38`, display: "grid", placeItems: "center" }}><EmojiIcon e={ic} s={21} color={L.amber} /></span>
+                <div><h3 style={{ ...H3, margin: "2px 0 4px" }}>{t}</h3><p style={{ margin: 0, color: L.mist, font: `400 15.5px/1.5 ${BODY}` }}>{d}</p></div>
+              </li>
+            ))}
+          </ol>
         </div>
       </Section>
 
@@ -1149,13 +1132,9 @@ export default function Landing({ onStart, onLegal }) {
         </div>
       </Section>
 
-      {/* ============ SERVICES ============ */}
-      <Section kicker="Services" title="Built for the whole storm." lead="Plowing comes first, with backup for everything else a Duluth winter throws at you.">
-        <ServicesTabs />
-      </Section>
+      <StormAlerts />
 
-      {/* ============ REVIEWS (hidden until real quotes are added) ============ */}
-      <Reviews />
+      <Founder />
 
       {/* ============ DRIVERS (pine room with depth + earnings tile) ============ */}
       <section className="lp-section" style={{ padding: "72px 22px 84px" }}>
@@ -1234,23 +1213,6 @@ export default function Landing({ onStart, onLegal }) {
         )}
       </Section>
 
-      {/* ============ LOCAL KNOW-HOW (guides) ============ */}
-      <Section kicker="Duluth winter, handled" title="Know the rules. Skip the ticket." style={{ paddingTop: 40 }}
-        lead="Duluth gives you 24 hours to clear your sidewalk, moves cars for snow emergencies and gets around 90 inches of snow a winter. Here's what to know.">
-        <div className="lp-guides rv" style={{ display: "flex", gap: 14, overflowX: "auto", paddingBottom: 8, scrollSnapType: "x mandatory" }}>
-          {GUIDE_PAGES.map(([t, slug, d]) => (
-            <a key={slug} href={`/${slug}/`} className="lp-svc lp-gcard" style={{ flex: "none", width: 268, scrollSnapAlign: "start", display: "block", textDecoration: "none", color: "inherit", borderRadius: 18, padding: "22px 20px",
-              background: L.panel, border: `1px solid ${L.line}` }}>
-              <div style={{ font: `600 10px ${MONO}`, letterSpacing: ".1em", textTransform: "uppercase", color: L.amber }}>Local guide</div>
-              <h3 style={{ ...H3, fontSize: 18, margin: "10px 0 8px" }}>{t}</h3>
-              <p style={{ font: `400 14px/1.5 ${BODY}`, color: L.mist, margin: "0 0 14px" }}>{d}</p>
-              <span style={{ font: `600 14px ${BODY}`, color: L.amber }}>Read the guide →</span>
-            </a>
-          ))}
-        </div>
-        <div style={{ marginTop: 18 }}><a href="/learn/" className="lp-chip">Visit the learning center <span aria-hidden>→</span></a></div>
-      </Section>
-
       {/* ============ FAQ ============ */}
       <Section kicker="FAQ" title="Questions, answered." style={{ paddingTop: 40 }}>
         <div className="rv" style={{ maxWidth: 820, borderTop: `1px solid ${L.lineHard}` }}>
@@ -1272,25 +1234,10 @@ export default function Landing({ onStart, onLegal }) {
           })}
         </div>
         <div style={{ marginTop: 22 }}><a href="/faq/" className="lp-chip">See all questions <span aria-hidden>→</span></a></div>
-      </Section>
-
-      {/* ============ FINAL CTA ============ */}
-      <section style={{ padding: "8px 22px 96px" }}>
-        <div className="lp-cta rv" style={{ position: "relative", overflow: "hidden", maxWidth: 1120, margin: "0 auto", borderRadius: 28,
-          background: `radial-gradient(80% 120% at 100% 0%, ${L.gold}22, transparent 55%), linear-gradient(165deg, #24493A, ${L.night} 55%, ${L.night2})`,
-          border: `1px solid ${L.night}`, padding: "64px 56px", boxSizing: "border-box", display: "grid", gridTemplateColumns: "1.3fr .7fr", gap: 40, alignItems: "end" }}>
-          <div>
-            <div style={{ font: `600 11px ${MONO}`, letterSpacing: ".16em", textTransform: "uppercase", color: L.gold, marginBottom: 14 }}>Before the next storm</div>
-            <h2 style={{ font: `900 clamp(38px,6vw,60px)/.92 ${DISPLAY}`, textTransform: "uppercase", color: L.cream }}>Snow's coming.<br /><span style={{ color: L.gold }}>Beat the rush.</span></h2>
-            <p style={{ color: "rgba(244,241,234,.75)", font: `400 18px/1.55 ${BODY}`, margin: "18px 0 0", maxWidth: 480 }}>
-              Map your driveway in two minutes. It's free until you book your first plow.</p>
-          </div>
-          <div className="lp-ctas" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <Btn big onClick={toAddress}>See my price</Btn>
-            <Btn big ghost onClick={goDrive} style={{ color: L.cream, borderColor: "rgba(244,241,234,.3)" }}>Earn with DRIFT</Btn>
-          </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 30 }}>
+          {[...SERVICES.slice(1).map(([, , t, , , slug]) => [t, slug]), ...GUIDE_PAGES.map(([t, slug]) => [t, slug])].map(([t, slug]) => <a key={slug} href={`/${slug}/`} className="lp-chip">{t}</a>)}
         </div>
-      </section>
+      </Section>
 
       <StickyStart />
 

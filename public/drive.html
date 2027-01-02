@@ -311,6 +311,19 @@
   </div>
 </div></section>
 
+<section id="suggest"><div class="wrap">
+  <div class="mono">Spread the word</div>
+  <h2>Know someone with a plow?</h2>
+  <p class="lead">A neighbor, a landscaper, the guy at work with a blade on his truck. Tell us who and we'll reach out once.</p>
+  <form class="card" id="suggestForm" style="max-width:520px;display:grid;gap:14px">
+    <label style="font-weight:600;font-size:15px">Their name or business<input required autocomplete="off" style="display:block;width:100%;height:52px;margin-top:6px;padding:0 16px;border-radius:14px;border:1px solid var(--lineHard);background:var(--bg2);color:var(--ice);font:400 17px var(--fb)" /></label>
+    <label style="font-weight:600;font-size:15px">Their phone or email<input required autocomplete="off" style="display:block;width:100%;height:52px;margin-top:6px;padding:0 16px;border-radius:14px;border:1px solid var(--lineHard);background:var(--bg2);color:var(--ice);font:400 17px var(--fb)" /></label>
+    <label style="font-weight:600;font-size:15px">Your name <span style="font-weight:400;color:var(--mist)">(so we can say who sent us)</span><input autocomplete="name" style="display:block;width:100%;height:52px;margin-top:6px;padding:0 16px;border-radius:14px;border:1px solid var(--lineHard);background:var(--bg2);color:var(--ice);font:400 17px var(--fb)" /></label>
+    <button class="btn" type="submit" style="font-family:var(--fb)">Send it to DRIFT</button>
+    <div aria-live="polite" id="suggestMsg" style="font-size:14px;color:var(--mist)">Only share contact info they'd be okay with you sharing.</div>
+  </form>
+</div></section>
+
 <section><div class="wrap">
   <div class="know">
     <h2 style="font-size:32px;margin:0 0 16px">Good to know</h2>
@@ -337,6 +350,9 @@
   <a href="/">Need a plow instead?</a>
 </div></footer>
 
+<script>
+document.getElementById("suggestForm").addEventListener("submit",function(e){e.preventDefault();document.getElementById("suggestMsg").textContent="Test version: nothing was sent."});
+</script>
 <script>
 (function () {
   // Plow truck, or snowblower / shovel. /drive.html?crew=hand opens the second tab.
