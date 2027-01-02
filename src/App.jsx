@@ -7353,7 +7353,7 @@ function DriverAlertsCard() {
       <div style={row}>
         <span style={{ color: pushOn ? C.push : C.mist, display: "flex" }}><Icon e={pushOn ? "checkfill" : "mobile"} s={18} /></span>
         <div style={{ flex: 1, font: `400 13.5px/1.4 ${FB}`, color: C.mist }}>
-          {pushOn ? "Alerts when DRIFT is closed are on for this phone. No sound on them? In your phone's settings, open Notifications, then DRIFT, and turn on Sounds."
+          {pushOn ? "Alerts when DRIFT is closed are on for this phone. No sound on them? In your phone's settings, open Notifications, then DRIFT, and turn on Sounds. No Sounds switch there? Delete DRIFT from your Home Screen, add it again, then turn notifications back on."
             : canPush ? "Get a notification for new jobs even when DRIFT is closed."
             : isIOS() && !installed ? "On iPhone, add DRIFT to your Home Screen first to get alerts when it's closed."
             : "This browser can't show alerts when DRIFT is closed."}</div>
