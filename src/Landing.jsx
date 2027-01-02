@@ -286,6 +286,7 @@ function MapStart({ onStart }) {
       </div>
       <div id="start-note" aria-live="polite" style={{ font: `500 14px/1.45 ${BODY}`, color: "#9A4A12", textAlign: "center", margin: note ? "10px 0 0" : 0 }}>{note}</div>
       <Btn big onClick={start} style={{ width: "100%", height: 58, marginTop: 10 }}>See my price</Btn>
+      <div style={{ font: `600 15px/1.45 ${BODY}`, color: L.ice, textAlign: "center", marginTop: 12 }}>You're only charged after the job is done.</div>
       <div style={{ textAlign: "center", marginTop: 4 }}>
         <button className="lp-link" onClick={locate} disabled={finding} style={{ display: "inline-flex", alignItems: "center", gap: 7, minHeight: 44, padding: "0 12px", color: L.amber, font: `600 15px ${BODY}` }}>
           <EmojiIcon e="target" s={17} /> {finding ? "Finding you…" : "Use my location"}</button>
@@ -326,6 +327,18 @@ const PRESS = [
   { outlet: "Northern News Now", quote: "A Duluth man launches an on-demand service connecting Northland property owners with independent plowers.",
     href: "https://www.northernnewsnow.com/2026/12/02/duluth-man-launches-on-demand-snow-removal-service/" },
 ];
+// One line under the main button; the full quotes are in PressBand further down.
+function PressLine() {
+  return (
+    <div className="lp-pc" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", columnGap: 14, marginTop: 10, font: `400 14px ${BODY}`, color: L.mist }}>
+      <span>As seen on</span>
+      {PRESS.map(({ outlet, href }) => (
+          <a key={outlet} href={href} target="_blank" rel="noopener" aria-label={`Read the ${outlet} story about DRIFT`}
+            style={{ display: "inline-flex", alignItems: "center", minHeight: 44, font: `700 15px ${BODY}`, color: L.ice, textDecoration: "underline", textDecorationColor: L.lineHard, textUnderlineOffset: 4 }}>{outlet}</a>
+      ))}
+    </div>
+  );
+}
 function PressBand() {
   return (
     <div style={{ borderTop: `1px solid ${L.line}`, borderBottom: `1px solid ${L.line}`, background: L.bg2, position: "relative", overflow: "hidden" }}>
@@ -1055,6 +1068,7 @@ export default function Landing({ onStart, onLegal }) {
           </span>
           </h1>
           <MapStart onStart={onStart} />
+          <PressLine />
           <div style={{ display: "flex", justifyContent: "center" }}><ForecastStrip /></div>
           <div style={{ marginTop: 64 }}><PhoneDemo /></div>
         </div>
