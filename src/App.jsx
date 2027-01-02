@@ -75,7 +75,7 @@ const JOB_TYPES = {
     // Priced by plowPrice in src/lib/estimate.js: full rate to $50, half rate to about $115, then it tapers for big lots.
     basis: "area",
     minsPer1000: 22, minMins: 18, blurb: "Clear your drive & apron" },
-  // Priced by the area they map (shovelPrice in src/lib/estimate.js): 7¢/sq ft, then it tapers past 1,000 sq ft.
+  // Priced by the area they map (shovelPrice in src/lib/estimate.js): 5¢/sq ft to 500 sq ft, 3.5¢ to 1,000, then it tapers.
   sidewalk: { id: "sidewalk", label: "Shoveling", icon: "broom", tool: "Snowblower",
     basis: "area", minsPer1000: 100, minMins: 15, blurb: "Sidewalks, patios and porches" },
   digout: { id: "digout", label: "Car dig-out", icon: "car", tool: "Snowblower / shovel",
