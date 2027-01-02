@@ -1,30 +1,26 @@
 // DRIFT — marketing homepage (driftplowing.com front door).
 //
-// Art direction: "storm night on the Twin Ports", kept calm. Always dark on purpose
-// (it's the brand moment; the app itself follows the phone's light/dark setting).
+// Art direction: warm paper, pine and gold, always light. (The app itself follows the phone's setting.)
 //   Display: Big Shoulders Display — ONLY for the hero headline and big numbers.
 //   Headings + body: Instrument Sans, sentence case, tight tracking.
 //   Mono: IBM Plex Mono, used sparingly for small readouts.
-// Sections fade up as they scroll in (html.rv-on, set by the page; nothing is
-// hidden if JavaScript doesn't run). Reviews show only once REVIEWS has real quotes.
+// Kept short on purpose. Reviews show by themselves once there are 5 real ratings.
 // Signature moment: the headline loads buried in snow and a plow blade clears it.
-// Everything here is honest — no invented reviews, counts or ETAs. The forecast
-// strip is real (National Weather Service via /api/weather).
-import React, { useState, useEffect, useRef, useMemo } from "react";
+// Everything here is honest — no invented reviews, counts or ETAs.
+import React, { useState, useEffect, useRef } from "react";
 import EmojiIcon from "./Icon.jsx";
 import { MAP_ENABLED, MAPBOX_TOKEN } from "./mapConfig.js"; // map LIBRARY loads on scroll
-import "mapbox-gl/dist/mapbox-gl.css"; // ...but the CSS must be static, or the map canvas collapses (blank box)
-import { fetchSnowForecast } from "./lib/weather.js";
+import "mapbox-gl/dist/mapbox-gl.css"; // the map library loads later, but its CSS must be static or the map canvas collapses
 import { SIZES, estimateRange, estimateTotal } from "./lib/estimate.js";
 import { REVIEWS } from "./lib/reviews.js";
 
 // Search pages (static HTML in /public, built by scripts/seo-pages.mjs).
 const CITY_PAGES = [["Duluth", "snow-plowing-duluth-mn"], ["Superior", "snow-removal-superior-wi"], ["Hermantown", "snow-plowing-hermantown-mn"],
   ["Proctor", "snow-plowing-proctor-mn"], ["Esko", "snow-plowing-esko-mn"], ["Cloquet", "snow-plowing-cloquet-mn"]];
-const GUIDE_PAGES = [
-  ["What plowing costs in Duluth", "snow-plowing-cost-duluth", "Per-storm prices by driveway size, and why hills and deep snow cost more."],
-  ["Duluth's 24-hour sidewalk rule", "guides/duluth-sidewalk-snow-rules", "How much you have to clear, by when, and what happens if you don't."],
-  ["Winter parking & snow emergencies", "guides/duluth-winter-parking", "This week's side of the street, the 2026–27 odd/even calendar, and what to do in a snow emergency."]];
+const MORE_LINKS = [["Sidewalk snow removal", "sidewalk-snow-removal-duluth"], ["Car dig-outs", "car-dig-out-duluth"], ["Jump-starts", "jump-start-duluth"],
+  ["What plowing costs in Duluth", "snow-plowing-cost-duluth"], ["Duluth's 24-hour sidewalk rule", "guides/duluth-sidewalk-snow-rules"], ["Winter parking in Duluth", "guides/duluth-winter-parking"],
+  ["Duluth snow emergency", "guides/duluth-snow-emergency"], ["Superior calendar parking", "guides/superior-wi-calendar-parking"],
+  ["Snow plow jobs", "plow-jobs-duluth-mn"], ["Snowblower jobs", "snowblower-jobs-duluth-mn"], ["Snow shoveling jobs", "snow-shoveling-jobs-duluth-mn"]];
 const EX = estimateTotal(650); // the 2-car example used on this page
 const DRV = Math.round(EX.offer * 0.8) + 10; // driver: 80% of the offer + the $10 call-out
 
@@ -60,9 +56,6 @@ const L = {
 const DISPLAY = '"Big Shoulders Display", Impact, "Arial Narrow", sans-serif';
 const BODY = '"Instrument Sans", -apple-system, system-ui, "Segoe UI", sans-serif';
 const MONO = '"IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace';
-const H2 = { font: `600 clamp(34px,4.6vw,56px)/1.04 ${BODY}`, letterSpacing: "-.035em", color: L.ice, margin: 0 };
-const H3 = { font: `600 20px/1.25 ${BODY}`, letterSpacing: "-.015em", color: L.ice, margin: 0 };
-const Kicker = ({ children }) => <div style={{ font: `600 14px ${BODY}`, color: L.amber, marginBottom: 14, letterSpacing: "-.005em" }}>{children}</div>;
 
 // ---------- building blocks ----------
 function Btn({ children, onClick, ghost, big, style }) {
@@ -81,30 +74,6 @@ function Btn({ children, onClick, ghost, big, style }) {
 const Mono = ({ children, style }) => (
   <span style={{ font: `500 12px/1 ${MONO}`, letterSpacing: ".08em", textTransform: "uppercase", ...style }}>{children}</span>
 );
-
-// ---------- falling snow (two depths for parallax) ----------
-function Snow({ count = 40, near = false }) {
-  const flakes = useMemo(() => Array.from({ length: count }, () => ({
-    size: near ? 3 + Math.random() * 4 : 1.5 + Math.random() * 2.5,
-    left: Math.random() * 100,
-    dur: near ? 7 + Math.random() * 6 : 12 + Math.random() * 12,
-    delay: -Math.random() * 20,
-    drift: (Math.random() - .5) * (near ? 80 : 40),
-    op: near ? .35 + Math.random() * .4 : .15 + Math.random() * .3,
-    blur: near ? (Math.random() < .3 ? 1.5 : 0) : 0,
-  })), [count, near]);
-  return (
-    <div aria-hidden className="lp-snow" style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}>
-      {flakes.map((f, i) => (
-        <span key={i} style={{
-          position: "absolute", top: -12, left: `${f.left}%`, width: f.size, height: f.size, borderRadius: "50%",
-          background: L.snow, opacity: f.op, filter: f.blur ? `blur(${f.blur}px)` : undefined,
-          "--drift": `${f.drift}px`, animation: `lp-fall ${f.dur}s linear ${f.delay}s infinite`,
-        }} />
-      ))}
-    </div>
-  );
-}
 
 // ---------- the headline that gets plowed ----------
 // "PLOWED." starts dusted in snow. A little plow truck drives across the word;
@@ -181,28 +150,6 @@ function PlowedHeadline() {
   );
 }
 
-// ---------- live forecast strip (real NWS data, or nothing) ----------
-function ForecastStrip() {
-  const [f, setF] = useState(null);
-  useEffect(() => { fetchSnowForecast().then(setF); }, []);
-  if (!f) return null;
-  const snowy = f.next24 >= 1;
-  if (!snowy) return null;   // a dry forecast is just one more thing to scroll past
-  return (
-    <div className="lp-rise" style={{ animationDelay: "1.5s", display: "inline-flex", alignItems: "center", gap: 12, flexWrap: "wrap",
-      marginTop: 14, padding: "11px 16px", borderRadius: 12, background: L.panel, border: `1px solid ${L.line}` }}>
-      <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-        <span className="lp-live" style={{ width: 8, height: 8, borderRadius: "50%", background: snowy ? L.amber : L.good }} />
-        <Mono style={{ color: L.dim }}>NWS · Duluth</Mono>
-      </span>
-      <Mono style={{ color: snowy ? L.amberHot : L.ice }}>
-        {snowy ? `Next 24 hrs: ${f.range24 || `${f.next24}"`} of snow` : "Next 24 hrs: no snow expected"}
-      </Mono>
-      <span style={{ font: `400 13px ${BODY}`, color: L.mist }}>{snowy ? "Book early — drivers fill up fast." : "Set up now, before the next one."}</span>
-    </div>
-  );
-}
-
 // ---------- start here (hero) ----------
 // Pick an address (or use GPS) and the app's map opens right on their house. No
 // price calculator here on purpose: the price comes from outlining the driveway.
@@ -275,7 +222,7 @@ function MapStart({ onStart }) {
           onKeyDown={(e) => { if (e.key === "Enter") { if (sugs.length) pick(sugs[0]); else start(); } }}
           aria-label="Your address" aria-describedby="start-note" autoComplete="street-address" style={{ width: "100%", boxSizing: "border-box", height: 58, padding: "0 58px 0 46px",
             borderRadius: 16, background: L.panel, border: `1.5px solid ${L.lineHard}`, color: L.ice, font: `400 17px ${BODY}`, outline: "none" }} />
-        <button type="button" onClick={locate} disabled={finding} aria-label={finding ? "Finding you" : "Use my location"} title="Use my location" style={{ position: "absolute", right: 5, top: 5, width: 48, height: 48, borderRadius: 12,
+        <button type="button" onClick={locate} disabled={finding} aria-label={finding ? "Finding you" : "Use my location"} title="Use my location" style={{ position: "absolute", right: 5, top: 5, width: 48, height: 48,
           border: "none", background: "none", color: L.amber, display: "grid", placeItems: "center", cursor: "pointer", opacity: finding ? .5 : 1 }}><EmojiIcon e="target" s={22} /></button>
         {sugs.length > 0 && (
           <div role="listbox" aria-label="Addresses" style={{ position: "absolute", zIndex: 5, left: 0, right: 0, top: 64, borderRadius: 16, overflow: "hidden",
@@ -289,7 +236,6 @@ function MapStart({ onStart }) {
       </div>
       <div id="start-note" aria-live="polite" style={{ font: `500 14px/1.45 ${BODY}`, color: "#9A4A12", textAlign: "center", margin: note ? "10px 0 0" : 0 }}>{note}</div>
       <Btn big onClick={start} style={{ width: "100%", height: 58, marginTop: 10 }}>See my price</Btn>
-      <div style={{ font: `600 15px/1.45 ${BODY}`, color: L.ice, textAlign: "center", marginTop: 12 }}>You're only charged after the job is done.</div>
     </div>
   );
 }
@@ -316,9 +262,6 @@ function StickyStart() {
   );
 }
 
-// Promise strip: plain facts (never customer or driver counts).
-// Local-news press band — editorial trust section with real pull-quotes from
-// the launch-day coverage. Social proof that answers "is this legit?" instantly.
 const PRESS = [
   { outlet: "FOX 21", quote: "A new on-demand snow removal service that connects customers with nearby snowplow drivers.",
     href: "https://www.fox21online.com/news/local/new-on-demand-snow-removal-service-available-in-twin-ports/article_92824b57-b220-483b-905f-5f2e606a4cd8.html" },
@@ -328,7 +271,7 @@ const PRESS = [
 // One line under the main button; the full quotes are in PressBand further down.
 function PressLine() {
   return (
-    <div className="lp-pc" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", columnGap: 14, marginTop: 10, font: `400 14px ${BODY}`, color: L.mist }}>
+    <div className="lp-pc" style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "center", columnGap: 14, font: `400 14px ${BODY}`, color: L.mist }}>
       <span>As seen on</span>
       {PRESS.map(({ outlet, href }) => (
           <a key={outlet} href={href} target="_blank" rel="noopener" aria-label={`Read the ${outlet} story about DRIFT`}
@@ -337,29 +280,6 @@ function PressLine() {
     </div>
   );
 }
-// Four plain promises under the address box. Each one is already on the FAQ page and in the terms.
-const PROMISES = [
-  ["check", "Cancel free", "Until your driver arrives"],
-  ["receipt", "The price you book is the price", "No surge, even in a big storm"],
-  ["camera", "Before and after photos", "On every job"],
-  ["warning", "Something wrong or damaged?", "Report it within 48 hours with photos and we'll look into it"],
-];
-function Promises() {
-  return (
-    <div id="promises" style={{ borderTop: `1px solid ${L.line}`, borderBottom: `1px solid ${L.line}`, background: L.bg2 }}>
-      <div className="lp-promises" style={{ maxWidth: 1120, margin: "0 auto", padding: "26px 22px", display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 22 }}>
-        {PROMISES.map(([ic, t, d]) => (
-          <div key={t} style={{ display: "flex", gap: 13, alignItems: "flex-start" }}>
-            <span style={{ width: 38, height: 38, borderRadius: 11, flexShrink: 0, display: "grid", placeItems: "center", background: L.amber, color: L.cream }}><EmojiIcon e={ic} s={19} /></span>
-            <div><div style={{ font: `600 16px/1.3 ${BODY}`, color: L.ice }}>{t}</div>
-              <div style={{ font: `400 14.5px/1.45 ${BODY}`, color: L.mist, marginTop: 2 }}>{d}</div></div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 // ---------- reviews: real customer ratings from the app (shown once there are 5),
 // or quotes added by hand in src/lib/reviews.js ----------
 function Reviews() {
@@ -370,7 +290,7 @@ function Reviews() {
   const list = live?.reviews?.length ? live.reviews : REVIEWS;
   if (!live && !REVIEWS.length) return null;
   return (
-    <Section kicker="From the neighborhood" title="What neighbors say." style={{ paddingTop: 40 }}>
+    <section className="f-sec"><h2 className="f-h" style={{ marginBottom: 20 }}>What neighbors say.</h2>
       {live && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "-6px 0 20px", font: `500 15px ${BODY}`, color: L.dim }}>
           <span style={{ display: "flex", gap: 2, color: L.amber }} aria-hidden>
@@ -396,50 +316,55 @@ function Reviews() {
           </figure>
         ))}
       </div>}
-    </Section>
+    </section>
   );
 }
 
 // ---------- phone demo (three real app screens) ----------
 const DEMO = [
-  { key: "map", step: "Map it", title: "Outline your driveway" },
-  { key: "price", step: "Book it", title: "One tap per storm" },
-  { key: "track", step: "Track it", title: "Watch your plow arrive" },
+  { key: "map", tag: "Step 1 · Map it", title: "Outline your driveway" },
+  { key: "price", tag: "Step 2 · Book it", title: "One tap per storm" },
+  { key: "track", tag: "Step 3 · Track it", title: "Watch your plow arrive" },
 ];
 // The phone demo is a DARK device, so it needs its own light-on-dark colors
 // (the page's L tokens are now dark ink for the light theme).
 const P = { ice: "#EEF3F8", mist: "#9BA7B7", dim: "#7C899B", amber: "#FFB020", onAmber: "#1A1204", good: "#3DDC84", steel: "#7FA7D6" };
-// The homepage's whole "how it works": three app screens with the steps as buttons underneath.
-// It plays by itself until someone taps a step.
 function PhoneDemo() {
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   const t = useRef(null);
   useEffect(() => {
-    if (paused || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (paused || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     t.current = setTimeout(() => setI((v) => (v + 1) % DEMO.length), 4200);
     return () => clearTimeout(t.current);
   }, [i, paused]);
   const key = DEMO[i].key;
   return (
-    <div id="how" className="lp-demo" style={{ width: 300, maxWidth: "100%", margin: "0 auto", scrollMarginTop: 90 }}>
-      <div className="lp-phone" style={{ borderRadius: 46, padding: 9, background: "#12161E", boxShadow: "0 18px 40px rgba(22,32,27,.22)" }}>
-        <div style={{ borderRadius: 38, overflow: "hidden", background: "#0A0A0B", aspectRatio: "9/16.2", position: "relative" }}>
+    <div style={{ position: "relative", width: 300 }}
+      onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+      {/* beacon glow behind the phone */}
+      <div aria-hidden className="lp-beacon" style={{ position: "absolute", inset: "-18% -30%", borderRadius: "50%",
+        background: `radial-gradient(closest-side, ${P.amber}38, transparent 70%)`, zIndex: 0 }} />
+      <div style={{ position: "relative", zIndex: 1, borderRadius: 46, padding: 10, background: "linear-gradient(160deg,#2A313D,#12161E 40%,#0B0E14)",
+        border: `1px solid ${L.lineHard}`, boxShadow: "0 26px 50px rgba(22,32,27,.3), inset 0 1px 0 rgba(255,255,255,.08)", transform: "rotate(-2.5deg)" }}>
+        <div style={{ borderRadius: 37, overflow: "hidden", background: "#0A0A0B", aspectRatio: "9/17.4", position: "relative" }}>
           <div style={{ position: "absolute", top: 9, left: "50%", transform: "translateX(-50%)", width: 86, height: 22, background: "#000", borderRadius: 12, zIndex: 5 }} />
           <div style={{ display: "flex", justifyContent: "space-between", padding: "12px 22px 0", font: `600 10px ${BODY}`, color: P.ice }}>
             <span>9:41</span><span style={{ color: P.mist }}>DRIFT</span>
           </div>
-          <div key={i} style={{ padding: "20px 15px 14px", animation: "lp-fadeUp .5s ease" }}>
-            <div style={{ font: `600 20px/1.15 ${BODY}`, letterSpacing: "-.02em", color: P.ice, margin: "0 0 14px" }}>{DEMO[i].title}</div>
+          <div key={i} style={{ padding: "18px 15px 34px", animation: "lp-fadeUp .5s ease" }}>
+            <div style={{ font: `600 11px ${BODY}`, color: P.amber }}>{DEMO[i].tag}</div>
+            <div style={{ font: `600 20px/1.15 ${BODY}`, letterSpacing: "-.02em", color: P.ice, margin: "8px 0 14px" }}>{DEMO[i].title}</div>
             {key === "map" ? <DemoMap /> : key === "price" ? <DemoPrice /> : <DemoTrack />}
           </div>
+          <div style={{ position: "absolute", bottom: 4, left: 0, right: 0, display: "flex", gap: 0, justifyContent: "center" }}>
+            {DEMO.map((d, k) => (
+              <button key={d.key} onClick={() => setI(k)} aria-label={d.title} style={{ minWidth: 26, height: 26, border: "none", cursor: "pointer",
+                padding: 0, background: "none", display: "grid", placeItems: "center" }}>
+                <span style={{ width: k === i ? 22 : 7, height: 7, borderRadius: 6, background: k === i ? P.amber : "#2A2F38", transition: "all .3s" }} /></button>
+            ))}
+          </div>
         </div>
-      </div>
-      <div role="group" aria-label="How it works" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 4, marginTop: 16, padding: 4, borderRadius: 14, background: L.bg2, border: `1px solid ${L.line}` }}>
-        {DEMO.map((d, k) => (
-          <button key={d.key} onClick={() => { setI(k); setPaused(true); }} aria-pressed={k === i} style={{ minHeight: 44, border: "none", borderRadius: 11, cursor: "pointer", font: `600 14.5px ${BODY}`,
-            background: k === i ? L.panel : "none", color: k === i ? L.ice : L.mist, boxShadow: k === i ? "0 1px 4px rgba(22,32,27,.14)" : "none" }}>{k + 1}. {d.step}</button>
-        ))}
       </div>
     </div>
   );
@@ -501,12 +426,6 @@ function DemoMap() {
     </div>
   );
 }
-function Row({ l, v, strong }) {
-  return <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "3px 0" }}>
-    <span style={{ font: `${strong ? 600 : 400} ${strong ? 13 : 12}px ${BODY}`, color: strong ? P.ice : P.mist }}>{l}</span>
-    <span style={{ font: `${strong ? 800 : 500} ${strong ? 20 : 12}px ${strong ? DISPLAY : MONO}`, color: P.ice }}>{v}</span>
-  </div>;
-}
 function DemoPrice() {
   return (
     <div>
@@ -514,7 +433,7 @@ function DemoPrice() {
         <AerialLot />
         <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg,transparent 45%,rgba(0,0,0,.72))" }} />
         <div style={{ position: "absolute", left: 9, bottom: 8, display: "flex", alignItems: "center", gap: 5, font: `600 11px ${BODY}`, color: "#fff", textShadow: "0 1px 3px rgba(0,0,0,.7)" }}>
-          <span style={{ width: 6, height: 6, borderRadius: "50%", background: P.amber, boxShadow: `0 0 0 3px ${P.amber}44` }} />1420 Woodland Ave</div>
+          <span style={{ width: 6, height: 6, borderRadius: "50%", background: P.amber, boxShadow: `0 0 0 3px ${P.amber}44` }} />My driveway</div>
         <div style={{ position: "absolute", right: 8, top: 8, font: `600 9px ${BODY}`, color: "#fff", padding: "4px 9px", borderRadius: 99, background: "rgba(8,10,14,.72)", border: "1px solid rgba(255,255,255,.14)" }}>Edit</div>
       </div>
       <div style={{ display: "flex", gap: 4, padding: 3, borderRadius: 9, background: "#15181E", marginTop: 8 }}>
@@ -529,7 +448,7 @@ function DemoPrice() {
       <div style={{ font: `400 9px ${BODY}`, color: P.mist, marginTop: 6 }}>~20 min on site · charged when it's done · <span style={{ color: P.good }}>no contract</span></div>
       <div style={{ marginTop: 10, background: P.amber, color: P.onAmber, borderRadius: 999, padding: "11px 0", textAlign: "center", font: `700 12.5px ${BODY}` }}>Plow my driveway · ${EX.total}</div>
       <div style={{ textAlign: "center", font: `500 9.5px ${BODY}`, color: P.mist, marginTop: 8 }}>Change price or schedule for later ▾</div>
-      <div style={{ marginTop: 14, borderRadius: 12, background: "#14181F", border: "1px solid #20252E", padding: "4px 11px" }}>
+      <div style={{ marginTop: 8, borderRadius: 12, background: "#14181F", border: "1px solid #20252E", padding: "4px 11px" }}>
         {[["Your offer", `$${EX.offer}`], ["Driver call-out", "$10"], ["Booking fee", "$5"]].map(([k, v], i) => (
           <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "7px 0", borderTop: i ? "1px solid #20252E" : "none",
             font: `500 10px ${BODY}`, color: P.mist }}><span>{k}</span><span style={{ color: P.ice }}>{v}</span></div>
@@ -627,505 +546,170 @@ function DemoTrack() {
   );
 }
 
-// ---------- section shell ----------
-function Section({ id, kicker, title, lead, children, style }) {
-  return (
-    <section id={id} className="lp-section" style={{ padding: "56px 22px", position: "relative", ...style }}>
-      <div style={{ maxWidth: 1120, margin: "0 auto" }}>
-        <div className="rv">
-          {kicker && <Kicker>{kicker}</Kicker>}
-          {title && <h2 style={{ ...H2, maxWidth: 760, margin: "0 0 16px" }}>{title}</h2>}
-          {lead && <p style={{ color: L.mist, maxWidth: 560, margin: "0 0 44px", font: `400 18px/1.55 ${BODY}` }}>{lead}</p>}
-          {!lead && title && <div style={{ height: 28 }} />}
-        </div>
-        {children}
-      </div>
-    </section>
-  );
-}
-
-// ---------- Service area on a real Mapbox map ----------
-// Dark basemap, amber town markers, a soft coverage zone. Loads only when the
-// section scrolls into view (saves map loads), isn't draggable (no scroll traps
-// on phones), and falls back to the drawn map if Mapbox isn't available.
-// ---------- Twin Ports service map (real relative positions) ----------
+// Service towns (used to check an address is in our area).
 const TOWNS = [
   ["Duluth", 46.787, -92.100, "MN", true], ["Superior", 46.721, -92.104, "WI"], ["Hermantown", 46.807, -92.238, "MN"],
   ["Proctor", 46.747, -92.225, "MN"], ["Esko", 46.707, -92.363, "MN"], ["Cloquet", 46.722, -92.459, "MN"],
 ];
 
-// Service-area section: a REAL Mapbox satellite-streets image of the Twin Ports
-// (Static Images API — just a PNG, no map library, no blank-canvas init bugs),
-// with our town labels projected on top. Web-Mercator math matches the image so
-// the labels land on the right spots. If the image can't load, we degrade to the
-// drawn ServiceMap so the section is never blank.
-const SMAP = { center: [-92.28, 46.762], zoom: 9.2, w: 680, h: 426 }; // frames all 6 towns + lake
-// small per-label nudges (px) where towns sit too close to read cleanly
-const LBL_DY = { Duluth: 9, Hermantown: -8 };
-function mercToPx(lng, lat, { center, zoom, w, h }) {
-  const scale = 512 * Math.pow(2, zoom);                 // world px at this zoom (512 tiles)
-  const wx = (l) => (l + 180) / 360 * scale;
-  const wy = (la) => { const s = Math.sin(la * Math.PI / 180);
-    return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * scale; };
-  return { x: wx(lng) - wx(center[0]) + w / 2, y: wy(lat) - wy(center[1]) + h / 2 };
-}
-function MapboxServiceArea() {
-  const [failed, setFailed] = useState(!MAP_ENABLED);
-  const { w, h } = SMAP;
-  // satellite-v9 = pure aerial imagery with NO place/road labels, so Mapbox's own
-  // labels don't double up with our clean custom ones drawn on top.
-  const imgUrl = MAP_ENABLED
-    ? `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/${SMAP.center[0]},${SMAP.center[1]},${SMAP.zoom},0/${w}x${h}@2x?access_token=${MAPBOX_TOKEN}&logo=false&attribution=false`
-    : null;
-  if (failed) {
-    // never blank: fall back to the drawn map
-    return (
-      <div style={{ position: "relative", borderRadius: 24, overflow: "hidden", border: `1px solid ${L.line}`, background: L.bg2 }}>
-        <div style={{ width: "100%", aspectRatio: "16 / 10", maxHeight: 440, overflow: "hidden" }}><ServiceMap bare /></div>
-        <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", boxShadow: `inset 0 0 80px 20px ${L.bg}`, borderRadius: 24 }} />
-        <div style={{ position: "absolute", left: 16, bottom: 16, padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,.85)", border: `1px solid ${L.line}` }}>
-          <Mono style={{ color: L.amber }}>Service area</Mono>
-          <div style={{ font: `400 13px ${BODY}`, color: L.mist, marginTop: 4 }}>6 towns · MN &amp; WI</div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div style={{ position: "relative", borderRadius: 24, overflow: "hidden", border: `1px solid ${L.line}`, background: L.bg2 }}>
-      <div style={{ position: "relative", width: "100%", aspectRatio: `${w} / ${h}` }}>
-        <img src={imgUrl} alt="Satellite map of the Twin Ports service area: Duluth, Superior, Hermantown, Proctor, Esko and Cloquet"
-          onError={() => setFailed(true)} loading="lazy" decoding="async"
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-        {/* subtle wash so our labels stay legible over the imagery */}
-        <div aria-hidden style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, rgba(10,14,12,.42), rgba(10,14,12,.12) 55%, rgba(10,14,12,.30))" }} />
-        {/* labels, projected onto the real image */}
-        <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} aria-hidden>
-          {TOWNS.map(([n, lat, lng, st, hq]) => {
-            const { x, y } = mercToPx(lng, lat, SMAP);
-            const leftSide = x > w * 0.6;   // labels near the right edge read leftward
-            return (
-              <g key={n} transform={`translate(${x.toFixed(1)},${y.toFixed(1)})`}>
-                <circle r={hq ? 13 : 9} fill="#FFFFFF" opacity=".22" className={hq ? "lp-ping" : undefined} />
-                <circle r={hq ? 6 : 4.5} fill={L.amber} stroke="#fff" strokeWidth="2" />
-                <text x={leftSide ? -13 : 13} y={5 + (LBL_DY[n] || 0)} textAnchor={leftSide ? "end" : "start"}
-                  fill="#fff" style={{ font: `800 ${hq ? 25 : 18}px ${DISPLAY}`, textTransform: "uppercase", paintOrder: "stroke", stroke: "rgba(8,10,9,.55)", strokeWidth: 3.5, strokeLinejoin: "round" }}>{n}
-                  <tspan dx="7" fill="#E7EDE9" style={{ font: `600 11px ${MONO}`, stroke: "rgba(8,10,9,.5)", strokeWidth: 2.5 }}>{st}</tspan></text>
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-      {/* edge vignette so the image melts into the page */}
-      <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", boxShadow: `inset 0 0 70px 14px rgba(20,24,20,.35)`, borderRadius: 24 }} />
-      <div style={{ position: "absolute", left: 16, bottom: 16, padding: "8px 12px", borderRadius: 10, background: "rgba(255,255,255,.9)",
-        border: `1px solid ${L.line}`, backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)" }}>
-        <Mono style={{ color: L.amber }}>Service area</Mono>
-        <div style={{ font: `400 13px ${BODY}`, color: L.mist, marginTop: 4 }}>6 towns · MN &amp; WI</div>
-      </div>
-    </div>
-  );
-}
-function ServiceMap({ bare }) {
-  // viewBox is 16:10 to match the card, so "slice" fills edge-to-edge with no
-  // letterboxing and no meaningful crop. Content is inset from the edges.
-  const W = 640, H = 400;
-  const PADX = 70, PADY = 70;                    // keep towns + labels off the edges
-  const lngMin = -92.50, lngSpan = 0.44;         // Cloquet(-92.46) .. Duluth(-92.10) with margin
-  const latMax = 46.83, latSpan = 0.15;          // Hermantown(46.81) .. Esko(46.71) with margin
-  const x = (lng) => PADX + ((lng - lngMin) / lngSpan) * (W - 2 * PADX);
-  const y = (lat) => PADY + ((latMax - lat) / latSpan) * (H - 2 * PADY);
-  // simplified western tip of Lake Superior (the "head of the lakes"), top-right
-  const shore = [[-92.115, 46.875], [-92.07, 46.83], [-92.085, 46.80], [-92.098, 46.772], [-92.08, 46.745],
-    [-92.04, 46.72], [-92.0, 46.705], [-91.97, 46.70]];
-  const lake = `M${shore.map(([a, b]) => `${x(a).toFixed(1)} ${y(b).toFixed(1)}`).join(" L")} L${W} ${y(46.70).toFixed(1)} L${W} 0 Z`;
-  return (
-    <div style={{ position: "relative", borderRadius: bare ? 0 : 24, overflow: "hidden", border: bare ? "none" : `1px solid ${L.line}`, height: bare ? "100%" : undefined,
-      background: `radial-gradient(120% 90% at 20% 30%, ${L.panel2}, ${L.bg2})` }}>
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice" style={{ width: "100%", height: bare ? "100%" : "auto", display: "block" }} role="img"
-        aria-label="Service area: Duluth, Superior, Hermantown, Proctor, Esko and Cloquet">
-        <defs>
-          <pattern id="lpGrid" width="32" height="32" patternUnits="userSpaceOnUse">
-            <path d="M32 0H0V32" fill="none" stroke="rgba(22,32,27,.05)" strokeWidth="1" />
-          </pattern>
-          <linearGradient id="lpLake" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="#C9D9D2" /><stop offset="1" stopColor="#B7CCC4" />
-          </linearGradient>
-        </defs>
-        <rect width={W} height={H} fill="url(#lpGrid)" />
-        <path d={lake} fill="url(#lpLake)" stroke={L.steel} strokeOpacity=".4" strokeWidth="1.5" />
-        {/* lake label sits OVER the water, clear of the shoreline and the DULUTH label */}
-        <text className="lp-lake" x={W - 16} y={H - 24} textAnchor="end" fill={L.steel} opacity=".75" style={{ font: `500 12px ${MONO}`, letterSpacing: ".16em" }}>LAKE SUPERIOR</text>
-        {/* coverage halo around the towns */}
-        <ellipse cx={x(-92.27)} cy={y(46.762)} rx={(W - 2 * PADX) * 0.52} ry={(H - 2 * PADY) * 0.56} fill={L.amber} opacity=".06" />
-        <ellipse cx={x(-92.27)} cy={y(46.762)} rx={(W - 2 * PADX) * 0.52} ry={(H - 2 * PADY) * 0.56} fill="none" stroke={L.amber} strokeOpacity=".35" strokeDasharray="3 7" />
-        {TOWNS.map(([n, lat, lng, st, hq]) => (
-          <g key={n} transform={`translate(${x(lng)},${y(lat)})`}>
-            <g className="lp-town">
-              <circle r={hq ? 14 : 10} fill={L.amber} opacity=".16" className={hq ? "lp-ping" : undefined} />
-              <circle r={hq ? 5.5 : 4} fill={L.amber} />
-              <text x={["Superior", "Hermantown", "Duluth"].includes(n) ? -11 : 11} y={n === "Superior" ? 22 : -11}
-                textAnchor={["Superior", "Hermantown", "Duluth"].includes(n) ? "end" : "start"}
-                fill={L.ice} style={{ font: `800 ${hq ? 23 : 17}px ${DISPLAY}`, textTransform: "uppercase" }}>{n}
-                <tspan className="lp-st" fill={L.dim} dx="6" style={{ font: `500 10px ${MONO}` }}>{st}</tspan></text>
-            </g>
-          </g>
-        ))}
-      </svg>
-    </div>
-  );
-}
-
-// ---------- Services as tabs (one panel at a time; less scroll) ----------
-
-// ============================================================
-export default function Landing({ onStart, onLegal }) {
-  const goDrive = () => { if (typeof window !== "undefined") window.location.href = "/drive.html"; };
-  const goHand = () => { if (typeof window !== "undefined") window.location.href = "/drive.html?crew=hand"; };
-  const [faqOpen, setFaqOpen] = useState(-1);
-
-  // Fade sections up as they scroll in. Only turns on once this runs, so nothing is
-  // ever hidden without JavaScript; anything already on screen is shown right away.
-  useEffect(() => {
-    const root = document.documentElement;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) return;
-    const els = [...document.querySelectorAll(".rv")];
-    els.forEach((el) => { if (el.getBoundingClientRect().top < window.innerHeight * 0.92) el.classList.add("in"); });
-    root.classList.add("rv-on");
-    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }),
-      { rootMargin: "0px 0px -8% 0px" });
-    els.forEach((el) => !el.classList.contains("in") && io.observe(el));
-    return () => { io.disconnect(); root.classList.remove("rv-on"); };
-  }, []);
-
-  // FAQ copy matches the JSON-LD in index.html (rich results) — keep them in sync.
-  const FAQ = [
-    ["Do I need a contract or subscription?", "No. DRIFT is pay-per-storm — you're only charged when a plow actually clears your driveway. No contracts, no monthly fees, no commitment."],
-    ["Do I need to download an app?", "No. DRIFT works right in your phone's browser, so there's nothing to download from an app store. You can add it to your Home Screen if you want it to open like an app."],
+// ---------- the page ----------
+// Short on purpose: book, see the price, know who's behind it, a few questions, drive for us.
+const PHONE = { show: "(218) 800-9932", dial: "+12188009932" };   // same number as /contact/
+const TRUST = [["cash", "Pick your price", "No surge or contract"], ["pickup", "Local pros", "Mostly plow companies"],
+  ["receipt", "Pay when done", "Not done, no charge"], ["camera", "Photo proof", "Before and after"]];
+// Must match the FAQPage data in index.html.
+const FAQ = [
     ["How much does it cost to plow a driveway in Duluth?", `You outline your driveway once and we recommend a price from its size, slope and the snow depth. You can offer more or less. Most single-car driveways come in around ${estimateRange(SIZES[0].sqft).text} and most two-car driveways around ${estimateRange(SIZES[1].sqft).text} per storm, including the $10 call-out fee that goes to your driver and the $5 DRIFT booking fee. Offer more for a faster pickup mid-storm. You're only charged when it's done.`],
     ["How fast can someone come plow?", "Book whenever you need it. Your offer goes out to local drivers right away, and once one accepts you can watch them head over live. Arrival depends on who's out and how busy the storm is — raising your offer helps during big storms."],
-    ["What areas do you serve?", "Duluth, Hermantown, Cloquet, Esko, Proctor, and Superior, Wisconsin — the greater Twin Ports and Northland."],
     ["Can I schedule a plow before a storm?", "Yes. Pick a day and a 2-hour window up to 6 days ahead. Your card is held when you book and only charged once the job is done."],
-    ["When do I have to clear my sidewalk in Duluth?", "Within 24 hours after the snowfall ends, across the full width of the walk. You can add sidewalk clearing to the same booking as your driveway."],
     ["Who does the plowing?", "Independent local plow operators who use DRIFT to find jobs. They're not DRIFT employees — DRIFT is the app that connects you, handles booking and payment, and gives you live tracking and photos."],
-  ];
+];
+const Logo = ({ href }) => (
+  <a href={href} className="f-logo"><span>
+    <svg width="26" height="26" viewBox="0 0 52 52" fill="none" aria-hidden="true">
+      <path d="M14 10 L28 10 Q42 10 42 26 Q42 42 28 42 L14 42 Z" fill="#F4F1EA" />
+      <path d="M22 18 L27 18 Q33 18 33 26 Q33 34 27 34 L22 34 Z" fill="#2F6E57" />
+      <path d="M21 31 L34 23" stroke="#FFB020" strokeWidth="3.4" strokeLinecap="round" />
+      <circle cx="34.5" cy="22.6" r="1.9" fill="#FFB020" />
+    </svg></span>DRIFT</a>
+);
 
-
+export default function Landing({ onStart }) {
   return (
-    <div style={{ minHeight: "100vh", background: L.bg, color: L.ice, fontFamily: BODY, overflowX: "hidden", WebkitFontSmoothing: "antialiased" }}>
+    <div className="f">
       {/* dangerouslySetInnerHTML so the pre-rendered HTML matches exactly (no escaped quotes) */}
-      <style dangerouslySetInnerHTML={{ __html: `
-        html{scroll-behavior:smooth}
-        @view-transition{navigation:auto}
-        html.rv-on .rv:not(.in){opacity:0;transform:translateY(14px)}
-        .rv{transition:opacity .62s cubic-bezier(.16,1,.3,1),transform .62s cubic-bezier(.16,1,.3,1)}
-        /* subtle stagger: direct children of a revealed grid/flex cascade in */
-        html.rv-on .rv.in>*{animation:lp-stagger .55s cubic-bezier(.16,1,.3,1) both}
-        html.rv-on .rv.in>*:nth-child(2){animation-delay:.06s}
-        html.rv-on .rv.in>*:nth-child(3){animation-delay:.12s}
-        html.rv-on .rv.in>*:nth-child(4){animation-delay:.18s}
-        html.rv-on .rv.in>*:nth-child(n+5){animation-delay:.24s}
-        @keyframes lp-stagger{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-        .lp-btn{transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .25s ease,background .2s ease}
-        .lp-btn:not(.lp-btn-ghost):hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(255,176,32,.45)}
-        .lp-btn-ghost:hover{background:rgba(22,32,27,.05)!important;transform:translateY(-2px)}
-        .lp-btn:active{transform:scale(.97)!important}
-        .lp-btn:focus-visible,.lp-link:focus-visible{outline:2px solid ${L.amberHot};outline-offset:3px}
-        .lp-link{background:none;border:none;padding:0;cursor:pointer;color:${L.mist};font:500 14px ${BODY};transition:color .15s}
-        .lp-link:hover{color:${L.ice}}
-        .lp-foot .lp-link{color:rgba(244,241,234,.72)}
-        .lp-foot .lp-link:hover{color:${L.cream}}
-        .lp-foot .lp-fcol a{color:rgba(244,241,234,.72)}
-        .lp-tab:hover{border-color:${L.ice}!important}
-        .lp-gcard:hover{transform:translateY(-3px)}
-        @keyframes lp-fall{to{transform:translate3d(var(--drift),108vh,0)}}
-        @keyframes lp-fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-        @keyframes lp-draw{to{stroke-dashoffset:0}}
-        @keyframes lp-truck{0%{transform:translate(0,0)}100%{transform:translate(92px,-52px)}}
-        /* plow drives down the driveway (y 44 → 80), pauses, resets */
-        @keyframes lp-plowdown{0%{transform:translateY(-4px)}70%{transform:translateY(34px)}100%{transform:translateY(34px)}}
-        /* cleared pavement reveals top-to-bottom as the plow passes, then holds */
-        @keyframes lp-clear{0%{clip-path:inset(0 0 100% 0)}70%{clip-path:inset(0 0 0 0)}100%{clip-path:inset(0 0 0 0)}}
-        @keyframes lp-rise{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
-        @keyframes lp-reveal{0%{clip-path:inset(-10% 100% -10% -2%)}78%{clip-path:inset(-10% -2% -10% -2%)}100%{clip-path:inset(-10% -2% -10% -2%)}}
-        @keyframes lp-drive{0%{left:-.95em;opacity:1}78%{left:calc(100% - .83em);opacity:1}100%{left:calc(100% + .5em);opacity:0}}
-        @keyframes lp-spray{0%{transform:translate(0,0);opacity:.95}100%{transform:translate(var(--sx),var(--sy));opacity:0}}
-        @keyframes lp-strobe{0%,100%{opacity:1}50%{opacity:.25}}
-        @keyframes lp-beacon{0%,100%{opacity:.55;transform:scale(1)}50%{opacity:1;transform:scale(1.06)}}
-        @keyframes lp-ping{0%{transform:scale(1);opacity:.35}100%{transform:scale(2.8);opacity:0}}
-        @keyframes lp-live{0%,100%{box-shadow:0 0 0 0 rgba(255,176,32,.6)}50%{box-shadow:0 0 0 6px rgba(255,176,32,0)}}
-        .lp-rise{animation:lp-rise .9s cubic-bezier(.16,1,.3,1) both}
-        .lp-snowword{color:transparent;-webkit-background-clip:text;background-clip:text;
-          background:radial-gradient(circle at 30% 40%,rgba(255,255,255,.9) .9px,transparent 1.4px) 0 0/7px 7px,
-            radial-gradient(circle at 70% 70%,rgba(255,255,255,.6) .7px,transparent 1.2px) 3px 2px/9px 9px,
-            linear-gradient(180deg,#C7D2CB 0%,#9DAAA2 100%);-webkit-background-clip:text;background-clip:text;opacity:1}
-        .lp-clean{clip-path:inset(-10% -2% -10% -2%);animation:lp-reveal 2.3s cubic-bezier(.45,.05,.4,1) .5s both}
-        .lp-truck{left:calc(100% + .5em);opacity:0;animation:lp-drive 2.3s cubic-bezier(.45,.05,.4,1) .5s both}
-        .lp-strobe{animation:lp-strobe 1.1s ease-in-out infinite}
-        .lp-beacon{animation:lp-beacon 2.6s ease-in-out infinite}
-        .lp-ping{transform-box:fill-box;transform-origin:center;animation:lp-ping 2.4s ease-out infinite}
-        .lp-live{animation:lp-live 2s ease-in-out infinite}
-        .lp-mk{display:flex;align-items:center;gap:8px;pointer-events:none}
-        .lp-mk-dot{position:relative;width:12px;height:12px;border-radius:50%;background:${L.amber};box-shadow:0 0 0 4px ${L.amber}33,0 0 18px ${L.amber}88}
-        .lp-mk-hq .lp-mk-dot{width:16px;height:16px}
-        .lp-mk-hq .lp-mk-dot::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid ${L.amber};animation:lp-ping 2.4s ease-out infinite}
-        .lp-mk-lbl{font:800 19px/1 ${DISPLAY};text-transform:uppercase;color:${L.ice};text-shadow:0 1px 3px rgba(255,255,255,.95),0 0 10px rgba(255,255,255,.9);white-space:nowrap}
-        .lp-mk-hq .lp-mk-lbl{font-size:26px}
-        .lp-mk-lbl em{font:500 10px ${MONO};font-style:normal;color:${L.mist};margin-left:6px;letter-spacing:.08em}
-        .lp-map .mapboxgl-ctrl-attrib{background:rgba(10,14,21,.7)!important}
-        .lp-map .mapboxgl-ctrl-attrib a{color:${L.dim}!important}
-        @media(max-width:640px){.lp-mk-lbl{font-size:15px}.lp-mk-hq .lp-mk-lbl{font-size:20px}.lp-mk-lbl em{display:none}}
-        .lp-step{transition:opacity .8s cubic-bezier(.16,1,.3,1),transform .8s cubic-bezier(.16,1,.3,1),border-color .3s}
-        .lp-step:hover{border-color:${L.amber}66!important}
-        .lp-svc{transition:transform .3s cubic-bezier(.2,.8,.2,1),background .3s,border-color .3s}
-        .lp-svc:focus-visible,.lp-chip:focus-visible{outline:2px solid ${L.amberHot};outline-offset:3px}
-        .lp-chip{display:inline-flex;align-items:center;gap:8px;padding:10px 15px;border-radius:999px;border:1px solid ${L.line};background:${L.panel};color:${L.ice};text-decoration:none;font:500 14.5px ${BODY};transition:border-color .2s,background .2s}
-        .lp-chip:hover{border-color:${L.amber}88;background:${L.panel2}}
-        .lp-fcol{display:flex;flex-direction:column;gap:9px}.lp-fcol a{text-decoration:none}
-        .lp-pc input:focus{border-color:${L.amber}!important;box-shadow:0 0 0 3px ${L.amber}33}
-        .lp-pc input::placeholder{color:${L.dim}}
-        .lp-svc:hover{transform:translateY(-4px);background:${L.panel2}!important}
-        .lp-press-card:hover{border-color:${L.amber}88!important;transform:translateY(-3px)}
-        @media(prefers-reduced-motion:reduce){
-          *{animation:none!important;transition:none!important}
-          .lp-truck,.lp-snow{display:none!important}
-          .lp-clean{clip-path:none!important}
-        }
-        .lp-earn{text-decoration:none;color:${L.amber}!important;font-weight:700!important}
-        .lp-tabs{display:none}
-        .lp-sticky{display:none;position:fixed;z-index:45;left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(247,244,237,.94);border-top:1px solid ${L.line};transition:transform .25s ease}
-        @media(max-width:900px){
-          .lp-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 16px 10px;padding:4px;border-radius:14px;background:${L.bg2};border:1px solid ${L.line}}
-          .lp-tabs a{display:grid;place-items:center;min-height:44px;border-radius:11px;text-decoration:none;font:600 15px ${BODY};color:${L.ice}}
-          .lp-tabs a[aria-current]{background:${L.panel};box-shadow:0 1px 4px rgba(22,32,27,.14)}
-          .lp-hero{grid-template-columns:1fr!important;gap:30px!important;padding:26px 20px 34px!important}
-          .lp-nav-cta{display:none}
-          .lp-sticky{display:block!important}
-          .lp-foot{padding-bottom:120px!important}
-          .lp-driver{grid-template-columns:minmax(0,1fr)!important}
-          .lp-money{grid-template-columns:1fr!important}
-          .lp-guides{grid-template-columns:1fr!important}
-          .lp-reviews{grid-template-columns:1fr!important}
-          .lp-cta{grid-template-columns:1fr!important;padding:44px 26px!important;align-items:start!important}
-          .lp-proof{grid-template-columns:1fr 1fr!important}
-          .lp-proof>div:nth-child(3){border-left:none!important;padding-left:0!important}
-          .lp-proof>div:nth-child(n+3){border-top:1px solid ${L.line}}
-          .lp-press{grid-template-columns:1fr!important;gap:24px!important}
-          .lp-press-rail{flex-direction:row!important;align-items:baseline!important;gap:10px!important;border-right:none!important;padding-right:0!important;border-bottom:1px solid ${L.line}!important;padding-bottom:16px!important;flex-wrap:wrap}
-          .lp-press-br{display:none}
-          .lp-press-rail>span:nth-child(2){font-size:22px!important}
-          .lp-press-cards{grid-template-columns:1fr!important}
-          .lp-nav-links{display:none!important}
-          .lp-promises{grid-template-columns:1fr 1fr!important}
-        }
-        @media(max-width:640px){
-
-          .lp-foot .lp-fcol{flex:1 1 42%;min-width:0}
-          .lp-section{padding:34px 20px!important}
-          .lp-promises{grid-template-columns:1fr 1fr!important;gap:18px 14px!important;padding:22px 20px!important}
-          .lp-promises>div{flex-direction:column;gap:9px!important}
-          .lp-steps{grid-template-columns:1fr!important}
-          .lp-svcs{grid-template-columns:1fr 1fr!important}
-          .lp-svc-hero{grid-column:1 / -1!important}
-          .lp-nav-links{display:none!important}
-          .lp-ctas>button{width:100%}
-          .lp-svcs{grid-template-columns:1fr!important}
-          .lp-svc{min-height:170px!important}
-          .lp-step-h{margin-top:26px!important}
-          .lp-pill{font-size:10px;letter-spacing:.03em}
-          .lp-town{transform:scale(1.8)}
-          .lp-st{display:none}
-          .lp-lake{font-size:20px!important}
-          .lp-proof{grid-template-columns:1fr!important}
-          .lp-proof>div{border-left:none!important;padding-left:0!important}
-          .lp-proof>div:nth-child(n+2){border-top:1px solid ${L.line}}
-          .lp-driver{grid-template-columns:minmax(0,1fr)!important}
-          .lp-dcol{padding:30px 22px 20px!important;border-left:none!important}
-          .lp-dcol p{margin-bottom:0!important}
-          .lp-dbtns{padding:0 22px 26px!important}
-          .lp-dcol-r{border-top:1px solid rgba(255,255,255,.08)}
-          .lp-cta{grid-template-columns:1fr!important;padding:48px 28px!important;gap:24px!important}
-        }
-      ` }} />
-
-      {/* ============ NAV ============ */}
-      <nav style={{ position: "sticky", top: 0, zIndex: 40, background: "rgba(247,244,237,.82)", backdropFilter: "saturate(160%) blur(18px)",
-        WebkitBackdropFilter: "saturate(160%) blur(18px)", borderBottom: `1px solid ${L.line}` }}>
-        <div style={{ maxWidth: 1120, margin: "0 auto", padding: "12px 22px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
-          <a href="#top" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none" }}>
-            <span style={{ position: "relative", width: 32, height: 32, borderRadius: 8, background: "#2F6E57", display: "grid", placeItems: "center" }}>
-              <svg width="26" height="26" viewBox="0 0 52 52" fill="none" aria-hidden="true">
-                <path d="M14 10 L28 10 Q42 10 42 26 Q42 42 28 42 L14 42 Z" fill="#F4F1EA" />
-                <path d="M22 18 L27 18 Q33 18 33 26 Q33 34 27 34 L22 34 Z" fill="#2F6E57" />
-                <path d="M21 31 L34 23" stroke="#FFB020" strokeWidth="3.4" strokeLinecap="round" />
-                <circle cx="34.5" cy="22.6" r="1.9" fill="#FFB020" />
-              </svg>
-            </span>
-            <span style={{ font: `900 26px/1 ${DISPLAY}`, letterSpacing: ".06em", color: L.ice }}>DRIFT</span>
-          </a>
-          <div className="lp-nav-links" style={{ display: "flex", gap: 22 }}>
-            <a className="lp-link" href="#how" style={{ textDecoration: "none" }}>How it works</a>
-            <a className="lp-link" href="#pricing" style={{ textDecoration: "none" }}>Pricing</a>
-            <a className="lp-link" href="#area" style={{ textDecoration: "none" }}>Service area</a>
-            <a className="lp-link" href="/faq/" style={{ textDecoration: "none" }}>FAQ</a>
-            <a className="lp-link" href="/learn/" style={{ textDecoration: "none" }}>Learn</a>
-            <a className="lp-link lp-earn" href="/drive.html">Earn with DRIFT</a>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <a className="lp-link" href="/?signin=1" style={{ textDecoration: "none", fontWeight: 600, whiteSpace: "nowrap" }}>Sign in</a>
-            <span className="lp-nav-cta"><Btn onClick={toAddress} style={{ padding: "10px 18px", fontSize: 14, background: L.ice, color: L.cream }}>See my price</Btn></span>
-          </div>
-        </div>
-        {/* phones: the links above are hidden, so these two are always on screen */}
-        <div className="lp-tabs">
-          <a href="#top" aria-current="page">Get a plow</a>
-          <a href="/drive.html">Earn with DRIFT</a>
-        </div>
+      <style dangerouslySetInnerHTML={{ __html: CSS }} />
+      <nav className="f-nav" aria-label="Main">
+        <Logo href="#top" />
+        <div className="f-links"><a href="#pricing">Pricing</a><a href="/faq/">FAQ</a><a href="/learn/">Winter guides</a></div>
+        <div><a className="f-earn" href="/drive.html">Earn with DRIFT</a><a className="f-in" href="/?signin=1">Sign in</a></div>
       </nav>
 
-      {/* ============ HERO ============ */}
-      <header id="top" style={{ position: "relative", overflow: "hidden",
-        background: `radial-gradient(60% 50% at 88% 12%, rgba(47,110,87,.08), transparent 60%), ${L.bg}` }}>
-        {/* subtle topographic contour backdrop instead of dark snow */}
-        <svg aria-hidden viewBox="0 0 500 400" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: .06, pointerEvents: "none" }}>
-          <g fill="none" stroke="#1C3A2E" strokeWidth="2">
-            <path d="M0 150 Q120 95 240 140 T520 110" /><path d="M0 185 Q120 130 240 175 T520 145" />
-            <path d="M0 115 Q120 60 240 105 T520 75" /><path d="M0 220 Q120 165 240 210 T520 180" /><path d="M0 255 Q120 200 240 245 T520 215" /></g>
-        </svg>
-        <div className="lp-hero" style={{ position: "relative", zIndex: 2, maxWidth: 1120, margin: "0 auto", padding: "56px 22px 64px", display: "grid", gridTemplateColumns: "1fr 340px", gap: 56, alignItems: "center" }}>
-          <div>
-            {/* The tagline is part of the h1 so search engines see the service and the towns in the main heading. */}
-            <h1 style={{ margin: 0, fontSize: "inherit", fontWeight: "inherit" }}>
-            <PlowedHeadline />{" "}
-            <span style={{ display: "block", font: `400 clamp(17px,1.6vw,19px)/1.5 ${BODY}`, color: L.mist, maxWidth: 480, margin: "0 auto 20px", textAlign: "center" }}>
-              Snow plowing in Duluth, Superior and Hermantown. <span style={{ color: L.ice }}>No contracts.</span>
-            </span>
-            </h1>
-            <MapStart onStart={onStart} />
-            <PressLine />
-            <div style={{ display: "flex", justifyContent: "center" }}><ForecastStrip /></div>
-          </div>
-          <PhoneDemo />
+      <main>
+      <header id="top" className="f-hero">
+        {/* The towns are part of the h1 so search engines see the service and the places in the main heading. */}
+        <h1><PlowedHeadline />{" "}<span className="f-tag">Snow plowing in Duluth, Superior and Hermantown.</span></h1>
+        <div className="f-show" id="how">
+          <div className="f-phone"><div><PhoneDemo /></div></div>
+          <ul>{TRUST.map(([ic, t, d]) => <li key={t}><span><EmojiIcon e={ic} s={18} /></span><div><b>{t}</b>{d}</div></li>)}</ul>
         </div>
+        <div className="f-book"><MapStart onStart={onStart} /><PressLine /></div>
       </header>
 
-      <Promises />
+      <section id="pricing" className="f-band"><div className="f-sec f-two">
+        <div><h2 className="f-h">You pick the price.</h2>
+          <p className="f-p">We suggest a fair one from your driveway's size. Most of it goes to your driver, and you can cancel free until they arrive.</p></div>
+        <div className="f-split">
+          <div className="f-row"><span>Typical 2-car driveway</span><b>${EX.total}</b></div>
+          <div className="f-bar"><i style={{ flex: DRV }}>${DRV} to your driver</i><i style={{ flex: EX.total - DRV }}>${EX.total - DRV} DRIFT</i></div>
+        </div>
+      </div></section>
 
-      {/* ============ REVIEWS (hidden until real quotes are added) ============ */}
       <Reviews />
 
-      {/* ============ PRICING / WHERE THE MONEY GOES ============ */}
-      <Section id="pricing" title={<>You set the price. <span style={{ color: L.amber }}>Your driver keeps most of it.</span></>}>
-        <div className="lp-price rv" style={{ maxWidth: 620, background: L.panel, border: `1px solid ${L.line}`, borderRadius: 22, padding: "22px 22px 20px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-            <span style={{ font: `600 17px ${BODY}`, color: L.ice }}>2-car driveway, suggested price</span>
-            <span style={{ font: `900 44px/1 ${DISPLAY}`, color: L.ice }}>${EX.total}</span>
+      <div className="f-pair">
+        <section className="f-sec f-me"><div className="f-word">
+          <h2>You deserve a job done right.</h2>
+          <p>I stand behind every customer who books with DRIFT. If something isn't right, reach out to me directly and I'll work to fix it.</p>
+          <div>
+            <span><b>Henry, founder</b>Duluth local<br />Army National Guard</span>
+            <a href={`tel:${PHONE.dial}`} aria-label={`Call Henry at ${PHONE.show}`}><i><EmojiIcon e="phone" s={21} /></i>Call</a>
+            <a href={`sms:${PHONE.dial}`} aria-label={`Text Henry at ${PHONE.show}`}><i><EmojiIcon e="chat" s={21} /></i>Text</a>
           </div>
-          <div style={{ display: "flex", height: 52, borderRadius: 13, overflow: "hidden", margin: "14px 0 12px", font: `600 15px ${BODY}`, color: L.cream }}>
-            <div style={{ flex: DRV, background: L.amber, display: "flex", alignItems: "center", padding: "0 14px" }}>${DRV} to your driver</div>
-            <div style={{ flex: EX.total - DRV, minWidth: 92, background: L.night, display: "flex", alignItems: "center", justifyContent: "center" }}>${EX.total - DRV} DRIFT</div>
-          </div>
-          <p style={{ font: `400 15px/1.5 ${BODY}`, color: L.mist, margin: 0 }}>That's your ${EX.offer} offer, a $10 call-out fee for the driver and a $5 booking fee. In a hurry? Offer more and get picked up first.</p>
-        </div>
-      </Section>
+          <small>{PHONE.show}</small>
+        </div></section>
 
-      {/* ============ DRIVERS (pine room with depth + earnings tile) ============ */}
-      <section className="lp-section" style={{ padding: "20px 22px 40px" }}>
-        <div className="lp-driver rv" style={{ position: "relative", overflow: "hidden", maxWidth: 1120, margin: "0 auto", borderRadius: 28,
-          border: `1px solid ${L.night}`, color: L.cream,
-          background: `radial-gradient(130% 90% at 12% 0%, #24493A 0%, ${L.night} 58%, ${L.night2} 100%)`,
-          display: "grid", gridTemplateColumns: "minmax(0,1.05fr) minmax(0,.95fr)", gap: 0 }}>
-          {/* contour backdrop + amber glow */}
-          <svg aria-hidden viewBox="0 0 500 500" preserveAspectRatio="xMidYMid slice" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: .14, pointerEvents: "none" }}>
-            <g fill="none" stroke="#4C9A72" strokeWidth="1.5"><path d="M-20 160 Q140 90 260 150 T540 120" /><path d="M-20 210 Q140 140 260 200 T540 170" />
-              <path d="M-20 120 Q140 50 260 110 T540 80" /><path d="M-20 300 Q140 230 260 290 T540 260" /><path d="M-20 360 Q140 290 260 350 T540 320" /></g></svg>
-          <div aria-hidden style={{ position: "absolute", top: -90, right: -70, width: 300, height: 300, borderRadius: "50%",
-            background: `radial-gradient(circle, ${L.gold}22, transparent 70%)`, pointerEvents: "none" }} />
-          {/* left: pitch */}
-          <div className="lp-dcol" style={{ position: "relative", padding: "44px 42px" }}>
-            <div style={{ font: `600 11px ${MONO}`, letterSpacing: ".16em", textTransform: "uppercase", color: L.gold, marginBottom: 14 }}>Earn with DRIFT</div>
-            <h2 style={{ font: `900 clamp(36px,5vw,52px)/.92 ${DISPLAY}`, textTransform: "uppercase", color: L.cream, margin: "0 0 18px" }}>
-              Plow, blower<br />or shovel?<br /><span style={{ color: L.gold }}>Get paid for it.</span></h2>
-            <p style={{ font: `400 16px/1.55 ${BODY}`, color: "rgba(244,241,234,.74)", maxWidth: 420, margin: "0 0 26px" }}>
-              Keep 80% of every offer, the full $10 call-out fee and all of your tips. You pick the jobs.</p>
-          </div>
-          <div className="lp-dcol lp-dbtns" style={{ position: "relative", padding: "44px 42px", alignSelf: "center" }}>
-            <Btn big onClick={goDrive} style={{ width: "100%", marginTop: 0 }}>I have a plow <span aria-hidden>→</span></Btn>
-            <Btn big ghost onClick={goHand} style={{ width: "100%", marginTop: 10, color: L.cream, borderColor: "rgba(244,241,234,.3)" }}>I have a snowblower or shovel <span aria-hidden>→</span></Btn>
-          </div>
-        </div>
-      </section>
+        <section className="f-sec"><h2 className="f-h">Questions, answered.</h2>
+          <div className="f-faq">{FAQ.map(([q, a]) => <details key={q}><summary>{q}<span aria-hidden>+</span></summary><p>{a}</p></details>)}</div>
+          <a className="f-more" href="/faq/">See all questions</a>
+        </section>
+      </div>
 
-      {/* ============ SERVICE AREA ============ */}
-      <Section id="area" title="Where we plow.">
-        <div className="rv" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {CITY_PAGES.map(([n, slug]) => <a key={slug} href={`/${slug}/`} className="lp-chip">{n}</a>)}
-        </div>
-      </Section>
-
-      {/* ============ FAQ ============ */}
-      <Section title="Questions, answered." style={{ paddingTop: 10 }}>
-        <div className="rv" style={{ maxWidth: 820, borderTop: `1px solid ${L.lineHard}` }}>
-          {FAQ.map(([q, a], k) => {
-            const open = faqOpen === k;
-            return (
-              <div key={k} style={{ borderBottom: `1px solid ${L.lineHard}` }}>
-                <button onClick={() => setFaqOpen(open ? -1 : k)} aria-expanded={open} style={{ width: "100%", display: "flex", alignItems: "center", gap: 18,
-                  background: "none", border: "none", cursor: "pointer", padding: "15px 0", textAlign: "left", color: L.ice }}>
-                  <span style={{ flex: 1, font: `600 clamp(17px,2vw,20px)/1.3 ${BODY}` }}>{q}</span>
-                  <span aria-hidden style={{ width: 34, height: 34, borderRadius: "50%", border: `1px solid ${open ? L.amber : L.lineHard}`, flexShrink: 0,
-                    display: "grid", placeItems: "center", color: open ? L.amber : L.mist, fontSize: 20, fontWeight: 300,
-                    transform: open ? "rotate(45deg)" : "none", transition: "transform .25s, border-color .25s" }}>+</span>
-                </button>
-                {/* always in the HTML (search engines read the answers); shown when open */}
-                <div hidden={!open} style={{ padding: "0 52px 26px 0", font: `400 16px/1.6 ${BODY}`, color: L.mist, animation: open ? "lp-fadeUp .3s ease" : undefined }}>{a}</div>
-              </div>
-            );
-          })}
-        </div>
-        <div style={{ marginTop: 22 }}><a href="/faq/" className="lp-chip">See all questions <span aria-hidden>→</span></a></div>
-      </Section>
+      <section className="f-sec f-wide"><div className="f-earnbox">
+        <div><h2>Got a plow?<br /><em>Get paid.</em></h2><p>Keep 80% of every offer, the $10 call-out fee and all of your tips.</p></div>
+        <div><a className="f-gold" href="/drive.html">See open jobs</a><a className="f-line" href="/drive.html?crew=hand">I have a snowblower or shovel</a></div>
+      </div></section>
+      </main>
 
       <StickyStart />
 
-      {/* ============ FOOTER (dark anchor) ============ */}
-      <footer className="lp-foot" style={{ background: "#0C0F0D", color: "rgba(244,241,234,.7)", padding: "44px 22px 48px" }}>
-        <div style={{ maxWidth: 1120, margin: "0 auto", display: "flex", flexWrap: "wrap", gap: 28, justifyContent: "space-between", alignItems: "flex-start" }}>
-          <div style={{ maxWidth: 360 }}>
-            <div style={{ font: `900 30px/1 ${DISPLAY}`, letterSpacing: ".06em", color: L.cream }}>DRIFT</div>
-            <p style={{ font: `400 13px/1.55 ${BODY}`, color: "rgba(244,241,234,.5)", margin: "10px 0 0" }}>
-              The app that connects you with independent local plow operators. Duluth, MN ·{" "}
-              <a href="mailto:driftplowing@gmail.com" style={{ color: "rgba(244,241,234,.72)" }}>driftplowing@gmail.com</a></p>
-          </div>
-          <nav aria-label="Snow plowing by town" className="lp-fcol">
-            <Mono style={{ color: L.dim }}>Areas</Mono>
-            {CITY_PAGES.map(([n, slug]) => <a key={slug} className="lp-link" href={`/${slug}/`}>{slug.startsWith("snow-removal") ? "Snow removal" : "Snow plowing"} {n}</a>)}
-          </nav>
-          <nav aria-label="Guides" className="lp-fcol">
-            <Mono style={{ color: L.dim }}>Guides</Mono>
-            {GUIDE_PAGES.map(([t, slug]) => <a key={slug} className="lp-link" href={`/${slug}/`}>{t}</a>)}
-            <a className="lp-link" href="/guides/duluth-snow-emergency/">Duluth snow emergency</a>
-            <a className="lp-link" href="/guides/superior-wi-calendar-parking/">Superior calendar parking</a>
-            <a className="lp-link" href="/sidewalk-snow-removal-duluth/">Sidewalk snow removal</a>
-            <a className="lp-link" href="/car-dig-out-duluth/">Car dig-outs</a>
-            <a className="lp-link" href="/jump-start-duluth/">Jump-starts</a>
-            <a className="lp-link" href="/faq/">FAQ</a>
-            <a className="lp-link" href="/learn/">Learning center</a>
-            <a className="lp-link" href="/plow-jobs-duluth-mn/">Snow plow jobs</a>
-            <a className="lp-link" href="/snowblower-jobs-duluth-mn/">Snowblower jobs</a>
-            <a className="lp-link" href="/snow-shoveling-jobs-duluth-mn/">Snow shoveling jobs</a>
-            <a className="lp-link" href="/about/">About</a>
-            <a className="lp-link" href="/contact/">Contact</a>
-          </nav>
-          <div style={{ display: "flex", gap: "12px 26px", flexWrap: "wrap" }}>
-            <button className="lp-link" onClick={onStart}>Get a plow</button>
-            <button className="lp-link" onClick={goDrive}>Earn with DRIFT</button>
-            <a className="lp-link" href="/?signin=driver">Driver sign in</a>
-            {[["customerTerms", "Terms"], ["customerRelease", "Release & Waiver"], ["driverAgreement", "Driver Agreement"], ["privacy", "Privacy"]].map(([id, label]) => (
-              <button key={id} className="lp-link" onClick={() => onLegal && onLegal(id)}>{label}</button>
-            ))}
-          </div>
-        </div>
-      </footer>
+      <footer className="f-foot"><div>
+        <div><Logo href="#top" /><p>The app that connects you with independent local plow operators in the Twin Ports. <a href="mailto:driftplowing@gmail.com">driftplowing@gmail.com</a></p></div>
+        <nav aria-label="DRIFT"><a href="/about/">About</a><a href="/contact/">Contact</a><a href="/faq/">FAQ</a><a href="/learn/">Winter guides</a><a href="/drive.html">Earn with DRIFT</a><a href="/?signin=driver">Driver sign in</a>
+          <a href="/terms/">Terms</a><a href="/privacy/">Privacy</a><a href="/release/">Release &amp; waiver</a><a href="/driver-agreement/">Driver agreement</a></nav>
+        <details id="area"><summary>All towns, services and guides</summary><nav aria-label="Towns, services and guides">
+          {CITY_PAGES.map(([n, slug]) => <a key={slug} href={`/${slug}/`}>{slug.startsWith("snow-removal") ? "Snow removal" : "Snow plowing"} {n}</a>)}
+          {MORE_LINKS.map(([t, slug]) => <a key={slug} href={`/${slug}/`}>{t}</a>)}</nav></details>
+      </div></footer>
     </div>
   );
 }
+
+const CSS = `
+html{scroll-behavior:smooth}
+@view-transition{navigation:auto}
+.lp-btn{transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .25s ease,background .2s ease}
+.lp-btn:not(.lp-btn-ghost):hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(255,176,32,.45)}
+.lp-btn:active{transform:scale(.97)!important}
+@keyframes lp-fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes lp-plowdown{0%{transform:translateY(-4px)}70%{transform:translateY(34px)}100%{transform:translateY(34px)}}
+@keyframes lp-clear{0%{clip-path:inset(0 0 100% 0)}70%{clip-path:inset(0 0 0 0)}100%{clip-path:inset(0 0 0 0)}}
+@keyframes lp-reveal{0%{clip-path:inset(-10% 100% -10% -2%)}78%{clip-path:inset(-10% -2% -10% -2%)}100%{clip-path:inset(-10% -2% -10% -2%)}}
+@keyframes lp-drive{0%{left:-.95em;opacity:1}78%{left:calc(100% - .83em);opacity:1}100%{left:calc(100% + .5em);opacity:0}}
+@keyframes lp-spray{0%{transform:translate(0,0);opacity:.95}100%{transform:translate(var(--sx),var(--sy));opacity:0}}
+@keyframes lp-strobe{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes lp-beacon{0%,100%{opacity:.55;transform:scale(1)}50%{opacity:1;transform:scale(1.06)}}
+.lp-snowword{color:transparent;-webkit-background-clip:text;background-clip:text;
+background:radial-gradient(circle at 30% 40%,rgba(255,255,255,.9) .9px,transparent 1.4px) 0 0/7px 7px,
+radial-gradient(circle at 70% 70%,rgba(255,255,255,.6) .7px,transparent 1.2px) 3px 2px/9px 9px,
+linear-gradient(180deg,#C7D2CB 0%,#9DAAA2 100%);-webkit-background-clip:text;background-clip:text;opacity:1}
+.lp-clean{clip-path:inset(-10% -2% -10% -2%);animation:lp-reveal 2.3s cubic-bezier(.45,.05,.4,1) .5s both}
+.lp-truck{left:calc(100% + .5em);opacity:0;animation:lp-drive 2.3s cubic-bezier(.45,.05,.4,1) .5s both}
+.lp-strobe{animation:lp-strobe 1.1s ease-in-out infinite}
+.lp-beacon{animation:lp-beacon 2.6s ease-in-out infinite}
+.lp-pc input:focus{border-color:${L.amber}!important;box-shadow:0 0 0 3px ${L.amber}33}
+.lp-pc input::placeholder{color:${L.dim}}
+.f{min-height:100vh;background:${L.bg};color:${L.ice};font:400 16px/1.5 ${BODY};overflow-x:clip;-webkit-font-smoothing:antialiased}.f *{box-sizing:border-box}.f a{color:inherit}.f h1,.f h2{margin:0}
+.f a:focus-visible,.f button:focus-visible,.f summary:focus-visible{outline:3px solid ${L.gold};outline-offset:2px}
+.f-logo{display:flex;align-items:center;gap:9px;font:900 26px/1 ${DISPLAY};letter-spacing:.06em;text-decoration:none}.f-logo span{width:32px;height:32px;border-radius:8px;background:#2F6E57;display:grid;place-items:center}
+.f-nav{position:sticky;top:0;z-index:40;display:flex;justify-content:space-between;align-items:center;padding:7px 16px 7px 20px;background:${L.bg};border-bottom:1px solid ${L.line}}
+.f-nav>div{display:flex;align-items:center;gap:12px}.f-nav>.f-links{display:none}
+.f-in,.f-links a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-weight:600;font-size:14.5px;white-space:nowrap}
+.f-earn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid ${L.amber}66;color:${L.amber}!important;text-decoration:none;font-weight:600;font-size:14.5px;white-space:nowrap}
+.f-hero{display:grid;grid-template-columns:minmax(0,1fr);max-width:480px;margin:0 auto;padding:14px 22px 20px}
+.f-hero h1{font-size:inherit;font-weight:inherit}.f-hero h1>span:first-child{margin-bottom:8px!important}.f-hero h1>span:first-child>span:first-child{font-size:min(8.6vw,46px)!important}.f-hero .lp-word{font-size:min(18.5vw,100px)!important}
+.f-tag{display:block;text-align:center;color:${L.mist};font-size:min(15px,3.8vw);letter-spacing:-.01em;line-height:1.4;white-space:nowrap}
+/* The phone is drawn at 300 x 562 and scaled by --k: the smaller of what the width and the height of the screen allow. */
+.f-show{--w:.495;--t:.5;--k:min(var(--w),var(--t));display:flex;justify-content:center;align-items:center;gap:18px;margin:12px 0 18px;scroll-margin-top:90px}
+.f-phone{flex:none;width:calc(300px*var(--k));height:calc(562px*var(--k))}.f-phone>div{width:300px;height:562px;transform:scale(var(--k));transform-origin:0 0}
+@media(min-width:410px){.f-show{--w:.56}}@media(min-width:428px){.f-show{--w:.6}}@media(max-width:387px){.f-show{--w:.44}}@media(max-width:371px){.f-show{--w:.4}}@media(max-width:339px){.f-show{--w:.37}}
+@media(min-height:690px){.f-show{--t:.545}}@media(min-height:720px){.f-show{--t:.6}}@media(max-height:659px){.f-show{--t:.44}}@media(max-height:629px){.f-show{--t:.385}}@media(max-height:599px){.f-show{--t:.363}}
+.f-show ul{list-style:none;margin:0;padding:0;display:grid;gap:16px}.f-show li{display:flex;gap:10px;align-items:center;font-size:13.5px;line-height:1.3;color:${L.mist};white-space:nowrap}.f-show li b{display:block;font:700 16.5px/1.25 ${BODY};letter-spacing:-.015em;color:${L.ice}}
+.f-show li>span{flex:none;width:34px;height:34px;border-radius:10px;background:${L.amber};color:${L.cream};display:grid;place-items:center}
+@media(max-width:371px){.f-nav{padding-left:16px}.f-earn{padding:0 10px;font-size:13px}.f-nav>div{gap:8px}.f-show{gap:12px}.f-show li{gap:8px;font-size:12.5px}.f-show li b{font-size:15px}.f-show li>span{width:28px;height:28px}}
+.f-sec{max-width:520px;margin:0 auto;padding:38px 22px}.f-band{background:${L.bg2};scroll-margin-top:60px}
+.f-h{font:600 32px/1.08 ${BODY};letter-spacing:-.035em;text-wrap:balance}.f-p{margin:10px 0 0;color:${L.mist};font-size:16.5px}
+.f-split{margin-top:20px;background:#fff;border:1px solid ${L.line};border-radius:20px;padding:18px}.f-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-weight:600}.f-row b{font:900 42px/1 ${DISPLAY}}
+.f-bar{display:flex;height:50px;border-radius:12px;overflow:hidden;margin-top:12px;color:${L.cream};font-weight:600;font-size:15px}.f-bar i{font-style:normal;display:flex;align-items:center;padding:0 13px;background:${L.amber};white-space:nowrap}.f-bar i+i{background:${L.ice};justify-content:center;min-width:92px;padding:0 8px}
+.f-me{padding-bottom:6px}.f-word{background:#fff;border:1px solid ${L.line};border-radius:24px;padding:26px 22px 18px;box-shadow:0 10px 30px rgba(22,32,27,.07)}.f-word h2{font:600 28px/1.1 ${BODY};letter-spacing:-.035em;text-wrap:balance}.f-word p{margin:10px 0 0;color:${L.mist};font-size:16.5px}
+.f-word>div{display:flex;align-items:center;gap:14px;margin-top:18px;padding-top:16px;border-top:1px solid ${L.line}}.f-word span{flex:1;font-size:14.5px;line-height:1.4;color:${L.mist}}.f-word span b{display:block;font-size:17px;color:${L.ice}}.f-word a{display:grid;justify-items:center;gap:4px;text-decoration:none;font-weight:600;font-size:14px}.f-word i{width:50px;height:50px;border-radius:50%;background:${L.amber};color:${L.cream};display:grid;place-items:center}.f-word small{display:none}
+.f-faq{margin-top:16px;border-top:1px solid ${L.lineHard}}.f-faq details{border-bottom:1px solid ${L.lineHard}}.f-faq summary{list-style:none;display:flex;justify-content:space-between;gap:14px;align-items:center;min-height:58px;padding:9px 0;font-weight:600;font-size:17px;line-height:1.3;cursor:pointer}.f summary::-webkit-details-marker{display:none}.f-faq summary span{font-size:26px;font-weight:300;color:${L.amber};transition:transform .2s}.f-faq details[open] summary span{transform:rotate(45deg)}.f-faq p{margin:0 0 18px;color:${L.mist}}
+.f-more{display:inline-flex;align-items:center;min-height:44px;margin-top:8px;font-weight:600;color:${L.amber}!important}
+.f-earnbox{background:radial-gradient(120% 90% at 90% 0%,#2C5A47,${L.night} 65%);color:${L.cream};border-radius:26px;padding:28px 22px 24px}.f-earnbox h2{font:900 48px/.92 ${DISPLAY};text-transform:uppercase}.f-earnbox em{font-style:normal;color:${L.gold}}.f-earnbox p{margin:14px 0 20px;color:rgba(244,241,234,.82);font-size:16.5px}
+.f-gold,.f-line{display:grid;place-items:center;min-height:54px;border-radius:99px;text-decoration:none;font-weight:600;font-size:17px}.f-gold{background:${L.gold};color:${L.onGold}!important}.f-line{margin-top:10px;border:1.5px solid rgba(244,241,234,.35)}
+.f-foot{background:#0C0F0D;color:rgba(244,241,234,.75);padding:34px 22px 112px}.f-foot>div{max-width:476px;margin:0 auto}.f-foot p{font-size:14.5px;margin:12px 0}.f-foot nav{display:grid;grid-template-columns:1fr 1fr;column-gap:14px}.f-foot nav a{min-height:42px;display:flex;align-items:center;text-decoration:none;font-size:15px;line-height:1.25}.f-foot summary{min-height:46px;display:flex;align-items:center;font-weight:600;cursor:pointer;list-style:none;text-decoration:underline;text-underline-offset:4px}
+.lp-sticky{position:fixed;z-index:45;left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:${L.bg};border-top:1px solid ${L.line};transition:transform .25s ease}
+@media(max-width:900px){.lp-reviews{grid-template-columns:1fr!important}}
+@media(min-width:901px){
+.lp-sticky{display:none}.f-nav{padding:10px max(28px,calc(50vw - 540px))}.f-nav>.f-links{display:flex;gap:26px}.f-nav>div{gap:20px}
+.f-hero{max-width:1136px;padding:52px 28px 60px;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;column-gap:60px;align-items:start}.f-hero h1{align-self:end}.f-show{grid-column:2;grid-row:1/3;--k:.94;gap:34px;margin:0;align-self:center}.f-book{grid-column:1}
+.f-hero h1>span:first-child>span:first-child{font-size:66px!important}.f-hero .lp-word{font-size:144px!important}.f-tag{font-size:19px;margin-bottom:22px}
+.f-show ul{gap:26px}.f-show li{font-size:15.5px;gap:14px}.f-show li b{font-size:20px}.f-show li>span{width:44px;height:44px;border-radius:13px}
+.f-sec{max-width:1136px;padding:56px 28px}.f-h{font-size:42px}.f-p{font-size:18px;max-width:480px}.f-two{display:grid;grid-template-columns:1fr 1fr;gap:60px;align-items:center}.f-split{margin:0;padding:26px}.f-row b{font-size:56px}.f-row{font-size:18px}
+.f-pair{max-width:1136px;margin:0 auto;display:grid;grid-template-columns:1fr 1.1fr;gap:4px;align-items:start}.f-pair .f-sec{margin:0}.f-word{padding:34px 32px 26px}.f-word h2{font-size:36px}.f-word p{font-size:18px}.f-word small{display:block;margin-top:14px;font-size:17px;font-weight:600}
+.f-wide{padding-top:10px}.f-earnbox{display:grid;grid-template-columns:1.2fr 1fr;gap:50px;align-items:center;padding:46px}.f-earnbox h2{font-size:66px}.f-earnbox p{margin-bottom:0;font-size:18px}
+.f-foot{padding:44px 28px 50px}.f-foot>div{max-width:1080px;display:grid;grid-template-columns:1fr 1.4fr;gap:10px 60px}.f-foot nav{grid-template-columns:repeat(3,1fr)}.f-foot details{grid-column:1/-1}.f-foot details nav{grid-template-columns:repeat(4,1fr)}
+}
+@media(min-width:901px) and (max-width:1060px){.f-show{--k:.8;gap:22px}.f-hero{column-gap:30px}.f-hero .lp-word{font-size:112px!important}.f-hero h1>span:first-child>span:first-child{font-size:51px!important}.f-tag{font-size:17px}}
+@media(prefers-reduced-motion:reduce){.f *{animation:none!important;transition:none!important}.lp-truck{display:none!important}.lp-clean{clip-path:none!important}}
+`;
